@@ -1,0 +1,253 @@
+/* ============================================
+   AUTOTECH PRO — tests/asesor-ia-proveedores.test.mjs
+   Proveedores de IA intercambiables de la Edge Function `asesor-ia`
+   (supabase/functions/asesor-ia/proveedores.js) con fetch simulado.
+   ============================================ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  construirCadena, ejecutarConRespaldo, aMensajesOpenAI, deRespuestaOpenAI, esquemaJson, capacidadesDe, ErrorProveedor,
+} from '../supabase/functions/asesor-ia/proveedores.js';
+import { herramientasParaGemini, ejecutarCicloAgente, HERRAMIENTAS_AGENTE } from '../ai-agent-core.js';
+
+const CLAVE_GROQ = 'clave-groq-de-prueba';
+const CLAVE_GEMINI = 'clave-gemini-de-prueba';
+const env = (valores) => (nombre) => valores[nombre];
+const CADENA_COMPLETA = construirCadena(env({ GROQ_API_KEY: CLAVE_GROQ, GEMINI_API_KEY: CLAVE_GEMINI }));
+const SOLICITUD = {
+  systemInstruction: { parts: [{ text: 'Eres el Agente IA de AutoTech.' }] },
+  contents: [{ role: 'user', parts: [{ text: 'Busca balatas para Versa' }] }],
+  tools: herramientasParaGemini(),
+};
+
+const json = (estado, cuerpo) => ({ ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo });
+const respuestaGroq = (mensaje, uso = { prompt_tokens: 120, completion_tokens: 15 }) =>
+  json(200, { choices: [{ message: mensaje, finish_reason: mensaje.tool_calls ? 'tool_calls' : 'stop' }], usage: uso });
+const respuestaGemini = (parts) => json(200, { candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 90, candidatesTokenCount: 9 } });
+
+/** fetch simulado: cada llamada consume la siguiente respuesta y queda registrada. */
+function fetchGuionado(guion) {
+  const llamadas = [];
+  const fn = async (url, init) => {
+    llamadas.push({ url, cuerpo: JSON.parse(init.body), headers: init.headers });
+    const paso = guion.shift();
+    if (!paso) throw new Error('fetch inesperado');
+    return typeof paso === 'function' ? paso(init) : paso;
+  };
+  return { fn, llamadas };
+}
+
+async function ejecutar(guion, opciones = {}) {
+  const { fn, llamadas } = fetchGuionado(guion);
+  const metricas = [];
+  const resultado = await ejecutarConRespaldo(opciones.solicitud ?? SOLICITUD, {
+    candidatos: opciones.candidatos ?? CADENA_COMPLETA, fetch: fn, registrar: (m) => metricas.push(m),
+    timeoutMs: opciones.timeoutMs ?? 2000, presupuestoMs: opciones.presupuestoMs ?? 10000,
+  });
+  return { resultado, llamadas, metricas };
+}
+
+// ── Configuración ──
+
+test('[asesor-ia] cadena: Groq gpt-oss → Groq Qwen → Gemini opcional; sin claves no hay candidatos', () => {
+  assert.deepEqual(CADENA_COMPLETA.map((c) => `${c.proveedor}:${c.modelo}`), ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'gemini:gemini-2.5-flash']);
+  assert.deepEqual(construirCadena(env({ GROQ_API_KEY: CLAVE_GROQ })).map((c) => c.modelo), ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'], 'Gemini no es obligatorio');
+  assert.deepEqual(construirCadena(env({})), [], 'falta de API key: ningún candidato');
+  assert.deepEqual(construirCadena(env({ GEMINI_API_KEY: CLAVE_GEMINI })).map((c) => c.proveedor), ['gemini'], 'sin GROQ_API_KEY se omite Groq');
+  const personalizada = construirCadena(env({ GROQ_API_KEY: CLAVE_GROQ, AI_PRIMARY_MODEL: 'qwen/qwen3.8-27b', AI_FALLBACK_MODEL: '' }));
+  assert.deepEqual(personalizada.map((c) => c.modelo), ['qwen/qwen3.8-27b']);
+  const soloGemini = construirCadena(env({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: CLAVE_GEMINI, GROQ_API_KEY: CLAVE_GROQ }));
+  assert.deepEqual(soloGemini.map((c) => c.proveedor), ['gemini']);
+});
+
+test('[asesor-ia] ningún proveedor disponible: resultado sin_proveedor y sin llamadas de red', async () => {
+  const { resultado, llamadas } = await ejecutar([], { candidatos: [] });
+  assert.deepEqual(resultado, { ok: false, codigo: 'sin_proveedor' });
+  assert.equal(llamadas.length, 0);
+});
+
+// ── Proveedor principal ──
+
+test('[asesor-ia] proveedor principal: Groq gpt-oss responde texto; petición correcta y métricas sin contenido', async () => {
+  const { resultado, llamadas, metricas } = await ejecutar([respuestaGroq({ role: 'assistant', content: '¡Claro! ¿De qué año es tu Versa?' })]);
+  assert.equal(resultado.ok, true);
+  assert.deepEqual(resultado.respuesta.content, { role: 'model', parts: [{ text: '¡Claro! ¿De qué año es tu Versa?' }] });
+  assert.deepEqual(resultado.candidato, { proveedor: 'groq', modelo: 'openai/gpt-oss-120b' });
+
+  const [peticion] = llamadas;
+  assert.equal(peticion.url, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(peticion.headers.Authorization, `Bearer ${CLAVE_GROQ}`);
+  assert.equal(peticion.cuerpo.model, 'openai/gpt-oss-120b');
+  assert.equal(peticion.cuerpo.include_reasoning, false);
+  assert.equal(peticion.cuerpo.reasoning_effort, 'low');
+  assert.equal(peticion.cuerpo.max_completion_tokens, 1024);
+  assert.equal(peticion.cuerpo.tools.length, HERRAMIENTAS_AGENTE.length, 'se conservan las 14 herramientas');
+  assert.deepEqual(peticion.cuerpo.messages.map((m) => m.role), ['system', 'user']);
+
+  assert.deepEqual(metricas, [{ evento: 'asesor_ia.intento', intento: 1, proveedor: 'groq', modelo: 'openai/gpt-oss-120b', ok: true, codigo: null, latencia_ms: metricas[0].latencia_ms, tokens_entrada: 120, tokens_salida: 15 }]);
+  const textoMetricas = JSON.stringify(metricas);
+  assert.doesNotMatch(textoMetricas, /balatas|Versa|clave-groq|AutoTech/, 'las métricas no llevan contenido ni claves');
+});
+
+test('[asesor-ia] Qwen como modelo: modo instrucción con razonamiento oculto (requisito de Groq con herramientas)', async () => {
+  const candidatos = construirCadena(env({ GROQ_API_KEY: CLAVE_GROQ, AI_PRIMARY_MODEL: 'qwen/qwen3.8-27b', AI_FALLBACK_MODEL: '' }));
+  const { llamadas } = await ejecutar([respuestaGroq({ role: 'assistant', content: 'ok' })], { candidatos });
+  assert.equal(llamadas[0].cuerpo.reasoning_format, 'hidden');
+  assert.equal(llamadas[0].cuerpo.reasoning_effort, 'none');
+  assert.equal(llamadas[0].cuerpo.include_reasoning, undefined, 'include_reasoning y reasoning_format son excluyentes');
+});
+
+// ── Tool calling ──
+
+test('[asesor-ia] esquemas Gemini → JSON Schema en minúsculas, conservando enum, required y anidación', () => {
+  for (const h of HERRAMIENTAS_AGENTE) {
+    const texto = JSON.stringify(esquemaJson(h.parameters));
+    assert.doesNotMatch(texto, /"type":"(OBJECT|STRING|INTEGER|NUMBER|ARRAY|BOOLEAN)"/, h.name);
+  }
+  const buscar = esquemaJson(HERRAMIENTAS_AGENTE.find((h) => h.name === 'buscar_refacciones_multirefaccionaria').parameters);
+  assert.equal(buscar.type, 'object');
+  assert.ok(Array.isArray(buscar.properties.ordenar_por.enum));
+});
+
+test('[asesor-ia] tool calling ida y vuelta con el ciclo real del agente: llamadas paralelas emparejadas por id y sin `name`', async () => {
+  // Turno 1: Qwen pide dos herramientas a la vez; turno 2: responde con texto.
+  const candidatos = construirCadena(env({ GROQ_API_KEY: CLAVE_GROQ, AI_PRIMARY_MODEL: 'qwen/qwen3.8-27b', AI_FALLBACK_MODEL: '' }));
+  const { fn, llamadas } = fetchGuionado([
+    respuestaGroq({ role: 'assistant', content: null, tool_calls: [
+      { id: 'x1', type: 'function', function: { name: 'obtener_ubicacion_actual_gps', arguments: '{}' } },
+      { id: 'x2', type: 'function', function: { name: 'buscar_refacciones_multirefaccionaria', arguments: '{"query":"balatas"}' } },
+    ] }),
+    respuestaGroq({ role: 'assistant', content: 'Encontré balatas a $522.00 con IVA.' }),
+  ]);
+  const ejecutadas = [];
+  const ciclo = await ejecutarCicloAgente({
+    contents: SOLICITUD.contents,
+    llamarModelo: async (contents) => {
+      const r = await ejecutarConRespaldo({ ...SOLICITUD, contents }, { candidatos, fetch: fn });
+      assert.equal(r.ok, true);
+      return r.respuesta.content;
+    },
+    ejecutarHerramienta: async (nombre) => { ejecutadas.push(nombre); return { ok: true }; },
+  });
+  assert.equal(ciclo.texto, 'Encontré balatas a $522.00 con IVA.');
+  assert.deepEqual(ejecutadas, ['obtener_ubicacion_actual_gps', 'buscar_refacciones_multirefaccionaria']);
+  const mensajes = llamadas[1].cuerpo.messages;
+  const asistente = mensajes.find((m) => m.role === 'assistant');
+  const herramientas = mensajes.filter((m) => m.role === 'tool');
+  assert.deepEqual(herramientas.map((m) => m.tool_call_id), asistente.tool_calls.map((c) => c.id));
+  assert.ok(herramientas.every((m) => !('name' in m)), 'Groq rechaza messages[].name');
+  assert.deepEqual(JSON.parse(asistente.tool_calls[1].function.arguments), { query: 'balatas' });
+});
+
+test('[asesor-ia] tool call inválido (herramienta inexistente o argumentos no JSON) pasa al siguiente modelo', async () => {
+  for (const llamada of [
+    { id: 'a', type: 'function', function: { name: 'borrar_base_de_datos', arguments: '{}' } },
+    { id: 'b', type: 'function', function: { name: 'buscar_refacciones_multirefaccionaria', arguments: '{query: balatas' } },
+    { id: 'c', type: 'function', function: { name: 'buscar_refacciones_multirefaccionaria', arguments: '[1,2]' } },
+  ]) {
+    const { resultado, metricas } = await ejecutar([
+      respuestaGroq({ role: 'assistant', content: null, tool_calls: [llamada] }),
+      respuestaGroq({ role: 'assistant', content: 'Respuesta del respaldo' }),
+    ]);
+    assert.equal(resultado.ok, true, llamada.id);
+    assert.equal(resultado.candidato.modelo, 'qwen/qwen3.8-27b');
+    assert.equal(metricas[0].codigo, 'tool_call_invalido');
+  }
+  // Groq señala con 400 tool_use_failed cuando el modelo genera mal la llamada.
+  const { resultado, metricas } = await ejecutar([
+    json(400, { error: { message: 'Failed to call a function', type: 'invalid_request_error', code: 'tool_use_failed' } }),
+    respuestaGroq({ role: 'assistant', content: 'ok' }),
+  ]);
+  assert.equal(resultado.ok, true);
+  assert.equal(metricas[0].codigo, 'tool_call_invalido');
+});
+
+// ── Fallos y respaldo ──
+
+test('[asesor-ia] fallback: modelo no disponible y proveedor caído pasan al siguiente; Gemini al final', async () => {
+  const { resultado, llamadas, metricas } = await ejecutar([
+    json(404, { error: { message: 'model not found', code: 'model_not_found' } }),
+    json(503, { error: { message: 'over capacity' } }),
+    respuestaGemini([{ text: 'Respuesta de Gemini' }]),
+  ]);
+  assert.equal(resultado.ok, true);
+  assert.deepEqual(resultado.candidato, { proveedor: 'gemini', modelo: 'gemini-2.5-flash' });
+  assert.deepEqual(metricas.map((m) => [m.modelo, m.codigo, m.estado_http ?? null]), [
+    ['openai/gpt-oss-120b', 'modelo_no_disponible', 404], ['qwen/qwen3.8-27b', 'caido', 503], ['gemini-2.5-flash', null, null],
+  ]);
+  assert.equal(llamadas[2].headers['x-goog-api-key'], CLAVE_GEMINI);
+});
+
+test('[asesor-ia] rate limit (429 y 498) del principal usa el respaldo; si todos limitan, el resultado es rate_limit', async () => {
+  const conRespaldo = await ejecutar([json(429, { error: { message: 'rate limit' } }), respuestaGroq({ role: 'assistant', content: 'ok' })]);
+  assert.equal(conRespaldo.resultado.ok, true);
+  assert.equal(conRespaldo.metricas[0].codigo, 'rate_limit');
+  const todos = await ejecutar([json(429, {}), json(498, {}), json(429, {})]);
+  assert.deepEqual(todos.resultado, { ok: false, codigo: 'rate_limit' });
+});
+
+test('[asesor-ia] timeout: un proveedor que no responde se aborta y se pasa al siguiente', async () => {
+  const colgado = (init) => new Promise((_, rechazar) => init.signal.addEventListener('abort', () => rechazar(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+  const { resultado, metricas } = await ejecutar([colgado, respuestaGroq({ role: 'assistant', content: 'a tiempo' })], { timeoutMs: 50 });
+  assert.equal(resultado.ok, true);
+  assert.equal(metricas[0].codigo, 'timeout');
+  const sinTiempo = await ejecutar([colgado, colgado, colgado], { timeoutMs: 30 });
+  assert.deepEqual(sinTiempo.resultado, { ok: false, codigo: 'timeout' });
+});
+
+test('[asesor-ia] respuesta corrupta (JSON roto, sin choices, vacía) pasa al siguiente', async () => {
+  const roto = { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token'); } };
+  for (const corrupta of [roto, json(200, { choices: [] }), json(200, { choices: [{ message: { role: 'assistant', content: '   ' } }] }), json(200, 'texto')]) {
+    const { resultado, metricas } = await ejecutar([corrupta, respuestaGroq({ role: 'assistant', content: 'ok' })]);
+    assert.equal(resultado.ok, true);
+    assert.equal(metricas[0].codigo, 'respuesta_invalida');
+  }
+});
+
+test('[asesor-ia] 401 de un proveedor salta todos sus modelos (misma clave) y prueba el siguiente proveedor', async () => {
+  const { resultado, llamadas, metricas } = await ejecutar([json(401, { error: { message: 'Invalid API Key' } }), respuestaGemini([{ text: 'ok' }])]);
+  assert.equal(resultado.ok, true);
+  assert.equal(resultado.candidato.proveedor, 'gemini');
+  assert.equal(llamadas.length, 2, 'no se intenta Qwen con la misma clave inválida');
+  assert.equal(metricas[0].codigo, 'auth');
+  const soloGroq = await ejecutar([json(401, {})], { candidatos: construirCadena(env({ GROQ_API_KEY: CLAVE_GROQ })) });
+  assert.deepEqual(soloGroq.resultado, { ok: false, codigo: 'auth' });
+});
+
+test('[asesor-ia] 413 no se reintenta con otro modelo', async () => {
+  const { resultado, llamadas } = await ejecutar([json(413, {})]);
+  assert.deepEqual(resultado, { ok: false, codigo: 'demasiado_grande' });
+  assert.equal(llamadas.length, 1);
+});
+
+test('[asesor-ia] fotos: se saltan los modelos solo-texto y van a Qwen con image_url', async () => {
+  assert.equal(capacidadesDe('groq', 'openai/gpt-oss-120b').imagenes, false);
+  const solicitud = { ...SOLICITUD, contents: [{ role: 'user', parts: [{ text: '¿Qué pieza es?' }, { inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } }] }] };
+  const { resultado, llamadas, metricas } = await ejecutar([respuestaGroq({ role: 'assistant', content: 'Es una bujía.' })], { solicitud });
+  assert.equal(resultado.candidato.modelo, 'qwen/qwen3.8-27b');
+  assert.equal(metricas[0].codigo, 'imagen_no_soportada');
+  assert.equal(llamadas.length, 1, 'gpt-oss ni siquiera se llama');
+  const contenido = llamadas[0].cuerpo.messages.find((m) => m.role === 'user').content;
+  assert.deepEqual(contenido, [{ type: 'text', text: '¿Qué pieza es?' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } }]);
+  const sinVision = await ejecutar([], { solicitud, candidatos: construirCadena(env({ GROQ_API_KEY: CLAVE_GROQ, AI_FALLBACK_MODEL: '' })) });
+  assert.deepEqual(sinVision.resultado, { ok: false, codigo: 'imagen_no_soportada' });
+});
+
+test('[asesor-ia] traducción: razonamiento en línea nunca se muestra y respuesta de herramienta sin llamada se rechaza', () => {
+  const r = deRespuestaOpenAI({ choices: [{ message: { content: '<think>calculo...</think>Listo.' } }] }, new Set());
+  assert.deepEqual(r.content.parts, [{ text: 'Listo.' }]);
+  assert.throws(() => aMensajesOpenAI({ contents: [{ role: 'user', parts: [{ functionResponse: { name: 'x', response: {} } }] }] }, { imagenes: false }), ErrorProveedor);
+});
+
+test('[asesor-ia] ninguna clave de IA en el navegador ni proveedores fijos en la Edge Function', async () => {
+  const { readFileSync } = await import('node:fs');
+  const indice = readFileSync(new URL('../supabase/functions/asesor-ia/index.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(indice, /generativelanguage|api\.groq\.com|provider ===|proveedor ===/, 'index.ts no conoce proveedores concretos');
+  assert.ok(indice.indexOf('auth.getUser()') < indice.indexOf('construirCadena('), 'la sesión se valida antes de leer la configuración');
+  for (const archivo of ['../ai-agent.js', '../config-publica.js', '../index.html']) {
+    const fuente = readFileSync(new URL(archivo, import.meta.url), 'utf8');
+    assert.doesNotMatch(fuente, /GROQ_API_KEY|gsk_[A-Za-z0-9]{10,}|api\.groq\.com/, archivo);
+  }
+});

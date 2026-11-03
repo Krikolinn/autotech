@@ -1,35 +1,50 @@
 // ============================================
 // AUTOTECH PRO — Edge Function `asesor-ia`
-// Proxy hacia Gemini: la clave vive SOLO en los secrets de Supabase.
+// Proxy autenticado hacia proveedores de IA intercambiables (proveedores.js).
+// Las claves viven SOLO en los secrets de Supabase; nunca en el navegador ni en Git.
 // ============================================
-// Despliegue (una vez):
-//   supabase secrets set GEMINI_API_KEY=<clave nueva>          # NUNCA en el repositorio ni en el navegador
-//   supabase secrets set GEMINI_MODEL=gemini-2.5-flash          # opcional
-//   supabase secrets set ORIGENES_PERMITIDOS=https://autotech.mx,http://127.0.0.1:5501   # opcional
-//   supabase functions deploy asesor-ia
+// Configuración (secrets / variables del servidor):
+//   GROQ_API_KEY                  obligatoria para usar Groq
+//   AI_PROVIDER=groq              proveedor principal (groq | gemini)
+//   AI_PRIMARY_MODEL=openai/gpt-oss-120b
+//   AI_FALLBACK_MODEL=qwen/qwen3.8-27b   (vacío = sin respaldo del mismo proveedor)
+//   GEMINI_API_KEY                opcional: Gemini como último respaldo (GEMINI_MODEL, por defecto gemini-2.5-flash)
+//   AI_TIMEOUT_MS=20000           tope por intento · AI_REASONING_EFFORT=low (gpt-oss)
+//   ORIGENES_PERMITIDOS=https://tu-dominio,http://127.0.0.1:5501
 //
-// Contrato:
-//   POST { contents, systemInstruction?, tools? }  (formato de generateContent de Gemini)
-//   Authorization: Bearer <JWT de un usuario con sesión>
+// Contrato con el navegador (sin cambios, formato generateContent de Gemini):
+//   POST { contents, systemInstruction?, tools? } · Authorization: Bearer <JWT de usuario>
 //   → 200 { content: { role, parts[] }, finishReason }
-//   → 401 sin sesión · 403 origen no permitido · 400 cuerpo inválido · 413 demasiado grande
-//   → 500 sin GEMINI_API_KEY · 502 fallo de Gemini (sin reenviar su texto de error)
+//   → 400 cuerpo inválido · 401 sin sesión · 403 origen · 413 grande · 422 fotos no disponibles
+//   → 429 límite · 500 sin proveedor configurado · 502 ningún proveedor respondió · 504 tiempo agotado
 // ============================================
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { construirCadena, ejecutarConRespaldo } from './proveedores.js';
 
 const MAX_BYTES = 6 * 1024 * 1024; // admite una foto en base64 (herramienta 14)
 const MAX_TURNOS = 40;
+const MAX_CARACTERES_TEXTO = 40_000; // texto total del historial (sin contar imágenes)
+const MAX_IMAGENES = 3;
+const MAX_HERRAMIENTAS = 32;
 const MAX_TOKENS_SALIDA = 1024;
 const ROLES_VALIDOS = new Set(['user', 'model']);
-// Desarrollo local por defecto; producción se declara en el secret ORIGENES_PERMITIDOS.
+const SOLICITUDES_POR_MINUTO = 20;
 const ORIGENES_POR_DEFECTO = ['http://127.0.0.1:5501', 'http://localhost:5501'];
 
+// Límite por usuario dentro de esta instancia. No es global (hay varias instancias), pero frena
+// el abuso de una sesión; el tope real lo ponen las cuotas del proveedor.
+const ventanas = new Map<string, number[]>();
+function excedeLimite(usuarioId: string, ahora: number): boolean {
+  const recientes = (ventanas.get(usuarioId) ?? []).filter((t) => ahora - t < 60_000);
+  recientes.push(ahora);
+  ventanas.set(usuarioId, recientes);
+  if (ventanas.size > 5000) ventanas.clear();
+  return recientes.length > SOLICITUDES_POR_MINUTO;
+}
+
 function origenesPermitidos(): Set<string> {
-  const configurados = (Deno.env.get('ORIGENES_PERMITIDOS') ?? '')
-    .split(',')
-    .map((origen) => origen.trim())
-    .filter(Boolean);
+  const configurados = (Deno.env.get('ORIGENES_PERMITIDOS') ?? '').split(',').map((o) => o.trim()).filter(Boolean);
   return new Set(configurados.length > 0 ? configurados : ORIGENES_POR_DEFECTO);
 }
 
@@ -44,11 +59,17 @@ function cabecerasCors(origen: string | null): Record<string, string> {
 }
 
 function responder(estado: number, cuerpo: unknown, origen: string | null): Response {
-  return new Response(JSON.stringify(cuerpo), {
-    status: estado,
-    headers: { ...cabecerasCors(origen), 'Content-Type': 'application/json' },
-  });
+  return new Response(JSON.stringify(cuerpo), { status: estado, headers: { ...cabecerasCors(origen), 'Content-Type': 'application/json' } });
 }
+
+/** Estado HTTP y mensaje para la persona según el último fallo de la cadena. */
+const RESULTADO_FALLIDO: Record<string, [number, string]> = {
+  sin_proveedor: [500, 'El asesor IA no está configurado.'],
+  imagen_no_soportada: [422, 'El análisis de fotos no está disponible por ahora. Describe la pieza con texto.'],
+  demasiado_grande: [413, 'La solicitud es demasiado grande.'],
+  rate_limit: [429, 'El asesor IA está saturado. Espera un momento e inténtalo de nuevo.'],
+  timeout: [504, 'El asesor IA tardó demasiado en responder. Inténtalo de nuevo.'],
+};
 
 Deno.serve(async (req) => {
   const origen = req.headers.get('Origin');
@@ -57,17 +78,17 @@ Deno.serve(async (req) => {
   // Un navegador de otro sitio no puede gastar la cuota con la sesión robada de un usuario.
   if (origen && !origenesPermitidos().has(origen)) return responder(403, { error: 'Origen no permitido.' }, origen);
 
-  // Solo usuarios con sesión: evita que la clave se use como proxy abierto.
-  const authHeader = req.headers.get('Authorization') ?? '';
+  // Solo usuarios con sesión: evita que las claves se usen como proxy abierto.
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
-    global: { headers: { Authorization: authHeader } },
+    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });
   const { data: { user }, error: errorAuth } = await supabase.auth.getUser();
   if (errorAuth || !user) return responder(401, { error: 'Inicia sesión para usar el asesor IA.' }, origen);
+  if (excedeLimite(user.id, Date.now())) return responder(429, { error: 'Hiciste muchas consultas seguidas. Espera un minuto.' }, origen);
 
   // Después de la sesión: quien no está autenticado no debe conocer la configuración del servidor.
-  const clave = Deno.env.get('GEMINI_API_KEY');
-  if (!clave) return responder(500, { error: 'El asesor IA no está configurado (falta GEMINI_API_KEY).' }, origen);
+  const candidatos = construirCadena((nombre: string) => Deno.env.get(nombre));
+  if (candidatos.length === 0) return responder(500, { error: RESULTADO_FALLIDO.sin_proveedor[1] }, origen);
 
   const texto = await req.text();
   if (texto.length > MAX_BYTES) return responder(413, { error: 'La solicitud es demasiado grande.' }, origen);
@@ -84,39 +105,37 @@ Deno.serve(async (req) => {
   if (!turnos.every((t) => t && typeof t === 'object' && ROLES_VALIDOS.has((t as { role?: string }).role ?? '') && Array.isArray((t as { parts?: unknown }).parts))) {
     return responder(400, { error: 'Cada turno debe tener role user|model y parts[].' }, origen);
   }
+  const partes = turnos.flatMap((t) => (t as { parts: Array<Record<string, unknown>> }).parts);
+  const caracteres = partes.reduce((n, p) => n + (typeof p.text === 'string' ? p.text.length : 0), 0);
+  if (caracteres > MAX_CARACTERES_TEXTO) return responder(413, { error: 'La conversación es demasiado larga. Empieza una nueva.' }, origen);
+  if (partes.filter((p) => p.inlineData).length > MAX_IMAGENES) return responder(413, { error: `Máximo ${MAX_IMAGENES} fotos por conversación.` }, origen);
+  if (cuerpo.tools !== undefined && !Array.isArray(cuerpo.tools)) return responder(400, { error: 'tools debe ser una lista.' }, origen);
+  const totalHerramientas = ((cuerpo.tools ?? []) as Array<{ functionDeclarations?: unknown[] }>)
+    .reduce((n, t) => n + (Array.isArray(t.functionDeclarations) ? t.functionDeclarations.length : 0), 0);
+  if (totalHerramientas > MAX_HERRAMIENTAS) return responder(400, { error: 'Demasiadas herramientas declaradas.' }, origen);
 
-  const modelo = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
-  const payload: Record<string, unknown> = {
-    contents: turnos,
-    generationConfig: { temperature: 0.3, maxOutputTokens: MAX_TOKENS_SALIDA },
-  };
-  if (cuerpo.systemInstruction) payload.systemInstruction = cuerpo.systemInstruction;
-  if (Array.isArray(cuerpo.tools)) payload.tools = cuerpo.tools;
+  const inicio = Date.now();
+  const resultado = await ejecutarConRespaldo(
+    { contents: turnos, systemInstruction: cuerpo.systemInstruction, tools: cuerpo.tools },
+    {
+      candidatos,
+      fetch,
+      // Métricas sin contenido, sin claves y sin datos de la persona.
+      registrar: (metrica: Record<string, unknown>) => console.log(JSON.stringify(metrica)),
+      timeoutMs: Number(Deno.env.get('AI_TIMEOUT_MS')) || 20_000,
+      maxTokens: MAX_TOKENS_SALIDA,
+      esfuerzoRazonamiento: Deno.env.get('AI_REASONING_EFFORT') || 'low',
+    },
+  );
+  console.log(JSON.stringify({
+    evento: 'asesor_ia.resultado', ok: resultado.ok, codigo: resultado.ok ? null : resultado.codigo,
+    proveedor: resultado.ok ? resultado.candidato.proveedor : null, modelo: resultado.ok ? resultado.candidato.modelo : null,
+    latencia_ms: Date.now() - inicio,
+  }));
 
-  let resultado: any;
-  try {
-    const respuesta = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': clave },
-        body: JSON.stringify(payload),
-      },
-    );
-    resultado = await respuesta.json();
-    if (!respuesta.ok) {
-      // El detalle de Google se queda en los logs del servidor; al navegador solo va el estado.
-      console.error('[asesor-ia] Gemini respondió', respuesta.status, resultado?.error?.message, 'usuario', user.id);
-      return responder(502, { error: 'El servicio de IA no respondió correctamente.', estado: respuesta.status }, origen);
-    }
-  } catch (err) {
-    console.error('[asesor-ia] Error de red hacia Gemini', err);
-    return responder(502, { error: 'No se pudo contactar al servicio de IA.' }, origen);
+  if (resultado.ok) {
+    return responder(200, { content: resultado.respuesta.content, finishReason: resultado.respuesta.finishReason }, origen);
   }
-
-  const candidato = resultado?.candidates?.[0];
-  if (!candidato?.content) {
-    return responder(502, { error: 'La IA no devolvió contenido.', bloqueo: resultado?.promptFeedback?.blockReason ?? null }, origen);
-  }
-  return responder(200, { content: candidato.content, finishReason: candidato.finishReason ?? null }, origen);
+  const [estado, mensaje] = RESULTADO_FALLIDO[resultado.codigo] ?? [502, 'El servicio de IA no respondió. Inténtalo de nuevo en unos momentos.'];
+  return responder(estado, { error: mensaje, codigo: resultado.codigo }, origen);
 });

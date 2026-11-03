@@ -19,7 +19,7 @@ Ver `CHECKLIST_LANZAMIENTO_AUTOTECH.md` §3 (inventario derivado del código): c
 - Secundarias (mercadotecnia, estadística, etc.): **PENDIENTE DE DEFINIR** y mecanismo para negarse.
 
 ## 4. Transferencias y remisiones
-Proveedores identificados en el código (§3 del checklist): Supabase, Google (Gemini), OpenStreetMap Nominatim, MapTiler y CDN (Cloudflare/cdnjs, jsDelivr, unpkg, Tailwind, SheetJS, Google Fonts).
+Proveedores identificados en el código (§3 del checklist): Supabase, Groq y Google (Gemini, opcional) para el agente IA, OpenStreetMap Nominatim, MapTiler y CDN (Cloudflare/cdnjs, jsDelivr, unpkg, Tailwind, SheetJS, Google Fonts).
 - Vendedores, talleres y grúas que reciben datos del pedido: **PENDIENTE DE DEFINIR** (depende del papel de AutoTech).
 - Transferencias internacionales: **PENDIENTE DE VALIDAR**.
 

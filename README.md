@@ -7,7 +7,7 @@ Flujo central: **necesito resolver algo de mi auto → AutoTech sabe dónde esto
 ## Stack
 
 - HTML + CSS + JavaScript (módulos ES nativos, sin build). Tailwind por CDN.
-- Supabase: Postgres + Auth + RLS + Edge Function `asesor-ia` (proxy a Gemini).
+- Supabase: Postgres + Auth + RLS + Edge Function `asesor-ia` (proxy autenticado a proveedores de IA intercambiables: Groq principal, Gemini opcional).
 - Leaflet 1.9.4 + teselas raster de MapTiler.
 - SheetJS para importar inventario desde Excel.
 - Node ≥ 22 solo para pruebas (`node:test`, sin dependencias).
@@ -29,17 +29,23 @@ Abre http://127.0.0.1:5501. También funciona Live Server en el puerto 5501. La 
 | URL y clave `anon` de Supabase | `app.js` (`SUPABASE_URL`, `SUPABASE_ANON_KEY`) | Sí; la seguridad real es RLS |
 | Clave de MapTiler | `config-publica.js` (`CONFIG_MAPAS`) | Sí; restríngela por origen en el panel de MapTiler |
 | Datos comerciales (garantía, contacto, legales) | `config-publica.js` (`CONFIG_NEGOCIO`) | Sí; `null` = "pendiente", nunca se inventan |
-| Clave de Gemini | Secret de Supabase `GEMINI_API_KEY` | **No.** Nunca en el repositorio ni en el navegador |
+| Claves de IA | Secrets de Supabase `GROQ_API_KEY` (principal) y `GEMINI_API_KEY` (opcional) | **No.** Nunca en el repositorio, el navegador ni los logs |
+| Proveedor y modelos de IA | Secrets `AI_PROVIDER`, `AI_PRIMARY_MODEL`, `AI_FALLBACK_MODEL` (opcionales; por defecto `groq`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`) | No (servidor) |
 
-Agente IA: la Edge Function `asesor-ia` ya está desplegada (exige sesión y solo acepta los orígenes de `ORIGENES_PERMITIDOS`; por defecto `http://127.0.0.1:5501` y `http://localhost:5501`). Falta configurar la clave, nueva y nunca en el repositorio:
+### Agente IA
+
+`asesor-ia` (v3, desplegada) exige sesión y origen permitido, y elige el modelo con una cadena de respaldo: **Groq `openai/gpt-oss-120b` → Groq `qwen/qwen3.8-27b` → Gemini** (este último solo si existe `GEMINI_API_KEY`). Las fotos van directo a un modelo que acepte imágenes. Sin ninguna clave configurada responde «El Agente IA no está configurado».
+
+Configurar la clave sin pegarla en ningún chat ni archivo del repositorio:
+
+- **Panel (recomendado):** Supabase → proyecto `uiizllxjrsstefjesmny` → Edge Functions → Secrets → *Add new secret* → nombre `GROQ_API_KEY`, valor pegado ahí.
+- **CLI:** el valor se lee oculto con `read -s` (no aparece en pantalla ni en el historial):
 
 ```bash
-supabase secrets set GEMINI_API_KEY=<clave nueva>
+read -rs GROQ_API_KEY && supabase secrets set --project-ref uiizllxjrsstefjesmny GROQ_API_KEY="$GROQ_API_KEY"; unset GROQ_API_KEY
 ```
 
-```bash
-supabase secrets set ORIGENES_PERMITIDOS=https://tu-dominio,http://127.0.0.1:5501
-```
+Opcionales: `AI_PRIMARY_MODEL`, `AI_FALLBACK_MODEL`, `AI_TIMEOUT_MS`, `AI_REASONING_EFFORT`, `GEMINI_API_KEY`, `ORIGENES_PERMITIDOS`. Los secrets se aplican sin volver a desplegar.
 
 ## Pruebas
 

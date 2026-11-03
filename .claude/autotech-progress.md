@@ -65,6 +65,17 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - Cartografía verificada y documentada en CHECKLIST §3.1.
 - Tests: 296/0/0 (nuevos: modo-demo, presentacion-honesta, recuperacion-contrasena, comprobante).
 
+## Bloque 5 (2026-11-03) — agente IA multiproveedor — probado en vivo y commiteado
+- Commit previo de checkpoint: fbe9ceb.
+- supabase/functions/asesor-ia/proveedores.js (adaptadores groq/gemini, construirCadena, ejecutarConRespaldo)
+  + index.ts reescrito. Desplegada v3 (verify_jwt). Sin GROQ_API_KEY: responde 500 «no configurado» tras validar sesión.
+- Defaults: AI_PROVIDER=groq, AI_PRIMARY_MODEL=openai/gpt-oss-120b, AI_FALLBACK_MODEL=qwen/qwen3.8-27b, Gemini si hay GEMINI_API_KEY.
+- Frontend: mensajes 422/429/504 en ai-agent.js; aviso del chat ya no nombra a Google.
+- tests/asesor-ia-proveedores.test.mjs (16). Suite 312/0/0.
+- Prueba en vivo con GROQ_API_KEY: texto OK (gpt-oss), herramientas OK, foto → Qwen OK, logs sin contenido, 401/403 OK.
+  Fixes: instrucción DEMO (se negaba a mostrarlos) y respuestas en texto plano (no Markdown).
+- Pendiente: medir MAX_PASOS_CICLO=6 con pedidos de varias piezas; respaldo real/Gemini solo con pruebas unitarias.
+
 ## Pendiente (orden)
 1. Decisiones del §5 de CHECKLIST_LANZAMIENTO_AUTOTECH.md (identidad, papel, datos semilla, IVA, tarifas).
 2. Técnico sin decisión: CK-3 (autoalojar CDN/Tailwind), AC-7 (ajustes ERP en movimientos), PR-10, A11Y-7, SMTP propio (NV-1).

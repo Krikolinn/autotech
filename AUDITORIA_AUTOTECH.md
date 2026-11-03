@@ -125,3 +125,20 @@ Ver `CHECKLIST_LANZAMIENTO_AUTOTECH.md` (clasificación, inventario de datos, pr
 - **Aviso del agente IA** sobre el proveedor externo.
 - **Auditoría cartográfica** con solicitudes reales: MapTiler (teselas + IP), Nominatim (coordenadas exactas solo al pulsar «Usar mi GPS» en Mis ubicaciones), Google Maps (solo «Ver en mapa»).
 - Accesibilidad y checkout honesto del bloque anterior (43 etiquetas, 6 diálogos, contraste AA, sin «24h», sin campos muertos).
+
+## Agente IA multiproveedor (2026-11-03)
+
+- `supabase/functions/asesor-ia/proveedores.js` (JavaScript puro, probado en Node) + `index.ts` (HTTP, sesión, límites). Desplegada v3; mismo contrato con el navegador.
+- Cadena por defecto: Groq `openai/gpt-oss-120b` → Groq `qwen/qwen3.8-27b` → Gemini (solo con `GEMINI_API_KEY`).
+- Investigación (docs de Groq, 2026-11-03): ambos modelos soportan *tool calling*; **gpt-oss-120b es de producción pero no hace llamadas paralelas ni acepta imágenes**; **Qwen 3.8 27B está en preview, sí hace llamadas paralelas y acepta hasta 3 imágenes**, y cuesta ~5× más ($0.80/$4.00 vs $0.15/$0.60 por M tokens). Groq rechaza `messages[].name` y exige `reasoning_format` parsed/hidden con herramientas en Qwen.
+- Recomendación: **gpt-oss-120b como principal** (estable, barato) y Qwen como respaldo y para fotos. Los flujos del agente son casi todos secuenciales (buscar → evaluar → armar → cotizar), así que el paralelismo de Qwen ahorra pocos turnos; reconsiderar cuando Qwen pase a producción. Vigilar `MAX_PASOS_CICLO = 6`: con llamadas de una en una, búsquedas de varias piezas podrían agotarlo (medir con la clave real).
+- Verificado en vivo sin clave: 401 sin token y sin usuario, 403 origen ajeno, CORS solo para orígenes permitidos.
+- **Verificado en vivo con `GROQ_API_KEY` (2026-11-03, sesión real):**
+  - Texto simple: 200, respondió `openai/gpt-oss-120b` (227 ms en el proveedor, 98/47 tokens).
+  - Herramientas, con el ciclo real del agente: «balatas para Versa» → `buscar_refacciones_multirefaccionaria` con argumentos válidos → respuesta con precio con IVA ($788.80) y aviso DEMO. Dos turnos de gpt-oss (~0.4–0.8 s cada uno, ~2.7–3.1k tokens de entrada).
+  - Foto: gpt-oss se omite (`imagen_no_soportada`, 0 ms, sin llamada), y Qwen leyó el texto de la imagen en 988 ms.
+  - Logs: solo eventos `asesor_ia.intento`/`asesor_ia.resultado` con proveedor, modelo, latencia, tokens y código, sin mensajes, sin claves y sin ids de usuario.
+  - Sin sesión: 401. Origen ajeno: 403.
+- Ajustes tras la prueba: el agente se negaba a mostrar productos DEMO → instrucción de sistema corregida (se muestran y se dice una vez que son ficticios). Además devolvía tablas Markdown que el chat muestra como texto crudo → se le pide texto plano.
+- No probado en vivo: el respaldo real hacia Qwen por caída de gpt-oss, y Gemini (no hay `GEMINI_API_KEY`); cubiertos solo por pruebas unitarias.
+- Pruebas: `tests/asesor-ia-proveedores.test.mjs` (16): principal, respaldo, 429/498, timeout, tool calling ida y vuelta con el ciclo real del agente, tool call inválido y `tool_use_failed`, respuesta corrupta, falta de clave, ningún proveedor, 401 por proveedor, 413, fotos, métricas sin contenido. Suite: **312 passed / 0 failed**.

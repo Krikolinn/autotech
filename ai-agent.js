@@ -4,15 +4,16 @@
    ============================================
    Adaptador DOM / red que conecta:
    - El chat (#chat-modal, #chat-mensajes, #chat-input, #chat-send-btn)
-   - La Edge Function `asesor-ia` (Gemini con Function Calling)
+   - La Edge Function `asesor-ia` (proveedores de IA intercambiables; el formato de mensajes y herramientas es el de generateContent)
    - Las 14 herramientas definidas en ai-agent-core.js (ejecutadas en el navegador)
    - window.LogisticsModule, window.CartModule, window.ProfileModule y window.ERPModule
 
    Reglas de este módulo:
    - Sin lógica pura: toda la lógica de negocio vive en ai-agent-core.js y logistics-core.js.
    - Solo named exports; el loader de index.html asigna window.AIAgentModule = namespace.
-   - La clave de Gemini NUNCA llega al navegador: el modelo se invoca a través de la
-     Edge Function `asesor-ia`, que exige sesión y lee la clave de los secrets de Supabase.
+   - Ninguna clave de IA llega al navegador: el modelo se invoca a través de la Edge Function
+     `asesor-ia`, que exige sesión, elige el proveedor (Groq, Gemini de respaldo) y lee las
+     claves de los secrets de Supabase.
    ============================================ */
 
 import { showToast, supabaseClient, SUPABASE_URL, SUPABASE_ANON_KEY } from './app.js';
@@ -212,13 +213,16 @@ const MENSAJES_ESTADO_ASESOR = Object.freeze({
   403: 'El Agente IA no acepta solicitudes desde este sitio.',
   404: 'El Agente IA todavía no está desplegado en el servidor.',
   413: 'El mensaje o la imagen son demasiado grandes.',
+  422: 'El análisis de fotos no está disponible por ahora. Describe la pieza con texto.',
+  429: 'El Agente IA está saturado o hiciste muchas consultas seguidas. Espera un momento.',
   500: 'El Agente IA no está configurado en el servidor.',
   502: 'El servicio de IA no respondió. Intenta de nuevo en unos momentos.',
+  504: 'El Agente IA tardó demasiado en responder. Intenta de nuevo.',
 });
 
 /**
  * Envía el historial y las herramientas a la Edge Function `asesor-ia`, que actúa
- * como proxy autenticado hacia Gemini. Se usa fetch (y no functions.invoke) para
+ * como proxy autenticado hacia el proveedor de IA configurado en el servidor. Se usa fetch (y no functions.invoke) para
  * poder cancelar con AbortSignal cuando la persona pulsa "detener".
  * @param {Array<object>} contents Historial completo de la conversación.
  * @param {AbortSignal} [signal]

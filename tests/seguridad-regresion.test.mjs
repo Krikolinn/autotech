@@ -108,6 +108,7 @@ test('[agente IA] la Edge Function limita orígenes y autentica antes de revelar
   const fn = leer('supabase/functions/asesor-ia/index.ts');
   assert.match(fn, /ORIGENES_PERMITIDOS/);
   assert.doesNotMatch(fn, /'Access-Control-Allow-Origin': '\*'/);
-  assert.ok(fn.indexOf('auth.getUser()') < fn.indexOf("Deno.env.get('GEMINI_API_KEY')"), 'la sesión se valida antes de leer la clave');
-  assert.match(fn, /maxOutputTokens/);
+  // Las claves se leen solo al construir la cadena de proveedores, después de validar la sesión.
+  assert.ok(fn.indexOf('auth.getUser()') > 0 && fn.indexOf('auth.getUser()') < fn.indexOf('construirCadena('), 'la sesión se valida antes de leer las claves');
+  assert.match(fn, /MAX_TOKENS_SALIDA/);
 });

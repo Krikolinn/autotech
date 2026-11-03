@@ -58,7 +58,7 @@ AutoTech **no está lista para abrir al público**. Lo técnico de seguridad y c
 | PR-2 | **Derechos ARCO**: no hay medio ni procedimiento (Acceso, Rectificación, Cancelación, Oposición) ni responsable designado. Canal y plazos **PENDIENTES DE DEFINIR**. | 🔴 | 📋⚖️ (+🛠️ formulario) |
 | PR-3 | **No se puede eliminar la cuenta** desde la app. Se puede atender como solicitud ARCO por un canal, pero hoy no existe ninguno. | 🔴 que exista un canal · 🟡 que sea autoservicio | 📋 / 🛠️ |
 | PR-4 | **Retención de datos sin definir**: los pedidos con coordenadas GPS exactas (`sub_ordenes_envio.destino_gps_*`) y `mensajes_chat` (chat anterior) se guardan indefinidamente. El agente IA actual no guarda conversaciones, pero Google las procesa según sus términos (revisar con abogado). Plazos **PENDIENTES DE DEFINIR** (los fiscales y contables podrían exigir conservar comprobantes; confirmar plazo con contador). | 🟠 | 📋⚖️ + 🛠️ (purga programada) |
-| PR-5 | **Transferencias a terceros sin aviso.** Ver la tabla del §3: Supabase (EE. UU.), Google Gemini (mensajes e imágenes del chat), OpenStreetMap Nominatim (coordenadas GPS exactas, solo al pulsar «Usar mi GPS» en Mis ubicaciones; ver §3.1) y CDN/Google Fonts/MapTiler (IP del visitante). Hay que declararlas en el aviso. | 🔴 | ⚖️ |
+| PR-5 | **Transferencias a terceros sin aviso.** Ver la tabla del §3: Supabase (EE. UU.), proveedores de IA — Groq (principal) y Google Gemini (respaldo opcional) — (mensajes e imágenes del chat), OpenStreetMap Nominatim (coordenadas GPS exactas, solo al pulsar «Usar mi GPS» en Mis ubicaciones; ver §3.1) y CDN/Google Fonts/MapTiler (IP del visitante). Hay que declararlas en el aviso. | 🔴 | ⚖️ |
 | PR-6 | **Nominatim** recibe las coordenadas exactas del usuario y su política de uso no es para producción comercial con tráfico (límite de 1 petición/s, identificación obligatoria). Sustituir por un geocodificador contratado o por geocodificación desde el servidor. | 🟠 | 🛠️📋 (proveedor) |
 | PR-7 | El **agente IA** envía texto y fotos a Google. El chat no avisa que es un sistema automatizado de un tercero ni qué no debe compartirse. Agregar aviso en el chat. **Hecho: aviso visible en el chat (proveedor externo, Google Gemini; no compartir contraseñas ni datos bancarios).** | ✅ (texto final ⚖️) | 🛠️ (texto final 📋) |
 | PR-8 | En el **registro** ahora se indica dónde está el aviso, o que no está publicado (hecho hoy). Falta decidir el mecanismo de consentimiento: tácito o expreso, y uno aparte para finalidades secundarias como mercadotecnia. | 🔴 | ⚖️ + 🛠️ |
@@ -166,7 +166,7 @@ Derivado del código; no es el aviso.
 | Direcciones guardadas | `direcciones_clientes` | Destinos de entrega | Supabase |
 | Vehículos y placas | `garage_vehiculos` | Compatibilidad de piezas | Supabase |
 | Pedidos, partidas y destinos | `pedidos`, `sub_ordenes_envio`, `pedido_items`, `movimientos_inventario` | Compra, entrega e inventario | Supabase; vendedores (por definir qué ven) |
-| Mensajes con el agente IA (texto y fotos) | Solo en memoria del navegador durante la sesión: el agente actual no los guarda. `mensajes_chat` (4 filas) es del chat anterior, que solo escribe si el agente no carga; `conversaciones_agente_ia` existe pero no se usa | Asesoría automatizada | **Google (Gemini)** vía la Edge Function `asesor-ia`; Supabase (chat anterior) |
+| Mensajes con el agente IA (texto y fotos) | Solo en memoria del navegador durante la sesión: el agente actual no los guarda. `mensajes_chat` (4 filas) es del chat anterior, que solo escribe si el agente no carga; `conversaciones_agente_ia` existe pero no se usa | Asesoría automatizada | **Groq** (principal) y **Google Gemini** (respaldo opcional) vía la Edge Function `asesor-ia`; Supabase (chat anterior) |
 | Reseñas (nombre visible y comentario) | `resenas_ecosistema` | Reputación | Públicas para cualquier visitante |
 | Dirección IP y agente de usuario | Registros de los proveedores | Entrega de la página y seguridad | Supabase, cdnjs (Cloudflare), jsDelivr, unpkg, cdn.tailwindcss.com, cdn.sheetjs.com, Google Fonts, MapTiler |
 | Preferencias de origen, estrategia y taller | `localStorage` (`autotech_origen_v1`, `autotech_estrategia_v1`, `autotech_preferencia_recoger_v1`, `autotech_taller_destino_v1`) | Recordar elecciones | Ninguno |
@@ -224,7 +224,7 @@ Requieren primero una decisión, pero la parte técnica es directa:
 8. Flujo del pedido después de confirmar y quién lo mueve (CO-2).
 9. Políticas de cancelación, devolución y garantía (CO-3 a CO-5).
 10. Responsable de datos personales, medio ARCO, plazos de conservación y consentimiento para mercadotecnia (PR-1 a PR-4, PR-8).
-11. Proveedor de geocodificación (PR-6) y aceptación del uso de Google Gemini para el chat (PR-5, PR-7).
+11. Proveedor de geocodificación (PR-6) y aceptación de los proveedores de IA del chat (Groq y, opcionalmente, Google Gemini) (PR-5, PR-7).
 12. Reglas de reseñas: compra verificada y moderación (RS-1, RS-2).
 13. Contrato y condiciones para negocios, y si se cobrará comisión (ID-4).
 14. Dominio y hosting de producción (SE-3, SE-5).
@@ -251,4 +251,5 @@ Requieren primero una decisión, pero la parte técnica es directa:
 |---|---|---|---|
 | NV-1 | Los correos de Auth (recuperación, confirmación) salen de `noreply@mail.app.supabase.io` con límite de envíos del SMTP compartido. Configurar SMTP propio y plantillas en español con la identidad de AutoTech. | 🔴 | 📋 + 🛠️ |
 | NV-2 | Copias de marketing sin respaldo en el héroe: «Sistema de inventario en tiempo real», «Precios directos de almacén», «+10 Refaccionarias y Talleres en Vivo» (con modo demo cuenta negocios ficticios). Revisar con datos reales. | 🟠 | 📋 |
+| NV-4 | Groq es un nuevo encargado (EE. UU.) que recibe texto y fotos del chat; declararlo en el aviso y revisar sus términos de retención de datos. Qwen 3.8 está en **preview** en Groq (puede retirarse con poco aviso). | 🔴 para activar el agente | ⚖️📋 |
 | NV-3 | Por redondeo al centavo, la suma de varias líneas con IVA puede diferir en centavos del total del servidor (el total cobrado es siempre el del servidor). | ⚪ | — |
