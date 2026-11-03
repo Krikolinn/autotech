@@ -1,0 +1,331 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Corregir los defectos de la Fase 3 y de integración": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637578
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997645165
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792999032766
+      }
+    ],
+    "1.2 Anexar al Plan Maestro el apartado 1.3 y las secciones 2 a 7": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637632
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997646011
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792999032996
+      }
+    ],
+    "2.1 Crear la base de `logistics-core.js` y la infraestructura de pruebas": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637680
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792999060074
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793002248518
+      }
+    ],
+    "2.2 Crear `ui-motion.js` y aplicar fondo, Navbar, Hero, modales y Asesor IA": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637722
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793002253700
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793003843738
+      }
+    ],
+    "2.3 Tarjetas 2.0, esqueleto de carga y contadores reales del catálogo": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637771
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793003855883
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793005518525
+      }
+    ],
+    "3.1 Implementar distancias, tarifas, origen y cascada en `logistics-core.js`": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637817
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793002254922
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793003844489
+      }
+    ],
+    "3.2 Crear `supabase_fase4_migration.sql`": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637862
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792999060038
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793002248579
+      }
+    ],
+    "3.3 Crear la base de `logistics-ecosystem.js` y exponer `window.LogisticsModule`": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637904
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793005529775
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793043350806
+      }
+    ],
+    "3.4 Integrar cascada, selector de optimización y origen en el catálogo": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997637949
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793044392598
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793044688066
+      }
+    ],
+    "3.5 Endurecer los renders existentes con `escapeHTML` y `argumentoInline`": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638004
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793043726121
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793044360805
+      }
+    ],
+    "4.1 Implementar el núcleo del ecosistema en `logistics-core.js`": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638070
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793003856219
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793005519447
+      }
+    ],
+    "4.2 Implementar el núcleo de pedidos en `logistics-core.js`": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638116
+      },
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793005529832
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793043381238
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793043703926
+      }
+    ],
+    "4.3 Carrito multi-destino: destinos por producto, sub-órdenes, servicios y resumen": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638162
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793044694416
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793045016776
+      }
+    ],
+    "4.4 Checkout multi-destino y Modo Mecánico": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638203
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793045017298
+      }
+    ],
+    "4.5 Mapa en vivo del ecosistema y directorio con filtros": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638249
+      },
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793045023531
+      },
+      {
+        "executionId": "6dcc2174-2838-499a-bd4f-37e931acf45d",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793047002519
+      }
+    ],
+    "4.6 Reseñas 1–5 ⭐ y registro de negocios": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638288
+      },
+      {
+        "executionId": "6dcc2174-2838-499a-bd4f-37e931acf45d",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793047003710
+      }
+    ],
+    "4.7 Panel de Auxilio Vial con los 3 caminos del conductor varado": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638331
+      },
+      {
+        "executionId": "6dcc2174-2838-499a-bd4f-37e931acf45d",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793047005274
+      }
+    ],
+    "5.1 Checkpoint de integración y verificación final; estado de la Fase 4 en el Plan Maestro": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792997638371
+      },
+      {
+        "executionId": "6dcc2174-2838-499a-bd4f-37e931acf45d",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793047015748
+      }
+    ],
+    "1. Misión 1: cierre de la Fase 3 y documentación": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1792999033060
+      }
+    ],
+    "2. Misión 2: rediseño UI/UX 2.0": [
+      {
+        "executionId": "f9bb145e-d78b-4284-8a55-7208c2d739ff",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793005518601
+      }
+    ],
+    "3. Misión 3: motor logístico Pieza + Envío": [
+      {
+        "executionId": "cff97e53-077e-4998-9533-8f2755284422",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793044688113
+      }
+    ],
+    "4. Misión 4: ecosistema, 3 caminos y carrito multi-destino": [
+      {
+        "executionId": "6dcc2174-2838-499a-bd4f-37e931acf45d",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793047005330
+      }
+    ],
+    "5. Integración final": [
+      {
+        "executionId": "6dcc2174-2838-499a-bd4f-37e931acf45d",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793047015830
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+/* ============================================
+   AUTOTECH PRO — tests/index.js
+   Agregador para `node --test tests/`
+   ============================================
+   En Node 24, `node --test tests/` no expande el directorio: lo carga como
+   módulo y resuelve este index.js. Aquí se descubren y cargan, en orden
+   alfabético, todos los *.test.mjs de esta carpeta. `node --test` sin
+   argumentos no duplica pruebas porque este archivo no coincide con sus
+   patrones por defecto.
+   ============================================ */
+
+import { readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const directorio = dirname(fileURLToPath(import.meta.url));
+const archivosDePrueba = readdirSync(directorio)
+  .filter((nombre) => nombre.endsWith('.test.mjs'))
+  .sort();
+
+if (archivosDePrueba.length === 0) {
+  throw new Error(`[tests] No se encontró ningún *.test.mjs en ${directorio}`);
+}
+
+for (const nombre of archivosDePrueba) {
+  await import(pathToFileURL(join(directorio, nombre)).href);
+}

@@ -1,0 +1,1268 @@
+/* ============================================
+   AUTOTECH PRO — app.js
+   Core Application: Supabase, Catalog, AI Chat
+   ============================================ */
+
+// ── MODULE IMPORTS ─────────────────────────
+// logistics-core.js and ui-motion.js import nothing, so these imports add no cycles.
+import {
+  escapeHTML,
+  argumentoInline,
+  formatearMXN,
+  precioEfectivo,
+  stockEfectivo,
+  claveParte,
+  nivelStock,
+  calcularEstadisticasCatalogo,
+  construirCatalogoOfertas,
+  describirOrigen,
+  etiquetaDistancia,
+  resolverModoGuardado,
+  crearGestorUltimaSolicitud,
+  resolverVendedor,
+  marcaPiezaDe,
+  extraerMarcasPieza,
+  filtrarPorMarcaPieza,
+  telefonoParaEnlace,
+} from './logistics-core.js';
+import { animarContador } from './ui-motion.js';
+import { CONFIG_NEGOCIO } from './config-publica.js';
+
+// ── SUPABASE INIT ──────────────────────────
+const SUPABASE_URL      = 'https://uiizllxjrsstefjesmny.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpaXpsbHhqcnNzdGVmamVzbW55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQ5MDYsImV4cCI6MjEwNDY3MDkwNn0.NwIZf1pwpDUpEfdP7_Gb0D4rlC-EpmMKp14dsByAyqc';
+// La clave de Gemini NO vive en el navegador: el asesor llama a la Edge Function `asesor-ia`
+// (supabase/functions/asesor-ia), que la lee de los secrets de Supabase.
+
+// ── VALIDATE KEY FORMAT ────────────────────
+// A valid Supabase anon key is a JWT and must start with "eyJ".
+// If you see a warning below in the console, replace SUPABASE_ANON_KEY
+// with the real key from: Supabase Dashboard → Project Settings → API → anon/public
+if (!SUPABASE_ANON_KEY.startsWith('eyJ')) {
+  console.warn(
+    '[AutoTech] ⚠️  SUPABASE_ANON_KEY does not look like a valid JWT.\n' +
+    'Go to https://supabase.com/dashboard → Your Project → Project Settings → API\n' +
+    'and copy the "anon / public" key (starts with eyJ...).'
+  );
+}
+
+// ── CREATE CLIENT ──────────────────────────
+export const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// Also expose globally so any inline script or module can access it as a fallback
+window.supabaseClient = supabaseClient;
+
+// ── IMPORTS (via global modules) ───────────
+// auth.js and cart.js are loaded as modules and exposed on window.*
+
+// ── TOAST SYSTEM ───────────────────────────
+export function showToast(message, type = 'info', duration = 3500) {
+  const container = document.getElementById('toast-container');
+  const icons = {
+    success: 'fa-circle-check',
+    error:   'fa-circle-xmark',
+    warning: 'fa-triangle-exclamation',
+    info:    'fa-circle-info'
+  };
+
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type} toast-in`;
+
+  const icon = document.createElement('i');
+  icon.className = `fa-solid ${icons[type] || icons.info} text-base flex-shrink-0`;
+  icon.setAttribute('aria-hidden', 'true');
+
+  // Messages include product names and database errors: always plain text, never HTML.
+  const text = document.createElement('span');
+  text.textContent = message ?? '';
+
+  toast.append(icon, text);
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.classList.remove('toast-in');
+    toast.classList.add('toast-out');
+    setTimeout(() => toast.remove(), 350);
+  }, duration);
+}
+
+// ── PRODUCT CARD CONSTANTS ─────────────────
+const IMAGEN_RESPALDO_PRODUCTO = 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?w=600';
+const RETARDO_ENTRADA_TARJETA_MS = 60;  // staggered entry: 60 ms per position (Req. 5.1)
+const POSICIONES_ESCALONADAS_MAX = 12;  // positions beyond 12 share the last delay
+
+/** Database id or foreign key as a number; null when it is empty or not numeric. */
+function idONulo(valor) {
+  if (valor === null || valor === undefined || valor === '') return null;
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : null;
+}
+
+/** Visible text and accessible label of each stock level returned by nivelStock(). */
+function describirStock(nivel, stock) {
+  const piezas = Number(stock).toLocaleString('es-MX');
+  const unidad = stock === 1 ? 'pieza' : 'piezas';
+  switch (nivel) {
+    case 'alto':  return { texto: `En stock · ${piezas} pzas`, claseTexto: 'text-green-400', etiqueta: `Stock: ${piezas} ${unidad}` };
+    case 'medio': return { texto: `Pocas piezas · ${piezas}`, claseTexto: 'text-amber-400', etiqueta: `Stock: ${piezas} ${unidad} (pocas piezas)` };
+    case 'bajo':  return { texto: `¡Últimas piezas! · ${piezas}`, claseTexto: 'text-red-400', etiqueta: `Stock: ${piezas} ${unidad} (últimas piezas)` };
+    default:      return { texto: 'Agotado', claseTexto: 'text-red-400', etiqueta: 'Stock: agotado' };
+  }
+}
+
+// ── CLASS: REFACCIÓN ───────────────────────
+class Refaccion {
+  constructor(data) {
+    this.id              = data.id;
+    this.nombre          = String(data.nombre ?? '');
+    this.numeroParte     = String(data.numero_parte ?? '');
+    this.sku             = data.sku ?? null;
+    this.claveParte      = claveParte(data);      // Clave_Parte: groups the same part across branches
+    this.refaccionariaId = idONulo(data.refaccionaria_id);
+    this.precio          = precioEfectivo(data);  // Precio_Efectivo
+    this.stock           = stockEfectivo(data);   // Stock_Efectivo
+    this.categoriaId     = Number(data.categoria_id);
+    this.marcaVehiculo   = String(data.marca_vehiculo ?? '');
+    this.modeloAno       = data.modelo_ano ?? '';
+    this.imagenUrl       = data.imagen_url || IMAGEN_RESPALDO_PRODUCTO;
+    this.marcaPieza      = marcaPiezaDe(data);    // Brand of the part (marca_pieza), NOT the vehicle brand
+    this.oferta          = null;                  // Offer of the logistics engine (branch, distance and shipping)
+    this.vendedor        = null;                  // resolverVendedor(): who sells this part (set by ejecutarFiltros)
+    this.origen          = null;                  // Effective customer origin used for the Offer
+  }
+
+  getPrecioFormateado() {
+    return formatearMXN(this.precio);
+  }
+
+  /** Stock level for the card bar: { nivel, fraccion, texto, claseTexto, etiqueta }. */
+  getEstadoStock() {
+    const { nivel, fraccion } = nivelStock(this.stock);
+    return { nivel, fraccion, ...describirStock(nivel, this.stock) };
+  }
+
+  getCategoriaLabel() {
+    const cats = { 1:'Frenos', 2:'Suspensión', 3:'Motor', 4:'Eléctrico', 5:'Combustible' };
+    return cats[this.categoriaId] || 'General';
+  }
+
+  /** Row handed to the cart: id, name, price, image, branch and Clave_Parte (Req. 5.8). */
+  toCartProduct() {
+    return {
+      id:              this.id,
+      nombre:          this.nombre,
+      precio:          this.precio,
+      imagenUrl:       this.imagenUrl,
+      refaccionariaId: this.refaccionariaId,
+      sucursalNombre:  this.oferta?.sucursalNombre ?? null,
+      claveParte:      this.claveParte,
+      sku:             this.sku,
+    };
+  }
+
+  /**
+   * Origin and shipping slot of the card. Without an Offer the card shows nothing here;
+   * with an Offer it shows the branch the part ships from.
+   */
+  renderEtiquetaOrigen() {
+    const vendedor = this.vendedor || resolverVendedor(this.refaccionariaId, []);
+    const oferta = this.oferta;
+    const origen = this.origen;
+
+    // ── Vendedor y dirección: SIEMPRE visibles, sin inventar lo que falta ──
+    let vendedorHTML;
+    if (vendedor.estado === 'identificado') {
+      const nombre = vendedor.nombre ?? `Refaccionaria #${vendedor.id}`;
+      vendedorHTML = `
+          <p class="origen-pieza__vendedor"><span aria-hidden="true">🏪</span> Vendido por <strong>${escapeHTML(nombre)}</strong></p>
+          <p class="origen-pieza__direccion"><span aria-hidden="true">📍</span> ${vendedor.direccion ? escapeHTML(vendedor.direccion) : '<em>Dirección no disponible</em>'}</p>`;
+    } else if (vendedor.estado === 'sin_datos') {
+      vendedorHTML = `
+          <p class="origen-pieza__vendedor"><span aria-hidden="true">🏪</span> Vendido por <strong>Refaccionaria #${escapeHTML(vendedor.id)}</strong></p>
+          <p class="origen-pieza__direccion"><em>Dirección no disponible</em></p>`;
+    } else {
+      vendedorHTML = `
+          <p class="origen-pieza__vendedor"><span aria-hidden="true">🏪</span> <strong>Vendedor no identificado</strong></p>`;
+    }
+
+    // ── Acción para verla en el mapa, o el porqué no se puede ──
+    let accionHTML = '';
+    if (vendedor.estado === 'identificado' && vendedor.tieneCoordenadas) {
+      const etiqueta = `Ver ${vendedor.nombre ?? `la refaccionaria #${vendedor.id}`} en el mapa`;
+      accionHTML = `
+          <button type="button" class="origen-pieza__mapa" onclick="window.verSucursalEnMapa(${Number(vendedor.id)})" aria-label="${escapeHTML(etiqueta)}">
+            <i class="fa-solid fa-location-dot" aria-hidden="true"></i> Ver en el mapa
+          </button>`;
+    } else if (vendedor.motivo) {
+      accionHTML = `
+          <p class="origen-pieza__nota">${escapeHTML(vendedor.motivo)}</p>`;
+    }
+
+    // ── Logística: distancia y envío según la estrategia y el origen efectivo ──
+    let logisticaHTML = '';
+    if (!oferta || oferta.degradado || (oferta.modalidad !== 'recoger_tienda' && !Number.isFinite(oferta.kmFacturable))) {
+      logisticaHTML = `
+          <p class="origen-pieza__logistica">Distancia y envío no disponibles: se calculan en el carrito.</p>`;
+    } else {
+      const km = Number.isFinite(oferta.kmFacturable) ? oferta.kmFacturable : null;
+      const distancia = escapeHTML(etiquetaDistancia(km, origen));
+      const envio = Number.isFinite(oferta.costoEnvio) ? escapeHTML(formatearMXN(oferta.costoEnvio)) : null;
+      const descripcion = describirOrigen(origen);
+      let linea;
+      if (oferta.modalidad === 'recoger_tienda') {
+        linea = `Recoger en mostrador · ${distancia} · $0 de envío`;
+      } else if (oferta.modalidad === 'auxilio_vial_express') {
+        const eta = descripcion.expressConfirmable
+          ? `Llegada estimada ${oferta.etaMin}–${oferta.etaMax} min`
+          : 'Llegada Express no confirmada: requiere tu GPS real';
+        linea = `Express ${envio ?? 'sin cotizar'} · ${distancia} · ${escapeHTML(eta)}`;
+      } else {
+        linea = `Envío estimado ${envio ?? 'sin cotizar'} · ${distancia}`;
+      }
+      logisticaHTML = `
+          <p class="origen-pieza__logistica${descripcion.distanciasEstimadas ? ' origen-pieza__logistica--estimada' : ''}">${linea}</p>`;
+    }
+
+    const avisoCascada = oferta && oferta.cascada && Array.isArray(oferta.sucursalesSinStock) && oferta.sucursalesSinStock.length > 0
+      ? `
+          <p class="origen-pieza__cascada">${escapeHTML(`Sin stock en ${oferta.sucursalesSinStock[0].nombre}; surtimos desde ${vendedor.nombre ?? `la refaccionaria #${vendedor.id}`}`)}</p>`
+      : '';
+
+    return `
+        <div class="origen-pieza">${vendedorHTML}${logisticaHTML}${avisoCascada}${accionHTML}
+        </div>`;
+  }
+
+  /**
+   * Product card 2.0. Every database text goes through escapeHTML; `indice` (position in
+   * the rendered list) staggers the entry animation through --card-delay.
+   */
+  generarHTML(indice = 0) {
+    const posicion = Math.min(Math.max(0, Math.trunc(Number(indice)) || 0), POSICIONES_ESCALONADAS_MAX);
+    const estado   = this.getEstadoStock();
+    const agotado  = estado.nivel === 'agotado';
+    const nombre   = escapeHTML(this.nombre);
+    const etiquetaBoton = agotado ? `${this.nombre}: agotado` : `Añadir ${this.nombre} al carrito`;
+
+    const chipMarca = this.marcaVehiculo ? `
+              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-zinc-400"
+                style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
+                <i class="fa-solid fa-car-side text-orange-500 text-[10px]" aria-hidden="true"></i>
+                <span>${escapeHTML(this.marcaVehiculo)}</span>
+              </div>` : '';
+    const chipMarcaPieza = this.marcaPieza ? `
+              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-orange-300"
+                style="background:rgba(249,115,22,0.08);border:1px solid rgba(249,115,22,0.25);" title="Marca de la refacción">
+                <i class="fa-solid fa-tag text-orange-500 text-[10px]" aria-hidden="true"></i>
+                <span>${escapeHTML(this.marcaPieza)}</span>
+              </div>` : '';
+    const chipAno = this.modeloAno !== '' ? `
+              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-zinc-400"
+                style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
+                <i class="fa-solid fa-calendar text-orange-500 text-[10px]" aria-hidden="true"></i>
+                <span>${escapeHTML(this.modeloAno)}</span>
+              </div>` : '';
+    const badgeParte = this.numeroParte
+      ? `<span class="product-card__parte">${escapeHTML(this.numeroParte)}</span>`
+      : '';
+    const nivelBarra = agotado
+      ? ''
+      : `<span class="stock-bar__nivel stock-${estado.nivel}" style="--nivel:${estado.fraccion}"></span>`;
+
+    return `
+      <article class="product-card flex flex-col" style="--card-delay:${posicion * RETARDO_ENTRADA_TARJETA_MS}ms">
+        <div class="product-card__media">
+          <img
+            src="${escapeHTML(this.imagenUrl)}"
+            alt="${nombre}"
+            loading="lazy"
+            decoding="async"
+            onerror="this.onerror=null;this.src=${argumentoInline(IMAGEN_RESPALDO_PRODUCTO)}"
+          >
+          <div class="product-card__velo" aria-hidden="true"></div>
+          <span class="badge-flotante">${escapeHTML(this.getCategoriaLabel())}</span>
+          ${badgeParte}
+        </div>
+
+        <div class="p-5 flex-1 flex flex-col gap-4">
+          <div>
+            <h3 class="font-black text-base text-white leading-snug mb-2">${nombre}</h3>
+            <div class="flex items-center gap-2 flex-wrap">${chipMarcaPieza}${chipMarca}${chipAno}
+            </div>
+          </div>
+          ${this.renderEtiquetaOrigen()}
+          <div class="space-y-1.5">
+            <p class="text-[11px] font-bold ${estado.claseTexto}" aria-hidden="true">${escapeHTML(estado.texto)}</p>
+            <div class="stock-bar" role="img" aria-label="${escapeHTML(estado.etiqueta)}">${nivelBarra}</div>
+          </div>
+
+          <div class="mt-auto pt-4 border-t border-white/6 flex items-center justify-between">
+            <div>
+              <div class="text-[10px] font-bold text-zinc-600 uppercase tracking-widest mb-0.5">Precio MXN</div>
+              <div class="text-2xl font-black gradient-text">${escapeHTML(this.getPrecioFormateado())}</div>
+            </div>
+            <button type="button"
+              onclick="window.agregarAlCarritoPorId(${Number(this.id)})"
+              aria-label="${escapeHTML(etiquetaBoton)}"
+              ${agotado ? 'disabled' : ''}
+              class="btn-primary flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50 disabled:cursor-not-allowed">
+              <i class="fa-solid fa-cart-plus text-[11px]" aria-hidden="true"></i>
+              ${agotado ? 'Agotado' : 'Añadir'}
+            </button>
+          </div>
+        </div>
+      </article>`;
+  }
+}
+
+// ── CATALOG STATE ──────────────────────────
+let refaccionesInstanciadas = [];
+// Motor logístico (tarea 3.4): filas crudas, sucursales, origen del cliente y filtro por sucursal.
+let filasProductos         = [];
+let sucursalesCatalogo     = [];
+let origenCliente          = null;
+let filtroSucursalId       = null;
+let filtroMarcaPieza       = null;   // clave de marca_pieza (extraerMarcasPieza().clave)
+let catalogoCargado        = false;
+// Solo la última consulta de origen puede aplicar su resultado: una respuesta antigua del GPS que
+// llega tarde no debe revertir una selección más reciente (pendiente, dirección, otra sesión).
+const gestorOrigen         = crearGestorUltimaSolicitud();
+let categoriaSeleccionada   = 'todas';
+
+// ── MOCK DATA FALLBACK ─────────────────────
+const MOCK_PRODUCTS = [
+  { id: 1, nombre: 'Balatas Delanteras Cerámicas', numero_parte: 'BAL-001-CER', categoria_id: 1, marca_vehiculo: 'Nissan Versa', modelo_ano: '2015-2023', precio: 450.00, stock: 15, imagen_url: 'https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?w=600' },
+  { id: 2, nombre: 'Amortiguadores Traseros', numero_parte: 'AMO-002-TRS', categoria_id: 2, marca_vehiculo: 'Chevrolet Aveo', modelo_ano: '2016-2022', precio: 1200.00, stock: 8, imagen_url: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=600' },
+  { id: 3, nombre: 'Filtro de Aceite Premium', numero_parte: 'FIL-003-ACE', categoria_id: 3, marca_vehiculo: 'Volkswagen Jetta', modelo_ano: '2014-2023', precio: 180.00, stock: 35, imagen_url: 'https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=600' },
+  { id: 4, nombre: 'Batería 12V 45Ah', numero_parte: 'BAT-004-12V', categoria_id: 4, marca_vehiculo: 'Ford Focus', modelo_ano: '2015-2021', precio: 1500.00, stock: 12, imagen_url: 'https://images.unsplash.com/photo-1593941707874-ef25b8b4a92b?w=600' },
+  { id: 5, nombre: 'Bomba de Gasolina Eléctrica', numero_parte: 'BOM-005-GAS', categoria_id: 5, marca_vehiculo: 'Toyota Corolla', modelo_ano: '2016-2023', precio: 950.00, stock: 6, imagen_url: 'https://images.unsplash.com/photo-1449130015084-2feae4327f90?w=600' },
+  { id: 6, nombre: 'Kit de Embrague Completo', numero_parte: 'EMB-006-KIT', categoria_id: 3, marca_vehiculo: 'Nissan Versa', modelo_ano: '2015-2020', precio: 2200.00, stock: 5, imagen_url: 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?w=600' },
+  { id: 7, nombre: 'Alternador 90A', numero_parte: 'ALT-007-90A', categoria_id: 4, marca_vehiculo: 'Chevrolet Aveo', modelo_ano: '2015-2022', precio: 1800.00, stock: 7, imagen_url: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=600' },
+  { id: 8, nombre: 'Rotores de Freno Ventilados', numero_parte: 'ROT-008-VEN', categoria_id: 1, marca_vehiculo: 'Volkswagen Jetta', modelo_ano: '2015-2023', precio: 680.00, stock: 10, imagen_url: 'https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=600' },
+  { id: 9, nombre: 'Bujías Iridium (Set 4)', numero_parte: 'BUJ-009-IRI', categoria_id: 3, marca_vehiculo: 'Ford Focus', modelo_ano: '2014-2021', precio: 320.00, stock: 22, imagen_url: 'https://images.unsplash.com/photo-1449130015084-2feae4327f90?w=600' },
+  { id: 10, nombre: 'Sensor de Oxígeno', numero_parte: 'SEN-010-OXI', categoria_id: 5, marca_vehiculo: 'Toyota Corolla', modelo_ano: '2015-2023', precio: 750.00, stock: 9, imagen_url: 'https://images.unsplash.com/photo-1593941707874-ef25b8b4a92b?w=600' }
+];
+
+// ── HERO COUNTERS ──────────────────────────
+// Real catalog figures (Req. 4.5): distinct Clave_Parte and distinct vehicle brands.
+// animarContador writes the final value to #{id}-sr for screen readers before animating.
+function actualizarContadoresCatalogo(filas) {
+  const { totalProductos, totalMarcas } = calcularEstadisticasCatalogo(filas);
+  animarContador(document.getElementById('stat-productos'), totalProductos);
+  animarContador(document.getElementById('stat-marcas'), totalMarcas);
+}
+
+// ── SKELETON LOADER ────────────────────────
+const TARJETAS_ESQUELETO = 6;
+
+/** Skeleton card with the same structure as the six static ones inside #loader (index.html). */
+function htmlTarjetaEsqueleto() {
+  return `
+      <div class="skeleton-card" aria-hidden="true">
+        <div class="skeleton-bloque skeleton-card__media"></div>
+        <div class="p-5 space-y-3">
+          <div class="skeleton-bloque h-4 w-3/4"></div>
+          <div class="skeleton-bloque h-3 w-1/2"></div>
+          <div class="skeleton-bloque h-1.5 w-full"></div>
+          <div class="flex items-center justify-between pt-3">
+            <div class="skeleton-bloque h-7 w-24"></div>
+            <div class="skeleton-bloque h-9 w-24"></div>
+          </div>
+        </div>
+      </div>`;
+}
+
+/**
+ * Keeps the skeleton cards in #loader while products are still loading and shows `mensaje`
+ * in its status line. The existing role="status" element is updated in place so screen
+ * readers announce the change; the skeleton is rebuilt only if #loader no longer has it.
+ */
+function mostrarEsqueletoCatalogo(loader, mensaje) {
+  if (!loader.querySelector('.skeleton-card') || !loader.querySelector('[role="status"]')) {
+    loader.innerHTML = `
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
+      ${Array.from({ length: TARJETAS_ESQUELETO }, htmlTarjetaEsqueleto).join('')}
+    </div>
+    <p role="status"></p>`;
+  }
+  const estado = loader.querySelector('[role="status"]');
+  estado.className = 'text-zinc-500 text-xs font-medium';
+  estado.textContent = mensaje;
+}
+
+// ── VALIDATE SUPABASE CONNECTION ───────────
+async function validarConexionSupabase() {
+  console.log('[AutoTech] 🔍 Validando conexión a Supabase...');
+  console.log('[AutoTech] 📍 URL:', SUPABASE_URL);
+  console.log('[AutoTech] 🔑 Anon Key:', SUPABASE_ANON_KEY.substring(0, 20) + '...');
+  
+  try {
+    // Test basic connectivity
+    const { data, error } = await supabaseClient
+      .from('productos')
+      .select('count', { count: 'exact', head: true });
+    
+    if (error) {
+      console.error('[AutoTech] ❌ Error de conexión:', error);
+      
+      // Diagnose specific errors
+      if (error.code === '42P01') {
+        console.error('[AutoTech] 🔧 DIAGNÓSTICO: La tabla "productos" no existe en Supabase.');
+        console.error('[AutoTech] 📝 SOLUCIÓN: Ejecuta el archivo supabase_schema.sql en el SQL Editor de Supabase.');
+        return { success: false, reason: 'table_not_found', error };
+      }
+      
+      if (error.code === 'PGRST116' || error.message.includes('JWT')) {
+        console.error('[AutoTech] 🔧 DIAGNÓSTICO: Credenciales inválidas o expiradas.');
+        console.error('[AutoTech] 📝 SOLUCIÓN: Verifica SUPABASE_ANON_KEY en app.js desde el Dashboard de Supabase.');
+        return { success: false, reason: 'invalid_credentials', error };
+      }
+      
+      if (error.code === '42501' || error.message.includes('permission')) {
+        console.error('[AutoTech] 🔧 DIAGNÓSTICO: Políticas RLS bloqueando el acceso.');
+        console.error('[AutoTech] 📝 SOLUCIÓN: Verifica que las políticas RLS permitan acceso anónimo a productos.');
+        return { success: false, reason: 'rls_blocked', error };
+      }
+      
+      return { success: false, reason: 'unknown', error };
+    }
+    
+    console.log('[AutoTech] ✅ Conexión a Supabase exitosa');
+    return { success: true };
+    
+  } catch (err) {
+    console.error('[AutoTech] ❌ Error de red al conectar con Supabase:', err);
+    
+    if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
+      console.error('[AutoTech] 🔧 DIAGNÓSTICO: Error de red - verifica tu conexión a internet.');
+      return { success: false, reason: 'network_error', error: err };
+    }
+    
+    return { success: false, reason: 'unknown', error: err };
+  }
+}
+
+// ── LOAD PRODUCTS WITH RETRY LOGIC ─────────
+async function cargarProductos(retryCount = 0) {
+  const MAX_RETRIES = 3;
+  const RETRY_DELAY = [1000, 2000, 4000]; // Exponential backoff
+  
+  const loader = document.getElementById('loader');
+  const grid   = document.getElementById('grid-productos');
+
+  console.log(`[AutoTech] 📦 Cargando productos... (Intento ${retryCount + 1}/${MAX_RETRIES + 1})`);
+
+  try {
+    const { data, error } = await supabaseClient
+      .from('productos')
+      .select('*')
+      .order('id', { ascending: true });
+
+    if (error) {
+      console.error('[AutoTech] ❌ Error al cargar productos:', error);
+      throw error;
+    }
+
+    if (!data || data.length === 0) {
+      console.warn('[AutoTech] ⚠️  La tabla productos está vacía. Carga datos de muestra desde supabase_schema.sql');
+      showToast('La base de datos está vacía. Contacta al administrador.', 'warning', 5000);
+    }
+
+    const filas = data || [];
+    filasProductos = filas;
+    console.log(`[AutoTech] ✅ ${filas.length} productos cargados desde Supabase`);
+
+    await prepararOfertas();
+    catalogoCargado = true;
+    loader.classList.add('hidden');
+    grid.classList.remove('hidden');
+    renderMarcas();
+    actualizarChipMarca();
+    window.ejecutarFiltros();
+    actualizarContadoresCatalogo(filas);
+
+    return true;
+    
+  } catch (err) {
+    console.error(`[AutoTech] ❌ Error en intento ${retryCount + 1}:`, err);
+    
+    // Retry logic
+    if (retryCount < MAX_RETRIES) {
+      const delay = RETRY_DELAY[retryCount];
+      console.log(`[AutoTech] 🔄 Reintentando en ${delay}ms...`);
+      
+      // Still loading from Supabase: keep the skeleton cards (Req. 5.7) and report the retry.
+      mostrarEsqueletoCatalogo(loader, `Reintentando conexión... Intento ${retryCount + 1} de ${MAX_RETRIES}`);
+      
+      await new Promise(resolve => setTimeout(resolve, delay));
+      return cargarProductos(retryCount + 1);
+    }
+    
+    // All retries failed - use fallback
+    console.error('[AutoTech] ❌ Todos los intentos fallaron. Usando datos MOCK temporales.');
+    console.warn('[AutoTech] ⚠️  MODO DESARROLLO: Mostrando 10 productos de ejemplo.');
+    console.warn('[AutoTech] 📝 Para producción, resuelve el problema de conexión a Supabase.');
+    
+    filasProductos = MOCK_PRODUCTS;
+    sucursalesCatalogo = [];
+    origenCliente = null;
+    catalogoCargado = true;
+    renderMarcas();
+    actualizarChipMarca();
+    window.ejecutarFiltros();
+    actualizarContadoresCatalogo(MOCK_PRODUCTS);
+    
+    loader.innerHTML = `
+      <div class="flex flex-col items-center gap-4 p-6 my-16 rounded-2xl glass-card max-w-md mx-auto">
+        <div class="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center">
+          <i class="fa-solid fa-triangle-exclamation text-amber-400 text-2xl" aria-hidden="true"></i>
+        </div>
+        <div class="text-center">
+          <p class="text-amber-400 text-sm font-bold mb-2">Modo Desarrollo Activo</p>
+          <p class="text-zinc-400 text-xs leading-relaxed mb-3">
+            No se pudo conectar a Supabase. Mostrando datos de ejemplo.
+          </p>
+          <p class="text-zinc-600 text-xs leading-relaxed">
+            Error: ${escapeHTML(err?.message ?? err)}
+          </p>
+        </div>
+        <button type="button" onclick="location.reload()" class="btn-primary text-white text-xs font-bold px-5 py-2.5 rounded-xl flex items-center gap-2">
+          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+          Reintentar Conexión
+        </button>
+      </div>`;
+    
+    loader.classList.remove('hidden');
+    grid.classList.add('hidden');
+    
+    showToast('Usando datos de ejemplo (modo desarrollo)', 'warning', 5000);
+    
+    return false;
+  }
+}
+
+// ── GET PRODUCT BY ID (for cart validation) ─
+export async function getProductById(productId) {
+  try {
+    const { data, error } = await supabaseClient
+      .from('productos')
+      .select('*')
+      .eq('id', productId)
+      .single();
+    
+    if (error) {
+      console.error('[AutoTech] Error al obtener producto:', error);
+      // Fallback to local cache
+      return refaccionesInstanciadas.find(p => p.id === productId);
+    }
+    
+    return data ? new Refaccion(data) : null;
+  } catch (err) {
+    console.error('[AutoTech] Error en getProductById:', err);
+    // Fallback to local cache
+    return refaccionesInstanciadas.find(p => p.id === productId);
+  }
+}
+
+// ── RENDER CATALOG ─────────────────────────
+function renderCatalogo(lista) {
+  const grid     = document.getElementById('grid-productos');
+  const contador = document.getElementById('contador-productos');
+  contador.innerText = `${lista.length} refacciones`;
+
+  if (lista.length === 0) {
+    grid.innerHTML = `
+      <div class="col-span-full text-center py-20 flex flex-col items-center gap-4">
+        <div class="w-16 h-16 rounded-3xl glass-card flex items-center justify-center">
+          <i class="fa-solid fa-magnifying-glass text-zinc-600 text-2xl"></i>
+        </div>
+        <div>
+          <p class="text-zinc-400 font-semibold text-sm">Sin resultados</p>
+          <p class="text-zinc-600 text-xs mt-1">Intenta con otros filtros o términos de búsqueda</p>
+        </div>
+      </div>`;
+    return;
+  }
+
+  // The position staggers each card's entry animation (--card-delay).
+  grid.innerHTML = lista.map((ref, indice) => ref.generarHTML(indice)).join('');
+}
+
+// ── CATEGORY FILTER ────────────────────────
+window.seleccionarCategoria = function(catId) {
+  categoriaSeleccionada = catId;
+  document.querySelectorAll('.cat-pill').forEach(btn => {
+    const target = btn.getAttribute('data-cat');
+    if (target === String(catId)) {
+      btn.classList.add('active');
+    } else {
+      btn.classList.remove('active');
+    }
+  });
+  ejecutarFiltros();
+};
+
+// ── MOTOR LOGÍSTICO: ofertas y origen ──────
+/** Lee la Estrategia activa del selector (#filtro-optimizacion); 'barato' por defecto. */
+function estrategiaActiva() {
+  const sel = document.getElementById('filtro-optimizacion');
+  const valor = sel ? sel.value : 'barato';
+  return ['barato', 'rapida', 'recoger'].includes(valor) ? valor : 'barato';
+}
+
+/**
+ * Carga las sucursales y resuelve el origen efectivo respetando el modo elegido en #selector-origen.
+ * Solo la ÚLTIMA consulta puede aplicar su resultado (gestorOrigen): si el GPS tarda y mientras tanto
+ * el usuario elige otra cosa, esa respuesta antigua se descarta y no revierte la elección.
+ * @param {{ solicitarPermiso?: boolean }} [opciones] true solo dentro de un gesto explícito del usuario.
+ * @returns {Promise<boolean>} true si este resultado quedó aplicado; false si lo reemplazó una consulta más reciente.
+ */
+async function prepararOfertas({ solicitarPermiso = false } = {}) {
+  const token = gestorOrigen.iniciar();
+  const LM = window.LogisticsModule;
+  if (!LM) {
+    if (!gestorOrigen.esVigente(token)) return false;
+    sucursalesCatalogo = [];
+    origenCliente = null;
+    actualizarUbicacionOrigenTexto();
+    return true;
+  }
+  let sucursales = sucursalesCatalogo;
+  try {
+    sucursales = await LM.obtenerSucursales();
+  } catch (err) {
+    console.warn('[AutoTech] No se pudieron cargar las sucursales:', err?.message ?? err);
+    sucursales = [];
+  }
+  let origen = null;
+  try {
+    // El modo del selector manda: pedir permiso solo afecta al modo 'gps'.
+    origen = await LM.obtenerCoordenadasCliente({ solicitarPermiso, modo: LM.obtenerModoOrigen() });
+  } catch (err) {
+    console.warn('[AutoTech] No se pudo resolver el origen del cliente:', err?.message ?? err);
+  }
+  if (!gestorOrigen.esVigente(token)) return false;
+  sucursalesCatalogo = sucursales;
+  origenCliente = origen;
+  actualizarUbicacionOrigenTexto();
+  actualizarInsigniaRed();
+  return true;
+}
+
+/** Presenta el origen explícito y habilita su comprobación visual cuando tiene coordenadas. */
+function actualizarUbicacionOrigenTexto() {
+  const titulo = document.getElementById('ubicacion-origen-texto');
+  const detalle = document.getElementById('ubicacion-origen-detalle');
+  const botonMapa = document.getElementById('btn-comprobar-origen');
+  const d = describirOrigen(origenCliente);
+  const confirmado = origenCliente?.estado === 'confirmada';
+  if (titulo) {
+    titulo.textContent = d.fuente === 'pendiente' ? d.titulo : `📍 Origen: ${d.titulo}`;
+    titulo.classList.toggle('origen-referencia', d.esReferencia);
+  }
+  if (detalle) detalle.textContent = d.detalle;
+  if (botonMapa) {
+    botonMapa.disabled = !confirmado;
+    botonMapa.classList.toggle('hidden', !confirmado);
+    botonMapa.setAttribute('aria-hidden', String(!confirmado));
+    botonMapa.setAttribute('aria-label', confirmado
+      ? `Comprobar en el mapa: ${d.titulo}`
+      : 'Comprobar en el mapa: ubicación pendiente');
+  }
+}
+
+/** Anima #stat-red y el texto de #hero-badge-red con la red en vivo. */
+async function actualizarInsigniaRed() {
+  if (!window.LogisticsModule) return;
+  const badge = document.getElementById('hero-badge-red');
+  const badgeTexto = badge ? badge.querySelector('.hero-badge__texto') : null;
+  try {
+    const n = await window.LogisticsModule.contarRedEnVivo();
+    const statRed = document.getElementById('stat-red');
+    if (statRed) animarContador(statRed, n);
+    if (badgeTexto) badgeTexto.textContent = `+${n} Refaccionarias y Talleres en Vivo`;
+  } catch (err) {
+    if (badgeTexto) badgeTexto.textContent = 'Refaccionarias y Talleres en Vivo';
+  }
+}
+
+// ── EXECUTE FILTERS ────────────────────────
+window.ejecutarFiltros = function() {
+  const texto  = document.getElementById('search-input').value.toLowerCase().trim();
+  const auto   = document.getElementById('filtro-auto').value;
+  const precio = document.getElementById('filtro-precio').value;
+
+  // Marca de refacción (marca_pieza) antes de la cascada: la oferta elegida es de esa marca.
+  const filasFiltradas = filtrarPorMarcaPieza(filasProductos, filtroMarcaPieza);
+
+  // Una Oferta por Clave_Parte, ya ordenada según la Estrategia y el origen.
+  const ofertas = construirCatalogoOfertas(
+    filasFiltradas, sucursalesCatalogo, origenCliente, estrategiaActiva(),
+    { refaccionariaId: filtroSucursalId },
+  );
+  refaccionesInstanciadas = ofertas.map((oferta) => {
+    const ref = new Refaccion(oferta.fila);
+    ref.oferta = oferta;
+    ref.origen = origenCliente;
+    // El vendedor sale de productos.refaccionaria_id y de las sucursales YA cargadas (sin consultas por tarjeta).
+    ref.vendedor = resolverVendedor(ref.refaccionariaId, sucursalesCatalogo);
+    ref.precio = Number.isFinite(oferta.precio) ? oferta.precio : ref.precio;
+    return ref;
+  });
+
+  const resultados = refaccionesInstanciadas.filter(ref => {
+    const coincideCat    = categoriaSeleccionada === 'todas' || ref.categoriaId === Number(categoriaSeleccionada);
+    const coincideAuto   = auto === 'todos' || ref.marcaVehiculo.includes(auto);
+
+    let coincidePrecio = true;
+    if (precio === 'economico') coincidePrecio = ref.precio < 800;
+    else if (precio === 'medio') coincidePrecio = ref.precio >= 800 && ref.precio <= 1500;
+    else if (precio === 'premium') coincidePrecio = ref.precio > 1500;
+
+    const coincideTexto = !texto ||
+      ref.nombre.toLowerCase().includes(texto) ||
+      ref.numeroParte.toLowerCase().includes(texto) ||
+      ref.marcaVehiculo.toLowerCase().includes(texto) ||
+      ref.marcaPieza.toLowerCase().includes(texto);
+
+    return coincideCat && coincideAuto && coincidePrecio && coincideTexto;
+  });
+
+  renderCatalogo(resultados);
+};
+
+// ── SELECTOR DE OPTIMIZACIÓN Y ORIGEN ──────
+window.cambiarEstrategiaCatalogo = async function(valor) {
+  const LM = window.LogisticsModule;
+  if (LM && LM.establecerEstrategiaActiva) {
+    LM.establecerEstrategiaActiva(valor);
+    if (valor !== 'recoger' && LM.establecerPreferenciaRecoger) LM.establecerPreferenciaRecoger(null);
+  }
+  // 'rapida' es un gesto explícito: pide el GPS, pero solo si el origen elegido es 'gps'.
+  if (valor === 'rapida') await prepararOfertas({ solicitarPermiso: true });
+  window.ejecutarFiltros();
+};
+
+window.cambiarOrigenCatalogo = async function(valor) {
+  const LM = window.LogisticsModule;
+  try {
+    if (LM && LM.establecerModoOrigen) LM.establecerModoOrigen(valor);
+  } catch (err) {
+    showToast('Origen no válido.', 'error');
+    await window.poblarSelectorOrigen();
+    return;
+  }
+  // Elegir "Mi ubicación GPS" en el selector es una acción explícita.
+  await prepararOfertas({ solicitarPermiso: valor === 'gps' });
+  window.ejecutarFiltros();
+};
+
+/** Botones "Usar mi GPS" (catálogo, mapa y carrito): progreso visible y sin lanzar peticiones duplicadas. */
+let gpsEnProgreso = false;
+window.usarMiGPS = async function() {
+  if (gpsEnProgreso) return; // el navegador solo muestra un aviso de permiso; no se duplica la petición
+  gpsEnProgreso = true;
+  const LM = window.LogisticsModule;
+  const botones = [...document.querySelectorAll('[data-usar-gps]')];
+  const textos = botones.map((b) => b.innerHTML);
+  botones.forEach((b) => {
+    b.disabled = true;
+    b.setAttribute('aria-busy', 'true');
+    b.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-[10px]" aria-hidden="true"></i> Obteniendo ubicación…';
+  });
+  const titulo = document.getElementById('ubicacion-origen-texto');
+  if (titulo) titulo.textContent = '📍 Obteniendo tu ubicación… acepta el permiso del navegador si te lo pide.';
+  try {
+    if (LM && LM.establecerModoOrigen) LM.establecerModoOrigen('gps');
+    const sel = document.getElementById('selector-origen');
+    if (sel) sel.value = 'gps';
+    await prepararOfertas({ solicitarPermiso: true });
+    window.ejecutarFiltros();
+  } finally {
+    botones.forEach((b, i) => {
+      b.disabled = false;
+      b.removeAttribute('aria-busy');
+      b.innerHTML = textos[i];
+    });
+    gpsEnProgreso = false;
+    actualizarUbicacionOrigenTexto();
+  }
+};
+
+window.filtrarCatalogoPorSucursal = function(refaccionariaId) {
+  filtroSucursalId = refaccionariaId ?? null;
+  const chip = document.getElementById('chip-filtro-sucursal');
+  const nombreEl = document.getElementById('chip-filtro-sucursal-nombre');
+  const sucursal = sucursalesCatalogo.find((su) => String(su.id) === String(refaccionariaId));
+  if (chip) chip.classList.remove('hidden');
+  if (nombreEl) nombreEl.textContent = sucursal ? (sucursal.nombre || sucursal.nombre_comercial || `Sucursal ${refaccionariaId}`) : `Sucursal ${refaccionariaId}`;
+  window.ejecutarFiltros();
+};
+
+window.limpiarFiltroSucursal = function() {
+  filtroSucursalId = null;
+  const chip = document.getElementById('chip-filtro-sucursal');
+  if (chip) chip.classList.add('hidden');
+  window.ejecutarFiltros();
+};
+
+/** "Ver en el mapa" de cada pieza: abre el mapa enfocado en la sucursal que la vende. */
+window.verSucursalEnMapa = async function(refaccionariaId) {
+  if (typeof window.LogisticsModule?.enfocarUbicacion !== 'function') {
+    showToast('El mapa no está disponible. Recarga la página.', 'error');
+    return;
+  }
+  await window.LogisticsModule.enfocarUbicacion('refaccionaria', refaccionariaId);
+};
+
+/**
+ * Llena #selector-origen con ubicación pendiente, GPS, la preferencia manual confirmada (si existe)
+ * y direcciones guardadas con coordenadas válidas. Si una dirección elegida ya no existe, vuelve
+ * a pendiente sin activar otra dirección.
+ */
+window.poblarSelectorOrigen = async function() {
+  const sel = document.getElementById('selector-origen');
+  if (!sel) return;
+  const LM = window.LogisticsModule;
+  let direcciones = [];
+  try {
+    if (LM && LM.listarDireccionesGuardadas) direcciones = await LM.listarDireccionesGuardadas();
+  } catch (err) {
+    console.warn('[AutoTech] No se pudieron leer las direcciones guardadas:', err?.message ?? err);
+  }
+  const validas = direcciones.filter((d) => d.lat !== null && d.lng !== null);
+  const guardado = LM && LM.obtenerModoOrigen ? LM.obtenerModoOrigen() : 'pendiente';
+  const { modo } = resolverModoGuardado(guardado, validas);
+  if (LM && LM.establecerModoOrigen && modo !== guardado) LM.establecerModoOrigen(modo);
+
+  const opciones = [
+    '<option value="pendiente">Ubicación pendiente</option>',
+    '<option value="gps">📍 Mi ubicación GPS</option>',
+  ];
+  if (modo === 'manual') opciones.push('<option value="manual">ubicación manual</option>');
+  for (const dir of validas) {
+    opciones.push(`<option value="dir:${Number(dir.id)}">${escapeHTML(dir.etiqueta || 'Dirección')}</option>`);
+  }
+  sel.innerHTML = opciones.join('');
+  sel.value = modo;
+};
+
+// ── MARCAS DE REFACCIÓN (marca_pieza) ──────
+/** Pinta la sección #marcas con las marcas de refacción presentes en los productos cargados. */
+function renderMarcas() {
+  const lista = document.getElementById('marcas-lista');
+  const vacio = document.getElementById('marcas-vacio');
+  if (!lista) return;
+  const marcas = extraerMarcasPieza(filasProductos);
+  if (vacio) vacio.classList.toggle('hidden', marcas.length > 0);
+  lista.innerHTML = marcas.map((m) => {
+    const activa = filtroMarcaPieza === m.clave;
+    return `<button type="button" role="listitem" class="marca-chip${activa ? ' marca-chip--activa' : ''}" aria-pressed="${activa}"
+        onclick="window.filtrarPorMarca(${argumentoInline(m.clave)})"
+        aria-label="${escapeHTML(`${m.nombre}: ${m.piezas} ${m.piezas === 1 ? 'pieza' : 'piezas'}. Ver sus piezas`)}">
+        <span class="marca-chip__nombre">${escapeHTML(m.nombre)}</span>
+        <span class="marca-chip__cuenta">${m.piezas} ${m.piezas === 1 ? 'pieza' : 'piezas'}</span>
+      </button>`;
+  }).join('');
+}
+
+function actualizarChipMarca() {
+  const chip = document.getElementById('chip-filtro-marca');
+  const nombre = document.getElementById('chip-filtro-marca-nombre');
+  const marca = extraerMarcasPieza(filasProductos).find((m) => m.clave === filtroMarcaPieza);
+  if (chip) chip.classList.toggle('hidden', !filtroMarcaPieza);
+  if (nombre) nombre.textContent = marca ? marca.nombre : '';
+}
+
+/** Filtra el catálogo por la marca de la refacción y lleva al inventario. */
+window.filtrarPorMarca = function(claveMarca) {
+  filtroMarcaPieza = filtroMarcaPieza === claveMarca ? null : (claveMarca || null);
+  renderMarcas();
+  actualizarChipMarca();
+  window.ejecutarFiltros();
+  if (filtroMarcaPieza) document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
+window.limpiarFiltroMarca = function() {
+  filtroMarcaPieza = null;
+  renderMarcas();
+  actualizarChipMarca();
+  window.ejecutarFiltros();
+};
+
+// ── SECCIONES DE NEGOCIO (garantías, contacto, legales) ──
+// Todo lo comercial sale de CONFIG_NEGOCIO (config-publica.js). Si el propietario no lo ha
+// configurado, la página lo dice con claridad: no inventa políticas, plazos, contactos ni documentos.
+function renderSeccionesNegocio() {
+  const garantia = document.getElementById('garantias-contenido');
+  if (garantia) {
+    const p = CONFIG_NEGOCIO.politicaGarantia;
+    if (p && typeof p === 'object') {
+      const condiciones = Array.isArray(p.condiciones) ? p.condiciones : [];
+      garantia.innerHTML = `
+        ${p.resumen ? `<p class="seccion-texto">${escapeHTML(p.resumen)}</p>` : ''}
+        ${Number.isFinite(p.plazoDias) ? `<p class="seccion-texto"><strong>Plazo:</strong> ${escapeHTML(p.plazoDias)} días.</p>` : ''}
+        ${condiciones.length ? `<ul class="seccion-lista">${condiciones.map((c) => `<li>${escapeHTML(c)}</li>`).join('')}</ul>` : ''}`;
+    } else {
+      garantia.innerHTML = `
+        <p class="nota-pendiente" role="note"><strong>Política de garantía pendiente.</strong> AutoTech todavía no ha publicado una política de garantía validada, así que aquí no mostramos plazos ni condiciones para no prometer algo que no esté confirmado.</p>
+        <h3 class="seccion-subtitulo">Qué puedes hacer hoy</h3>
+        <ul class="seccion-lista">
+          <li><strong>Verifica la compatibilidad antes de comprar:</strong> compara el número de parte de la tarjeta y usa los filtros de vehículo o tu Garage en Mi Cuenta.</li>
+          <li><strong>Revisa quién vende la pieza:</strong> cada tarjeta indica la refaccionaria y su dirección disponible; consúltale directamente sus condiciones.</li>
+          <li><strong>Conserva tu comprobante:</strong> tus pedidos quedan en Mi Cuenta → Pedidos.</li>
+        </ul>`;
+    }
+  }
+
+  const contacto = document.getElementById('contacto-contenido');
+  if (contacto) {
+    const c = CONFIG_NEGOCIO.contacto || {};
+    const items = [];
+    const tel = telefonoParaEnlace(c.telefono);
+    if (c.telefono) items.push(tel ? `<li>📞 <a href="tel:${escapeHTML(tel)}">${escapeHTML(c.telefono)}</a></li>` : `<li>📞 ${escapeHTML(c.telefono)}</li>`);
+    if (c.whatsapp) items.push(`<li>💬 WhatsApp: ${escapeHTML(c.whatsapp)}</li>`);
+    if (c.correo) items.push(`<li>✉️ ${escapeHTML(c.correo)}</li>`);
+    if (c.direccion) items.push(`<li>📍 ${escapeHTML(c.direccion)}</li>`);
+    if (c.horario) items.push(`<li>🕒 ${escapeHTML(c.horario)}</li>`);
+    contacto.innerHTML = items.length
+      ? `<ul class="seccion-lista seccion-lista--contacto">${items.join('')}</ul>`
+      : `<p class="nota-pendiente" role="note"><strong>Canales de contacto pendientes.</strong> AutoTech todavía no ha configurado un teléfono, WhatsApp ni correo de atención. No mostramos datos de ejemplo.</p>`;
+    contacto.insertAdjacentHTML('beforeend', `
+      <h3 class="seccion-subtitulo">Mientras tanto</h3>
+      <ul class="seccion-lista">
+        <li>Consulta la <button type="button" class="enlace-boton" onclick="window.LogisticsModule?.abrirMapaEcosistema()">ubicación de refaccionarias, talleres y grúas</button> para tratar con cada negocio.</li>
+        <li>¿Se te quedó el carro? Cotiza en <a href="#auxilio-vial">Auxilio Vial</a>.</li>
+        <li>Si ya compraste, revisa el estado de tu pedido en Mi Cuenta → Pedidos.</li>
+      </ul>`);
+  }
+
+  const legal = (id, url, pendiente) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = url
+      ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener">Abrir documento</a>`
+      : `<p class="nota-pendiente" role="note">${escapeHTML(pendiente)}</p>`;
+  };
+  legal('legal-privacidad-contenido', CONFIG_NEGOCIO.urlPrivacidad, 'El aviso de privacidad de AutoTech todavía no está publicado.');
+  legal('legal-terminos-contenido', CONFIG_NEGOCIO.urlTerminos, 'Los términos y condiciones de AutoTech todavía no están publicados.');
+}
+
+// ── CAMBIOS DE SESIÓN, DIRECCIONES Y ORIGEN ──
+/**
+ * Sesión iniciada/cerrada: descarta lo que estaba en vuelo de la cuenta anterior, vuelve a validar el
+ * selector (una dirección privada deja de ser válida al cerrar sesión) y recalcula el catálogo.
+ */
+async function alCambiarSesion() {
+  gestorOrigen.invalidar();
+  try { await window.poblarSelectorOrigen(); } catch (err) { console.error('[AutoTech] ❌ Selector de origen:', err); }
+  await prepararOfertas();
+  if (catalogoCargado) window.ejecutarFiltros();
+}
+
+/** Se agregó o eliminó una ubicación en Mi Cuenta: el selector y las distancias se actualizan. */
+async function alCambiarDirecciones() {
+  try { await window.poblarSelectorOrigen(); } catch (err) { console.error('[AutoTech] ❌ Selector de origen:', err); }
+  await prepararOfertas();
+  if (catalogoCargado) window.ejecutarFiltros();
+}
+
+/** El origen cambió desde otro módulo (GPS recibido en el mapa o el carrito): el catálogo lo refleja. */
+async function alCambiarOrigen(evento) {
+  const motivo = evento?.detail?.motivo;
+  // Sesión y direcciones ya recalculan por su cuenta; modo y GPS vienen de acciones ya aplicadas aquí o en otro módulo.
+  if (motivo === 'sesion' || motivo === 'direcciones' || gpsEnProgreso) return;
+  if (motivo === 'manual_confirmada' || motivo === 'modo') {
+    // La opción manual existe únicamente mientras la preferencia confirmada siga activa.
+    await window.poblarSelectorOrigen();
+  } else {
+    const sel = document.getElementById('selector-origen');
+    const modoActual = window.LogisticsModule?.obtenerModoOrigen?.();
+    if (sel && modoActual && sel.value !== modoActual) sel.value = modoActual;
+  }
+  await prepararOfertas();
+  if (catalogoCargado) window.ejecutarFiltros();
+}
+
+// ── NEW PRODUCT (Employee) ─────────────────
+window.toggleNuevoModal = function() {
+  document.getElementById('nuevo-modal').classList.toggle('hidden');
+};
+
+// Redirect to ERP version which handles wholesale costs
+window.guardarNuevaRefaccion = async function(e) {
+  // Call the enhanced ERP function that handles wholesale pricing
+  if (window.ERPModule && window.ERPModule.guardarNuevaRefaccionERP) {
+    return await window.ERPModule.guardarNuevaRefaccionERP(e);
+  }
+  
+  // Fallback to basic version if ERP module not loaded
+  e.preventDefault();
+  const btn = document.getElementById('btn-guardar-pieza');
+
+  const nuevaPieza = {
+    nombre:         document.getElementById('nuevo-nombre').value.trim(),
+    numero_parte:   document.getElementById('nuevo-parte').value.trim().toUpperCase(),
+    categoria_id:   Number(document.getElementById('nuevo-cat').value),
+    marca_vehiculo: document.getElementById('nuevo-auto').value.trim(),
+    modelo_ano:     Number(document.getElementById('nuevo-ano').value),
+    precio:         Number(document.getElementById('nuevo-precio').value),
+    stock:          Number(document.getElementById('nuevo-stock').value),
+    imagen_url:     document.getElementById('nuevo-imagen').value.trim()
+  };
+
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>Guardando...';
+
+  try {
+    const { error } = await supabaseClient.from('productos').insert([nuevaPieza]).select();
+    if (error) throw error;
+
+    showToast('¡Refacción dada de alta correctamente!', 'success');
+    window.toggleNuevoModal();
+    document.getElementById('form-nueva-refaccion').reset();
+    await cargarProductos();
+    window.ejecutarFiltros();
+  } catch (err) {
+    showToast('Error al guardar: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up mr-2"></i>Guardar en Supabase';
+  }
+};
+
+// ── AI CHAT ────────────────────────────────
+window.toggleChat = function() {
+  const modal = document.getElementById('chat-modal');
+  modal.classList.toggle('hidden');
+  // Read synchronously: ui-motion.js defers the actual hiding only to animate the exit.
+  const abierto = !modal.classList.contains('hidden');
+  document.getElementById('btn-asesor-ia')?.setAttribute('aria-expanded', String(abierto));
+  if (abierto) cargarMensajes();
+};
+
+async function cargarMensajes() {
+  const cont = document.getElementById('chat-mensajes');
+  const { currentUser } = window.AuthModule;
+
+  if (!currentUser) {
+    cont.innerHTML = `
+      <div class="text-center py-6">
+        <i class="fa-solid fa-lock text-zinc-600 text-2xl mb-2"></i>
+        <p class="text-zinc-500 text-xs">Inicia sesión para usar el chat</p>
+      </div>`;
+    return;
+  }
+
+  try {
+    const { data, error } = await supabaseClient
+      .from('mensajes_chat')
+      .select('*')
+      .eq('user_id', currentUser.id)
+      .order('id', { ascending: true })
+      .limit(30);
+
+    if (error) throw error;
+
+    if (!data || data.length === 0) {
+      cont.innerHTML = `
+        <div class="text-center py-6">
+          <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center mx-auto mb-3">
+            <i class="fa-solid fa-robot text-white text-sm"></i>
+          </div>
+          <p class="text-zinc-400 text-xs font-semibold">¡Hola! Soy el asesor de AutoTech.</p>
+          <p class="text-zinc-600 text-xs mt-1">Pregúntame por precios, stock o compatibilidad.</p>
+        </div>`;
+      return;
+    }
+
+    // Sender and message come from the database (user and AI text): always escaped.
+    cont.innerHTML = data.map(m => `
+      <div class="${m.remitente === 'Cliente' ? 'chat-bubble-user ml-6 text-right' : 'chat-bubble-ai mr-6'} p-3 rounded-2xl">
+        <span class="block text-[9px] font-black uppercase tracking-wider mb-1 ${m.remitente === 'Cliente' ? 'text-zinc-500' : 'text-orange-500'}">${escapeHTML(m.remitente)}</span>
+        <span class="text-zinc-200 leading-relaxed text-[11px]">${escapeHTML(m.mensaje)}</span>
+      </div>`).join('');
+    cont.scrollTop = cont.scrollHeight;
+  } catch (err) {
+    cont.innerHTML = `<div class="text-red-400 text-xs text-center py-4">Error: ${escapeHTML(err?.message ?? err)}</div>`;
+  }
+}
+
+async function consultarIA(preguntaCliente) {
+  const inventarioInfo = refaccionesInstanciadas.map(p =>
+    `- ${p.nombre} (${p.numeroParte}) | Auto: ${p.marcaVehiculo} ${p.modeloAno} | Precio: ${p.getPrecioFormateado()} MXN | Stock: ${p.stock}`
+  ).join('\n');
+
+  const systemPrompt = `Eres el asesor técnico de "Refaccionaria AutoTech".
+Responde breve, amable y profesional (máximo 2 oraciones).
+Inventario actual:
+${inventarioInfo}
+
+Instrucciones:
+1. Recomienda piezas exactas, su precio y stock.
+2. Si preguntan por compatibilidad para Versa, Aveo, Jetta, Focus o Corolla, usa los datos de la lista.
+3. Si la pieza no está en catálogo, ofrece cotizarla sobre pedido amablemente.`;
+
+  try {
+    const { data, error } = await supabaseClient.functions.invoke('asesor-ia', {
+      body: {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: preguntaCliente }] }],
+      },
+    });
+    if (error) throw error;
+    const texto = (data?.content?.parts ?? []).map((parte) => parte.text ?? '').join('').trim();
+    if (texto) return texto;
+  } catch (err) {
+    console.warn('[AutoTech] Asesor IA no disponible:', err?.message ?? err);
+  }
+  return 'Lo siento, no pude procesar la consulta en este momento. Contáctanos directamente.';
+}
+
+window.enviarMensaje = async function() {
+  const input = document.getElementById('chat-input');
+  const btn   = document.getElementById('chat-send-btn');
+  const msg   = input.value.trim();
+  const { currentUser } = window.AuthModule;
+
+  if (!msg) return;
+  if (!currentUser) { showToast('Inicia sesión para usar el chat', 'warning'); return; }
+
+  input.value = '';
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+
+  try {
+    await supabaseClient.from('mensajes_chat').insert([{
+      remitente: 'Cliente',
+      mensaje: msg,
+      user_id: currentUser.id
+    }]);
+    await cargarMensajes();
+
+    const respuestaIA = await consultarIA(msg);
+
+    await supabaseClient.from('mensajes_chat').insert([{
+      remitente: 'AutoTech AI',
+      mensaje: respuestaIA,
+      user_id: currentUser.id
+    }]);
+    await cargarMensajes();
+  } catch (err) {
+    showToast('Error en el chat: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i>';
+  }
+};
+
+// ── EXPOSE cargarProductos GLOBALLY ────────
+// inventory-excel.js reloads the public catalog after editing, creating or importing products
+window.cargarProductos = cargarProductos;
+
+// ── EXPOSE addToCart GLOBALLY ──────────────
+// Bridges HTML onclick with CartModule. Accepts the product as a JSON string or as an
+// object (the logic of the addToCart override removed from index.html, which threw
+// TypeError because module namespaces are read-only).
+window._addToCartFromHTML = function(producto) {
+  if (typeof producto !== 'string') {
+    return window.CartModule.addToCart(producto);
+  }
+  let product;
+  try {
+    product = JSON.parse(producto);
+  } catch (err) {
+    console.error('[AutoTech] ❌ Producto inválido para el carrito (JSON mal formado):', err);
+    return undefined;
+  }
+  return window.CartModule.addToCart(product);
+};
+
+// ── ADD TO CART FROM A PRODUCT CARD ────────
+// The "Añadir" button only passes the numeric id (no JSON inside the onclick attribute):
+// the product is looked up among the rendered instances and handed to the cart.
+window.agregarAlCarritoPorId = function(id) {
+  const productoId = Number(id);
+  const refaccion = refaccionesInstanciadas.find(ref => Number(ref.id) === productoId);
+
+  if (!refaccion) {
+    console.warn(`[Catalogo] ⚠️  Producto ${id} no encontrado en el catálogo cargado`);
+    showToast('Esta refacción ya no está en el catálogo. Recarga la página.', 'warning');
+    return undefined;
+  }
+  if (refaccion.stock <= 0) {
+    showToast(`"${refaccion.nombre}" está agotado.`, 'warning');
+    return undefined;
+  }
+  if (typeof window.CartModule?.addToCart !== 'function') {
+    console.error('[Catalogo] ❌ window.CartModule.addToCart no está disponible');
+    showToast('El carrito no está disponible. Recarga la página.', 'error');
+    return undefined;
+  }
+  return window.CartModule.addToCart(refaccion.toCartProduct());
+};
+
+// ── BOOT ───────────────────────────────────
+/** Resolves once the inline module script has exposed window.*Module (max 10 s). */
+function esperarModulos() {
+  if (window.__modulosListos) return Promise.resolve();
+  return new Promise((resolve) => {
+    const listo = () => { clearTimeout(limite); resolve(); };
+    const limite = setTimeout(() => {
+      window.removeEventListener('autotech:modulos-listos', listo);
+      console.error('[AutoTech] ⚠  Los módulos no terminaron de cargar en 10 s; se continúa sin ellos.');
+      resolve();
+    }, 10000);
+    window.addEventListener('autotech:modulos-listos', listo, { once: true });
+  });
+}
+
+async function init() {
+  console.log('[AutoTech] 🚀 Iniciando aplicación...');
+
+  // Los listeners se registran ANTES de restaurar la sesión: así el primer autotech:sesion
+  // (login restaurado) ya recalcula selector, origen y catálogo en lugar de perderse.
+  window.addEventListener('autotech:sesion', alCambiarSesion);
+  window.addEventListener('autotech:direcciones', alCambiarDirecciones);
+  window.addEventListener('autotech:origen', alCambiarOrigen);
+
+  renderSeccionesNegocio();
+
+  // Validate connection first
+  const connectionResult = await validarConexionSupabase();
+  if (connectionResult.success) {
+    console.log('[AutoTech] ✅ Conexión validada. Cargando inventario...');
+  } else {
+    console.warn('[AutoTech] ⚠️  Problema de conexión detectado. Se usará lógica de reintentos.');
+  }
+
+  // The inline module script loads the modules with dynamic import(): wait for them.
+  await esperarModulos();
+
+  // 1) Sesión primero: las direcciones privadas y el origen dependen de quién es el usuario.
+  if (window.AuthModule && typeof window.AuthModule.verificarSesionInicial === 'function') {
+    try {
+      await window.AuthModule.verificarSesionInicial();
+    } catch (err) {
+      console.error('[AutoTech] ❌ No se pudo restaurar la sesión:', err);
+    }
+  } else {
+    console.error('[AutoTech] ❌ AuthModule no está disponible: no se verificó la sesión.');
+  }
+
+  // Desde aquí se sabe quién es el usuario (o que no hay sesión): el carrito ya puede revalidar sus
+  // direcciones guardadas sin confundir «sesión aún sin restaurar» con «dirección eliminada».
+  window.__sesionVerificada = true;
+
+  // 2) Selector de origen con la selección guardada (si sigue siendo válida) y 3) catálogo.
+  try {
+    await window.poblarSelectorOrigen();
+  } catch (err) {
+    console.error('[AutoTech] ❌ No se pudo poblar el selector de origen:', err);
+  }
+  await cargarProductos();
+
+  console.log('[AutoTech] ✅ Aplicación iniciada');
+}
+
+document.addEventListener('DOMContentLoaded', init);

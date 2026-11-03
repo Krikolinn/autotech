@@ -1,0 +1,249 @@
+{
+  "pbtResults": {
+    "1. Escribir y ejecutar la prueba exploratoria de la condición del bug": {
+      "status": "passed",
+      "failingExample": "Propiedad \"[coordenadas simuladas] Property 1: Bug Condition — expectedBehavior\" falló en el caso de índice 0 (de 60); semilla 0x10ca710, semilla del caso 0x8103e101.\nEntrada: {\"evidencia\":\"[coordenadas simuladas]\",\"caso\":\"GPS ausente\",\"entradaOrigen\":{\"modo\":\"gps\",\"gps\":null,\"direccionActiva\":null,\"ahora\":1768478400000},\"coordenadasFixture\":{\"lat\":25.7041,\"lng\":-100.600854}}\nMotivo: Contraejemplo [coordenadas simuladas] (GPS ausente): {\"evidencia\":\"[coordenadas simuladas]\",\"origin\":{\"lat\":25.6714,\"lng\":-100.309,\"fuente\":\"referencia\",\"etiqueta\":\"Monterrey Centro (referencia)\",\"motivo\":\"gps_no_disponible\"},\"locationDependentCalculations\":[{\"distanceKm\":8.605994521218916,\"billableKm\":8.6,\"shippingCost\":108.8,\"eta\":null,\"dependentTotal\":788.8},{\"distanceKm\":8.605994521218916,\"billableKm\":8.6,\"shippingCost\":279,\"eta\":{\"min\":20,\"max\":35},\"dependentTotal\":959}],\"didNotSelectFallback\":false,\"catalog\":{\"available\":true},\"storePickup\":{\"available\":true,\"shippingCost\":0}}",
+      "lastRunTimestamp": 1793171367418
+    },
+    "2. Escribir y ejecutar las pruebas de preservación antes de corregir": {
+      "status": "passed",
+      "lastRunTimestamp": 1793171540701
+    }
+  },
+  "executionHistory": {
+    "1. Escribir y ejecutar la prueba exploratoria de la condición del bug": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233349
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171238492
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171396005
+      }
+    ],
+    "2. Escribir y ejecutar las pruebas de preservación antes de corregir": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233400
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171399945
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171582837
+      }
+    ],
+    "3.1 Introducir el contrato discriminado del origen del cliente en el núcleo": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233445
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171588115
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171915082
+      }
+    ],
+    "3.2 Propagar el estado pendiente por ofertas, envío, ETA y totales": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233483
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171918741
+      },
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793172280583
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793172512686
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793172722977
+      }
+    ],
+    "3.3 Eliminar la selección automática de direcciones del adaptador de navegador": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233530
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793172727706
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793172971202
+      }
+    ],
+    "3.4 Retirar `ref` del selector y migrar exclusivamente su preferencia guardada": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233573
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793172976055
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793173329711
+      }
+    ],
+    "3.5 Mostrar la precisión GPS y permitir comprobar el origen en el mapa": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233618
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793173335047
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793173656958
+      }
+    ],
+    "3.6 Implementar el flujo manual de borrador, revisión y confirmación": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233683
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793173662530
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793194810326
+      }
+    ],
+    "3.7 Registrar un diagnóstico factual por cada intento real de geolocalización": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233727
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793194816161
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793195075740
+      }
+    ],
+    "3.8 Adaptar el carrito a destinos explícitos y entrega pendiente": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233766
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793195081391
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793195540625
+      }
+    ],
+    "3.9 Ajustar eventos, sesión, direcciones y concurrencia": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233809
+      },
+      {
+        "executionId": "63c752ae-0861-4802-ace2-159e7c45c700",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793195547567
+      }
+    ],
+    "3.10 Completar las pruebas DOM y de integración automatizadas": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233846
+      }
+    ],
+    "3.11 Verificar que la prueba exploratoria ahora pasa": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233878
+      }
+    ],
+    "3.12 Verificar que las pruebas de preservación siguen pasando": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233916
+      }
+    ],
+    "3.13 Comprobar manualmente la detección real en Firefox y Chromium": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233957
+      }
+    ],
+    "3.14 Verificar el límite de Supabase y el alcance del cambio": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171233995
+      }
+    ],
+    "4. Checkpoint final - Ejecutar la suite completa y resumir la validación": [
+      {
+        "executionId": "5686f6fc-21e1-4fa1-8b63-af1cefb0e629",
+        "chatSessionId": "sess_02973258-0358-4e02-9921-79b928734a5c",
+        "timestamp": 1793171234033
+      }
+    ]
+  }
+}

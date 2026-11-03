@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AutoTech Pro - Refacciones Automotrices</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Supabase SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- SheetJS v0.20.1 for Excel Import/Export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+
+  <!-- Tailwind Config -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: { DEFAULT: '#f97316', dark: '#ea580c', glow: '#fb923c' },
+            cyber: { blue: '#3b82f6', cyan: '#06b6d4', purple: '#8b5cf6' }
+          },
+          boxShadow: {
+            'neon-orange': '0 0 20px rgba(249,115,22,0.35), 0 0 60px rgba(249,115,22,0.1)',
+            'neon-blue':   '0 0 20px rgba(59,130,246,0.35), 0 0 60px rgba(59,130,246,0.1)',
+            'card-hover':  '0 25px 50px rgba(0,0,0,0.6), 0 0 0 1px rgba(249,115,22,0.3)',
+            'glass':       '0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.05)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Leaflet 1.9.4 (mapa del ecosistema) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+
+  <!-- Custom Styles -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="text-slate-100 min-h-screen flex flex-col font-sans" style="background:#080a0f;">
+
+  <!-- ══ CYBER GRID (perspective background) ══ -->
+  <div class="cyber-grid" aria-hidden="true"><div class="cyber-grid__plano"></div></div>
+
+  <!-- ══ NOISE TEXTURE OVERLAY ══ -->
+  <div class="noise-overlay" aria-hidden="true"></div>
+
+  <!-- ══ AMBIENT BACKGROUND ORBS ══ -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
+    <div class="glow-orb orb-orange w-[600px] h-[600px] -top-40 -left-40" aria-hidden="true"></div>
+    <div class="glow-orb orb-cyan w-[500px] h-[500px] top-1/3 -right-32" aria-hidden="true"></div>
+    <div class="glow-orb orb-amber w-[400px] h-[400px] bottom-0 left-1/3" aria-hidden="true"></div>
+  </div>
+
+  <!-- ══ TOP ANNOUNCEMENT BAR ══ -->
+  <div class="top-bar relative z-10 py-2 px-4 text-center">
+    <div class="flex items-center justify-center gap-6 text-white text-[11px] font-semibold tracking-wide">
+      <span class="flex items-center gap-1.5">
+        <i class="fa-solid fa-truck-fast"></i>
+        Envío cotizado por distancia
+      </span>
+      <span class="hidden sm:flex items-center gap-1.5 opacity-80">·
+        <i class="fa-solid fa-shield-halved ml-1.5"></i>
+        <a href="#garantias" class="underline decoration-white/40 hover:decoration-white">Garantías: ver detalle</a>
+      </span>
+      <span class="hidden md:flex items-center gap-1.5 opacity-80">·
+        <i class="fa-solid fa-life-ring ml-1.5"></i>
+        <a href="#auxilio-vial" class="underline decoration-white/40 hover:decoration-white">Auxilio vial: cotiza grúa y mecánico</a>
+      </span>
+    </div>
+  </div>
+
+  <!-- ══ NAVBAR ══ -->
+  <nav class="nav-blur sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
+
+      <!-- Logo -->
+      <div class="flex items-center gap-3">
+        <div class="relative">
+          <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center">
+            <i class="fa-solid fa-gears text-white text-lg"></i>
+          </div>
+          <span class="absolute -top-0.5 -right-0.5 flex w-3 h-3" aria-hidden="true">
+            <span class="animate-ping absolute inline-flex w-full h-full rounded-full bg-green-400 opacity-75"></span>
+            <span class="relative inline-flex w-3 h-3 bg-green-400 rounded-full border-2 border-[#080a0f]"></span>
+          </span>
+        </div>
+        <div>
+          <div class="text-xl font-black tracking-tight text-white">
+            AUTO<span class="gradient-text">TECH</span>
+          </div>
+          <div class="text-[9px] font-semibold text-zinc-500 tracking-widest uppercase -mt-0.5">Pro Parts System</div>
+        </div>
+      </div>
+
+      <!-- Nav Links -->
+      <div class="hidden md:flex items-center gap-1 text-xs font-semibold text-zinc-400">
+        <a href="#catalogo" class="nav-link px-3 py-2 rounded-xl">Catálogo</a>
+        <a href="#marcas" class="nav-link px-3 py-2 rounded-xl">Marcas</a>
+        <a href="#garantias" class="nav-link px-3 py-2 rounded-xl">Garantías</a>
+        <a href="#auxilio-vial" id="nav-link-auxilio" onclick="event.preventDefault(); window.LogisticsModule.irAAuxilioVial()" class="nav-link px-3 py-2 rounded-xl">🛟 Auxilio Vial</a>
+        <button type="button" id="btn-nav-mapa" onclick="window.LogisticsModule.abrirMapaEcosistema()" class="nav-link px-3 py-2 rounded-xl" aria-haspopup="dialog" aria-controls="ecosystem-map-modal">🗺️ Mapa en Vivo</button>
+        <a href="#contacto" class="nav-link px-3 py-2 rounded-xl">Contacto</a>
+      </div>
+
+      <!-- Auth Controls -->
+      <div id="auth-controls" class="flex items-center gap-2">
+        <button onclick="window.AuthModule.toggleAuthModal('login')"
+          class="btn-primary text-white font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2">
+          <i class="fa-solid fa-user-shield text-xs"></i>
+          <span class="hidden sm:inline">Iniciar Sesión</span>
+          <span class="sm:hidden">Entrar</span>
+        </button>
+      </div>
+    </div>
+    <!-- Navegación en móvil: los enlaces de escritorio están ocultos por debajo de md -->
+    <div class="md:hidden nav-movil" role="navigation" aria-label="Secciones de la página">
+      <a href="#catalogo" class="nav-movil__enlace">Catálogo</a>
+      <a href="#marcas" class="nav-movil__enlace">Marcas</a>
+      <a href="#garantias" class="nav-movil__enlace">Garantías</a>
+      <a href="#auxilio-vial" class="nav-movil__enlace">🛟 Auxilio Vial</a>
+      <button type="button" class="nav-movil__enlace" onclick="window.LogisticsModule.abrirMapaEcosistema()" aria-haspopup="dialog" aria-controls="ecosystem-map-modal">🗺️ Mapa en Vivo</button>
+      <a href="#contacto" class="nav-movil__enlace">Contacto</a>
+    </div>
+  </nav>
+
+  <!-- ══ HERO / COMMAND CENTER ══ -->
+  <header class="hero-bg relative z-10 pt-14 pb-10 px-4 border-b border-white/5">
+    <div class="max-w-5xl mx-auto">
+
+      <!-- Headline -->
+      <div class="text-center mb-10">
+        <div class="inline-flex items-center gap-2 badge badge-orange mb-5">
+          <span class="relative flex w-1.5 h-1.5" aria-hidden="true">
+            <span class="animate-ping absolute inline-flex w-full h-full rounded-full bg-orange-400 opacity-75"></span>
+            <span class="relative inline-flex w-1.5 h-1.5 bg-orange-400 rounded-full"></span>
+          </span>
+          Sistema de Inventario en Tiempo Real
+        </div>
+        <h1 class="text-4xl md:text-6xl font-black text-white tracking-tight leading-none mb-4">
+          Catálogo de<br>
+          <span class="text-shine">Autopartes Pro</span>
+        </h1>
+        <p class="text-zinc-400 text-base md:text-lg font-medium max-w-xl mx-auto leading-relaxed">
+          Encuentra la refacción exacta para tu vehículo. Precios directos de almacén, stock en tiempo real.
+        </p>
+
+        <!-- Floating badges (#hero-badge-red: fallback text without a number until the ecosystem loads) -->
+        <ul class="hero-badges" aria-label="Servicios de AutoTech Pro">
+          <li class="hero-badge"><span aria-hidden="true">⚡</span> <span class="hero-badge__texto">Entrega Auxilio Vial en 25 min</span></li>
+          <li id="hero-badge-red" class="hero-badge"><span aria-hidden="true">🏭</span> <span class="hero-badge__texto">Refaccionarias y Talleres en Vivo</span></li>
+          <li class="hero-badge"><span aria-hidden="true">🤖</span> <span class="hero-badge__texto">Agente IA Autónomo</span></li>
+        </ul>
+      </div>
+
+      <!-- Search Panel -->
+      <div class="glass-card-strong rounded-3xl p-5 shadow-glass">
+
+        <!-- Search Bar -->
+        <div class="input-wrapper mb-4">
+          <i class="fa-solid fa-magnifying-glass input-icon"></i>
+          <input
+            type="text"
+            id="search-input"
+            oninput="ejecutarFiltros()"
+            placeholder="Buscar refacción, número de parte, vehículo compatible..."
+            class="search-input w-full pl-11 pr-4 py-3.5 rounded-2xl text-sm font-medium"
+          >
+        </div>
+
+        <!-- Filters -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+          <div class="input-wrapper">
+            <i class="fa-solid fa-car input-icon text-orange-500/70"></i>
+            <select id="filtro-auto" onchange="ejecutarFiltros()" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm font-semibold cursor-pointer">
+              <option value="todos"       class="bg-zinc-900">Todos los Vehículos</option>
+              <option value="Nissan"      class="bg-zinc-900">Nissan Versa</option>
+              <option value="Chevrolet"   class="bg-zinc-900">Chevrolet Aveo</option>
+              <option value="Volkswagen"  class="bg-zinc-900">Volkswagen Jetta</option>
+              <option value="Ford"        class="bg-zinc-900">Ford Focus</option>
+              <option value="Toyota"      class="bg-zinc-900">Toyota Corolla</option>
+            </select>
+            <i class="fa-solid fa-chevron-down select-arrow"></i>
+          </div>
+          <div class="input-wrapper">
+            <i class="fa-solid fa-tag input-icon text-orange-500/70"></i>
+            <select id="filtro-precio" onchange="ejecutarFiltros()" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm font-semibold cursor-pointer">
+              <option value="todos"    class="bg-zinc-900">Cualquier Precio</option>
+              <option value="economico"class="bg-zinc-900">Económico — Menos de $800</option>
+              <option value="medio"    class="bg-zinc-900">Gama Media — $800 a $1,500</option>
+              <option value="premium"  class="bg-zinc-900">Premium — Más de $1,500</option>
+            </select>
+            <i class="fa-solid fa-chevron-down select-arrow"></i>
+          </div>
+        </div>
+
+        <!-- Logistics optimization bar (tarea 3.4) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+          <div class="input-wrapper">
+            <label for="filtro-optimizacion" class="input-label block mb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Optimizar entrega</label>
+            <i class="fa-solid fa-bolt input-icon text-orange-500/70" style="top:auto;bottom:0.9rem;"></i>
+            <select id="filtro-optimizacion" onchange="window.cambiarEstrategiaCatalogo(this.value)" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm font-semibold cursor-pointer">
+              <option value="barato"  class="bg-zinc-900">💰 Más Barato Total (Pieza + Envío)</option>
+              <option value="rapida"  class="bg-zinc-900">⚡ Llegada Más Rápida (Refaccionaria más cercana)</option>
+              <option value="recoger" class="bg-zinc-900">🏪 Recoger en Mostrador ($0 Envío)</option>
+            </select>
+          </div>
+          <div class="input-wrapper">
+            <label for="selector-origen" class="input-label block mb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Calcular desde</label>
+            <i class="fa-solid fa-location-dot input-icon text-orange-500/70" style="top:auto;bottom:0.9rem;"></i>
+            <select id="selector-origen" onchange="window.cambiarOrigenCatalogo(this.value)" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm font-semibold cursor-pointer">
+              <option value="pendiente" class="bg-zinc-900">Ubicación pendiente</option>
+              <option value="gps" class="bg-zinc-900">📍 Mi ubicación GPS</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <button type="button" id="btn-usar-gps" data-usar-gps onclick="window.usarMiGPS()"
+            class="btn-secondary px-4 py-2 rounded-xl text-xs font-bold text-zinc-300 flex items-center gap-2">
+            <i class="fa-solid fa-crosshairs text-[10px]"></i> Usar mi GPS
+          </button>
+          <button type="button" id="btn-colocar-ubicacion-manual" onclick="window.LogisticsModule.iniciarUbicacionManual()"
+            class="btn-secondary px-4 py-2 rounded-xl text-xs font-bold text-amber-200 flex items-center gap-2"
+            aria-haspopup="dialog" aria-controls="ecosystem-map-modal">
+            <i class="fa-solid fa-map-pin text-[10px]" aria-hidden="true"></i> Colocar punto manual
+          </button>
+          <button type="button" id="btn-comprobar-origen" onclick="window.LogisticsModule.comprobarOrigenEnMapa()"
+            class="hidden btn-secondary px-4 py-2 rounded-xl text-xs font-bold text-cyan-200 flex items-center gap-2"
+            aria-haspopup="dialog" aria-controls="ecosystem-map-modal" aria-hidden="true" disabled>
+            <i class="fa-solid fa-map-location-dot text-[10px]" aria-hidden="true"></i> Comprobar en el mapa
+          </button>
+          <span class="flex flex-col min-w-0" aria-live="polite">
+            <span id="ubicacion-origen-texto" class="text-[11px] font-bold text-zinc-300"></span>
+            <span id="ubicacion-origen-detalle" class="text-[10px] font-medium text-zinc-500"></span>
+          </span>
+          <span id="chip-filtro-marca" class="hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-bold text-orange-300"
+            style="background:rgba(249,115,22,0.1);border:1px solid rgba(249,115,22,0.3);">
+            <i class="fa-solid fa-tag text-[10px]" aria-hidden="true"></i>
+            <span>Marca: <span id="chip-filtro-marca-nombre"></span></span>
+            <button type="button" onclick="window.limpiarFiltroMarca()" class="text-orange-300 hover:text-white" aria-label="Quitar filtro de marca">
+              <i class="fa-solid fa-xmark text-[10px]"></i>
+            </button>
+          </span>
+          <span id="chip-filtro-sucursal" class="hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-bold text-orange-300"
+            style="background:rgba(249,115,22,0.1);border:1px solid rgba(249,115,22,0.3);">
+            <i class="fa-solid fa-store text-[10px]"></i>
+            <span id="chip-filtro-sucursal-nombre"></span>
+            <button type="button" onclick="window.limpiarFiltroSucursal()" class="text-orange-300 hover:text-white" aria-label="Quitar filtro de sucursal">
+              <i class="fa-solid fa-xmark text-[10px]"></i>
+            </button>
+          </span>
+        </div>
+
+        <!-- Category Pills -->
+        <div class="flex flex-wrap gap-2">
+          <button onclick="seleccionarCategoria('todas')" class="cat-pill active px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5" data-cat="todas">
+            <i class="fa-solid fa-border-all text-[10px]"></i> Todas
+          </button>
+          <button onclick="seleccionarCategoria(1)" class="cat-pill px-4 py-2 rounded-xl text-zinc-300 text-xs font-bold flex items-center gap-1.5" data-cat="1">
+            <i class="fa-solid fa-compact-disc text-orange-500 text-[10px]"></i> Frenos
+          </button>
+          <button onclick="seleccionarCategoria(2)" class="cat-pill px-4 py-2 rounded-xl text-zinc-300 text-xs font-bold flex items-center gap-1.5" data-cat="2">
+            <i class="fa-solid fa-arrows-up-down text-orange-500 text-[10px]"></i> Suspensión
+          </button>
+          <button onclick="seleccionarCategoria(3)" class="cat-pill px-4 py-2 rounded-xl text-zinc-300 text-xs font-bold flex items-center gap-1.5" data-cat="3">
+            <i class="fa-solid fa-fire text-orange-500 text-[10px]"></i> Motor
+          </button>
+          <button onclick="seleccionarCategoria(4)" class="cat-pill px-4 py-2 rounded-xl text-zinc-300 text-xs font-bold flex items-center gap-1.5" data-cat="4">
+            <i class="fa-solid fa-bolt text-orange-500 text-[10px]"></i> Eléctrico
+          </button>
+          <button onclick="seleccionarCategoria(5)" class="cat-pill px-4 py-2 rounded-xl text-zinc-300 text-xs font-bold flex items-center gap-1.5" data-cat="5">
+            <i class="fa-solid fa-gas-pump text-orange-500 text-[10px]"></i> Combustible
+          </button>
+        </div>
+      </div>
+
+      <!-- Stats Row: real figures only. The visible number is aria-hidden; animarContador (ui-motion.js)
+           writes the final value to its #{id}-sr sibling before animating.
+           #stat-productos / #stat-marcas: animated by app.js once the catalog loads (shimmer until then).
+           #stat-red: live-network indicator without a number until the ecosystem count is available. -->
+      <div class="grid grid-cols-3 gap-3 mt-5">
+        <div class="stat-card rounded-2xl p-4 text-center">
+          <div id="stat-productos" class="stat-valor text-2xl font-black gradient-text" aria-hidden="true"><span class="skeleton-bloque stat-esqueleto"></span></div>
+          <span id="stat-productos-sr" class="sr-only">Cargando</span>
+          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Refacciones</div>
+        </div>
+        <div class="stat-card rounded-2xl p-4 text-center">
+          <div id="stat-marcas" class="stat-valor text-2xl font-black gradient-text-blue" aria-hidden="true"><span class="skeleton-bloque stat-esqueleto"></span></div>
+          <span id="stat-marcas-sr" class="sr-only">Cargando</span>
+          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Marcas de vehículo</div>
+        </div>
+        <div class="stat-card rounded-2xl p-4 text-center">
+          <div id="stat-red" class="stat-valor text-2xl font-black gradient-text-green" aria-hidden="true"><i class="fa-solid fa-tower-broadcast stat-indicador"></i></div>
+          <span id="stat-red-sr" class="sr-only">Red de refaccionarias y talleres en vivo.</span>
+          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Puntos en Vivo</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ══ AUXILIO VIAL: LOS 3 CAMINOS DEL CONDUCTOR VARADO ══ -->
+  <section id="auxilio-vial" class="auxilio-vial relative z-10 px-4 py-10" aria-labelledby="auxilio-vial-titulo">
+    <div class="max-w-7xl mx-auto">
+      <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
+        <div>
+          <span class="badge badge-orange mb-3 inline-flex items-center gap-2"><span class="w-1.5 h-1.5 bg-orange-400 rounded-full animate-ping"></span> Auxilio Vial 24/7</span>
+          <h2 id="auxilio-vial-titulo" tabindex="-1" class="text-2xl md:text-3xl font-black text-white">¿Se te quedó el carro? Elige tu camino</h2>
+          <p class="text-zinc-400 text-sm mt-1">Cotiza al instante desde tu ubicación. Nadie se queda varado por no saber qué pieza ocupa.</p>
+          <p id="auxilio-ubicacion-texto" class="text-[11px] font-semibold text-zinc-400 mt-2" aria-live="polite"></p>
+        </div>
+        <button type="button" onclick="window.LogisticsModule.abrirMapaEcosistema()" class="btn-secondary px-4 py-2.5 rounded-xl text-xs font-bold text-zinc-200 flex items-center gap-2 self-start">
+          🗺️ Ver talleres, vulcanizadoras y grúas en el mapa
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <article class="camino-card">
+          <button type="button" id="btn-camino-1" class="camino-card__boton" aria-expanded="false" aria-controls="camino-1-panel" onclick="window.LogisticsModule.seleccionarCamino(1)">
+            <span class="camino-card__emoji" aria-hidden="true">🩺</span>
+            <span class="camino-card__titulo">No sé qué falla tiene mi carro</span>
+            <span class="camino-card__sub">Diagnóstico Mecánico Móvil con escáner hasta donde estás</span>
+          </button>
+          <div id="camino-1-panel" class="camino-card__panel hidden">
+            <div id="camino-1-resultados" class="space-y-2" aria-live="polite"></div>
+          </div>
+        </article>
+
+        <article class="camino-card">
+          <button type="button" id="btn-camino-2" class="camino-card__boton" aria-expanded="false" aria-controls="camino-2-panel" onclick="window.LogisticsModule.seleccionarCamino(2)">
+            <span class="camino-card__emoji" aria-hidden="true">🛻</span>
+            <span class="camino-card__titulo">Paquete Completo</span>
+            <span class="camino-card__sub">Grúa al Taller + tus refacciones enviadas al mismo Taller</span>
+          </button>
+          <div id="camino-2-panel" class="camino-card__panel hidden">
+            <div id="camino-2-resultados" class="space-y-2" aria-live="polite"></div>
+          </div>
+        </article>
+
+        <article class="camino-card">
+          <button type="button" id="btn-camino-3" class="camino-card__boton" aria-expanded="false" aria-controls="camino-3-panel" onclick="window.LogisticsModule.seleccionarCamino(3)">
+            <span class="camino-card__emoji" aria-hidden="true">🏠</span>
+            <span class="camino-card__titulo">Presupuesto Limitado</span>
+            <span class="camino-card__sub">Solo Grúa a mi Casa: banderazo + km, sin comprar piezas</span>
+          </button>
+          <div id="camino-3-panel" class="camino-card__panel hidden">
+            <label class="camino-label" for="camino-3-destino">Destino de la grúa</label>
+            <select id="camino-3-destino" class="select-control w-full px-3 py-2 rounded-lg text-xs mb-2" onchange="window.LogisticsModule.cotizarDestinoCamino3(this.value)">
+              <option value="mapa">🗺️ Elegir un punto en el mapa</option>
+            </select>
+            <div id="camino-3-resultados" class="space-y-2" aria-live="polite"></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ EMPLOYEE ADMIN BAR ══ -->
+  <section id="admin-panel" class="hidden relative z-10 border-b border-amber-500/20 px-4 py-3" style="background:rgba(245,158,11,0.05);">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-2 h-2 bg-emerald-400 rounded-full pulse-glow"></div>
+        <span class="text-xs font-semibold text-zinc-300">
+          Panel Empleado:
+          <span id="admin-user-display" class="text-amber-400 font-mono font-bold ml-1"></span>
+        </span>
+        <span class="badge badge-amber">Empleado</span>
+      </div>
+      <div class="flex items-center gap-3 flex-wrap">
+        <button onclick="document.getElementById('erp-modal').classList.remove('hidden')"
+          class="btn-primary flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
+          <i class="fa-solid fa-chart-line"></i>
+          Gestionar Inventario (ERP)
+        </button>
+        <button onclick="toggleNuevoModal()"
+          class="btn-green flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
+          <i class="fa-solid fa-plus"></i>
+          Dar de Alta Nueva Refacción
+        </button>
+        <button onclick="window.AuthModule?.cambiarRolTemporal('empleado')"
+          class="btn-secondary flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-zinc-300">
+          <i class="fa-solid fa-user-gear"></i>
+          Cambiar Rol
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ MAIN CATALOG ══ -->
+  <main id="catalogo" tabindex="-1" class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-10 flex-1 w-full" aria-label="Catálogo de refacciones">
+
+    <!-- Section Header -->
+    <div class="flex justify-between items-center mb-8">
+      <div>
+        <h2 class="text-2xl font-black text-white flex items-center gap-3">
+          <span class="w-1 h-7 rounded-full" style="background:linear-gradient(180deg,#f97316,#ea580c);"></span>
+          Inventario en Vivo
+        </h2>
+        <p class="text-zinc-500 text-xs font-medium mt-1 ml-4">Actualizado en tiempo real desde Supabase</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="relative flex w-2 h-2" aria-hidden="true">
+          <span class="animate-ping absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span class="relative inline-flex w-2 h-2 bg-emerald-400 rounded-full"></span>
+        </span>
+        <span id="contador-productos" class="text-xs font-bold text-zinc-300 glass-card px-4 py-2 rounded-xl">
+          Cargando...
+        </span>
+      </div>
+    </div>
+
+    <!-- Loader: skeleton cards with shimmer while the catalog loads from Supabase.
+         app.js hides it when the products arrive and reuses it for retries and the fallback notice. -->
+    <div id="loader" class="w-full text-center flex flex-col items-center gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-bloque skeleton-card__media"></div>
+          <div class="p-5 space-y-3">
+            <div class="skeleton-bloque h-4 w-3/4"></div>
+            <div class="skeleton-bloque h-3 w-1/2"></div>
+            <div class="skeleton-bloque h-1.5 w-full"></div>
+            <div class="flex items-center justify-between pt-3">
+              <div class="skeleton-bloque h-7 w-24"></div>
+              <div class="skeleton-bloque h-9 w-24"></div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-bloque skeleton-card__media"></div>
+          <div class="p-5 space-y-3">
+            <div class="skeleton-bloque h-4 w-3/4"></div>
+            <div class="skeleton-bloque h-3 w-1/2"></div>
+            <div class="skeleton-bloque h-1.5 w-full"></div>
+            <div class="flex items-center justify-between pt-3">
+              <div class="skeleton-bloque h-7 w-24"></div>
+              <div class="skeleton-bloque h-9 w-24"></div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-bloque skeleton-card__media"></div>
+          <div class="p-5 space-y-3">
+            <div class="skeleton-bloque h-4 w-3/4"></div>
+            <div class="skeleton-bloque h-3 w-1/2"></div>
+            <div class="skeleton-bloque h-1.5 w-full"></div>
+            <div class="flex items-center justify-between pt-3">
+              <div class="skeleton-bloque h-7 w-24"></div>
+              <div class="skeleton-bloque h-9 w-24"></div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-bloque skeleton-card__media"></div>
+          <div class="p-5 space-y-3">
+            <div class="skeleton-bloque h-4 w-3/4"></div>
+            <div class="skeleton-bloque h-3 w-1/2"></div>
+            <div class="skeleton-bloque h-1.5 w-full"></div>
+            <div class="flex items-center justify-between pt-3">
+              <div class="skeleton-bloque h-7 w-24"></div>
+              <div class="skeleton-bloque h-9 w-24"></div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-bloque skeleton-card__media"></div>
+          <div class="p-5 space-y-3">
+            <div class="skeleton-bloque h-4 w-3/4"></div>
+            <div class="skeleton-bloque h-3 w-1/2"></div>
+            <div class="skeleton-bloque h-1.5 w-full"></div>
+            <div class="flex items-center justify-between pt-3">
+              <div class="skeleton-bloque h-7 w-24"></div>
+              <div class="skeleton-bloque h-9 w-24"></div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-bloque skeleton-card__media"></div>
+          <div class="p-5 space-y-3">
+            <div class="skeleton-bloque h-4 w-3/4"></div>
+            <div class="skeleton-bloque h-3 w-1/2"></div>
+            <div class="skeleton-bloque h-1.5 w-full"></div>
+            <div class="flex items-center justify-between pt-3">
+              <div class="skeleton-bloque h-7 w-24"></div>
+              <div class="skeleton-bloque h-9 w-24"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="sr-only" role="status">Sincronizando inventario...</p>
+    </div>
+
+    <!-- Product Grid -->
+    <div id="grid-productos" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 hidden"></div>
+
+  </main>
+
+  <!-- ══ MARCAS DE REFACCIÓN ══ -->
+  <section id="marcas" tabindex="-1" class="seccion-info relative z-10" aria-labelledby="marcas-titulo">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6">
+      <h2 id="marcas-titulo" class="seccion-titulo">Marcas de refacciones</h2>
+      <p class="seccion-texto">Marcas de las piezas que hay hoy en el inventario. Es la marca de la <strong>refacción</strong>, no la del vehículo: para buscar por auto usa el filtro «Todos los Vehículos».</p>
+      <div id="marcas-lista" class="marcas-lista" role="list" aria-label="Marcas de refacción disponibles"></div>
+      <p id="marcas-vacio" class="nota-pendiente hidden" role="note">Los productos cargados todavía no tienen marca de refacción registrada.</p>
+    </div>
+  </section>
+
+  <!-- ══ GARANTÍAS ══ -->
+  <section id="garantias" tabindex="-1" class="seccion-info relative z-10" aria-labelledby="garantias-titulo">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6">
+      <h2 id="garantias-titulo" class="seccion-titulo">Garantías</h2>
+      <div id="garantias-contenido"></div>
+    </div>
+  </section>
+
+  <!-- ══ CONTACTO Y DOCUMENTOS LEGALES ══ -->
+  <section id="contacto" tabindex="-1" class="seccion-info relative z-10" aria-labelledby="contacto-titulo">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6">
+      <h2 id="contacto-titulo" class="seccion-titulo">Contacto</h2>
+      <div id="contacto-contenido"></div>
+      <div class="legal-rejilla">
+        <article id="legal-privacidad" tabindex="-1" class="legal-tarjeta">
+          <h3 class="seccion-subtitulo">Aviso de privacidad</h3>
+          <div id="legal-privacidad-contenido"></div>
+        </article>
+        <article id="legal-terminos" tabindex="-1" class="legal-tarjeta">
+          <h3 class="seccion-subtitulo">Términos y condiciones</h3>
+          <div id="legal-terminos-contenido"></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ FOOTER ══ -->
+  <footer class="relative z-10 border-t border-white/5 py-8 px-4 mt-10">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-xl btn-primary flex items-center justify-center">
+          <i class="fa-solid fa-gears text-white text-xs"></i>
+        </div>
+        <span class="text-sm font-black text-white">AUTO<span class="gradient-text">TECH</span></span>
+      </div>
+      <p class="text-zinc-600 text-xs font-medium">© 2025 AutoTech Pro. Todos los derechos reservados.</p>
+      <div class="flex items-center gap-4 text-zinc-600 text-xs">
+        <a href="#legal-privacidad" class="hover:text-zinc-300 transition">Privacidad</a>
+        <a href="#legal-terminos" class="hover:text-zinc-300 transition">Términos</a>
+        <a href="#contacto" class="hover:text-zinc-300 transition">Soporte</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ══════════════════════════════════════════
+       MODALS & OVERLAYS
+  ══════════════════════════════════════════ -->
+
+  <!-- ── MODAL: AUTH (Login / Register) ── -->
+  <div id="auth-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50">
+    <div class="modal-panel rounded-3xl w-full max-w-sm relative shadow-2xl p-7">
+      <button onclick="window.AuthModule.toggleAuthModal()"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+
+      <!-- Tab Switcher -->
+      <div class="flex gap-1 p-1 rounded-2xl mb-6" style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
+        <button id="tab-login" onclick="window.AuthModule.switchAuthTab('login')"
+          class="active-tab flex-1 py-2 rounded-xl text-xs font-black text-white transition-all"
+          style="background:linear-gradient(135deg,#f97316,#ea580c);">
+          Iniciar Sesión
+        </button>
+        <button id="tab-register" onclick="window.AuthModule.switchAuthTab('register')"
+          class="flex-1 py-2 rounded-xl text-xs font-bold text-zinc-400 hover:text-white transition-all">
+          Crear Cuenta
+        </button>
+      </div>
+
+      <!-- Login Form -->
+      <div id="form-login" class="space-y-3">
+        <div class="flex items-center gap-3 mb-5">
+          <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center flex-shrink-0">
+            <i class="fa-solid fa-lock text-white text-sm"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-black text-white">Bienvenido de vuelta</h2>
+            <p class="text-zinc-500 text-xs">Accede a tu cuenta AutoTech</p>
+          </div>
+        </div>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-envelope input-icon"></i>
+          <input type="email" id="login-email" placeholder="correo@ejemplo.com"
+            class="search-input w-full pl-10 pr-4 py-3 rounded-xl text-sm placeholder-zinc-600">
+        </div>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-key input-icon"></i>
+          <input type="password" id="login-pass" placeholder="Contraseña"
+            class="search-input w-full pl-10 pr-4 py-3 rounded-xl text-sm placeholder-zinc-600"
+            onkeydown="if(event.key==='Enter') window.AuthModule.login()">
+        </div>
+        <button id="login-btn-submit" onclick="window.AuthModule.login()"
+          class="btn-primary w-full text-white font-bold py-3 rounded-xl text-sm mt-1 flex items-center justify-center gap-2">
+          <i class="fa-solid fa-right-to-bracket"></i>
+          Entrar al Sistema
+        </button>
+      </div>
+
+      <!-- Register Form -->
+      <div id="form-register" class="space-y-3 hidden">
+        <div class="flex items-center gap-3 mb-5">
+          <div class="w-10 h-10 rounded-2xl btn-green flex items-center justify-center flex-shrink-0">
+            <i class="fa-solid fa-user-plus text-white text-sm"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-black text-white">Crear Cuenta</h2>
+            <p class="text-zinc-500 text-xs">Únete a AutoTech Pro</p>
+          </div>
+        </div>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-user input-icon"></i>
+          <input type="text" id="reg-name" placeholder="Nombre completo"
+            class="search-input w-full pl-10 pr-4 py-3 rounded-xl text-sm placeholder-zinc-600">
+        </div>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-envelope input-icon"></i>
+          <input type="email" id="reg-email" placeholder="correo@ejemplo.com"
+            class="search-input w-full pl-10 pr-4 py-3 rounded-xl text-sm placeholder-zinc-600">
+        </div>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-key input-icon"></i>
+          <input type="password" id="reg-pass" placeholder="Contraseña (mín. 6 caracteres)"
+            class="search-input w-full pl-10 pr-4 py-3 rounded-xl text-sm placeholder-zinc-600">
+        </div>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-id-badge input-icon"></i>
+          <select id="reg-role" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm cursor-pointer">
+            <option value="cliente"  class="bg-zinc-900">Cliente</option>
+            <option value="empleado" class="bg-zinc-900">Empleado</option>
+          </select>
+          <i class="fa-solid fa-chevron-down select-arrow"></i>
+        </div>
+        <button id="reg-btn-submit" onclick="window.AuthModule.register()"
+          class="btn-green w-full text-white font-bold py-3 rounded-xl text-sm mt-1 flex items-center justify-center gap-2">
+          <i class="fa-solid fa-user-plus"></i>
+          Crear Cuenta
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MODAL: NUEVA REFACCIÓN (Employee Only) ── -->
+  <div id="nuevo-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+    <div class="modal-panel rounded-3xl w-full max-w-lg relative shadow-2xl p-7 my-8">
+      <button onclick="toggleNuevoModal()"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-2xl btn-green flex items-center justify-center">
+          <i class="fa-solid fa-plus text-white text-sm"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-black text-white">Registrar Nueva Refacción</h2>
+          <p class="text-zinc-500 text-xs">Alta directa en base de datos Supabase</p>
+        </div>
+      </div>
+
+      <form id="form-nueva-refaccion" onsubmit="guardarNuevaRefaccion(event)" class="space-y-3">
+        <div>
+          <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Nombre de la Refacción</label>
+          <input type="text" id="nuevo-nombre" required placeholder="Ej: Kit de Balatas Delanteras"
+            class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">No. de Parte</label>
+            <input type="text" id="nuevo-parte" required placeholder="BRK-NIS-99"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm font-mono">
+          </div>
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Categoría</label>
+            <div class="input-wrapper">
+              <select id="nuevo-cat" class="select-control w-full px-4 pr-8 py-2.5 rounded-xl text-sm">
+                <option value="1" class="bg-zinc-900">Frenos</option>
+                <option value="2" class="bg-zinc-900">Suspensión</option>
+                <option value="3" class="bg-zinc-900">Motor</option>
+                <option value="4" class="bg-zinc-900">Eléctrico</option>
+                <option value="5" class="bg-zinc-900">Combustible</option>
+              </select>
+              <i class="fa-solid fa-chevron-down select-arrow"></i>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Auto Compatible</label>
+            <input type="text" id="nuevo-auto" required placeholder="Nissan Versa"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Año Modelo</label>
+            <input type="number" id="nuevo-ano" required min="1990" max="2027" value="2022"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Precio Compra (Mayorista)</label>
+            <div class="input-wrapper">
+              <span class="input-icon font-bold text-zinc-400 text-xs">$</span>
+              <input type="number" id="nuevo-precio-compra" step="0.50" min="0" placeholder="680.00"
+                oninput="if(window.ERPModule) window.ERPModule.calcularMargenNuevo()"
+                class="search-input w-full pl-8 pr-4 py-2.5 rounded-xl text-sm">
+            </div>
+          </div>
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Precio Venta (Público)</label>
+            <div class="input-wrapper">
+              <span class="input-icon font-bold text-zinc-400 text-xs">$</span>
+              <input type="number" id="nuevo-precio" step="0.50" required placeholder="850.00"
+                oninput="if(window.ERPModule) window.ERPModule.calcularMargenNuevo()"
+                class="search-input w-full pl-8 pr-4 py-2.5 rounded-xl text-sm">
+            </div>
+          </div>
+        </div>
+        <div id="nuevo-margen-display" class="text-center py-2 rounded-xl" style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.05);">
+          <div class="text-[10px] font-bold text-zinc-600 uppercase tracking-wider mb-1">Margen de Utilidad</div>
+          <div class="text-sm text-zinc-500">Ingresa precios para calcular</div>
+        </div>
+        <div>
+          <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Stock Inicial</label>
+          <input type="number" id="nuevo-stock" required min="0" value="10"
+            class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div>
+          <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">URL de Imagen</label>
+          <input type="url" id="nuevo-imagen" placeholder="https://..."
+            value="https://images.unsplash.com/photo-1486006920555-c77dce18193b?w=600"
+            class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <button type="submit" id="btn-guardar-pieza"
+          class="btn-green w-full mt-2 text-white font-black py-3 rounded-xl text-sm flex items-center justify-center gap-2">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+          Guardar en Supabase
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ── MODAL: MY ACCOUNT (3 TABS) ── -->
+  <div id="account-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+    <div class="modal-panel rounded-3xl w-full max-w-3xl relative shadow-2xl p-7 my-8">
+      <button onclick="window.AuthModule.toggleAccountModal()"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center">
+          <i class="fa-solid fa-user text-white text-sm"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-black text-white">Mi Cuenta</h2>
+          <p class="text-zinc-500 text-xs">Gestiona tu perfil, garage y ubicaciones</p>
+        </div>
+      </div>
+
+      <!-- Tab Navigation -->
+      <div class="flex gap-1 p-1 rounded-2xl mb-6" style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
+        <button id="tab-btn-pedidos" onclick="window.ProfileModule?.switchProfileTab('pedidos')"
+          class="active-profile-tab flex-1 py-2.5 rounded-xl text-xs font-black text-white transition-all flex items-center justify-center gap-2">
+          <i class="fa-solid fa-clock-rotate-left text-[10px]"></i>
+          <span>Pedidos</span>
+        </button>
+        <button id="tab-btn-garage" onclick="window.ProfileModule?.switchProfileTab('garage')"
+          class="flex-1 py-2.5 rounded-xl text-xs font-bold text-zinc-400 hover:text-white transition-all flex items-center justify-center gap-2">
+          <i class="fa-solid fa-car text-[10px]"></i>
+          <span>Garage</span>
+        </button>
+        <button id="tab-btn-ubicaciones" onclick="window.ProfileModule?.switchProfileTab('ubicaciones')"
+          class="flex-1 py-2.5 rounded-xl text-xs font-bold text-zinc-400 hover:text-white transition-all flex items-center justify-center gap-2">
+          <i class="fa-solid fa-map-marker-alt text-[10px]"></i>
+          <span>Ubicaciones</span>
+        </button>
+      </div>
+
+      <!-- TAB CONTENT: PEDIDOS -->
+      <div id="tab-content-pedidos" class="tab-content">
+        <div class="mb-4">
+          <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-receipt text-orange-500"></i>
+            Historial de Pedidos
+          </h3>
+          <div id="order-history-list" class="space-y-3 max-h-96 overflow-y-auto scrollbar-thin pr-1">
+            <div class="text-center py-6 text-zinc-500 text-xs">Cargando...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB CONTENT: GARAGE -->
+      <div id="tab-content-garage" class="tab-content hidden">
+        <div class="mb-5">
+          <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-car-side text-orange-500"></i>
+            Mis Vehículos
+          </h3>
+          <div id="garage-list" class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
+            <div class="text-center py-6 text-zinc-500 text-xs">Cargando...</div>
+          </div>
+        </div>
+
+        <!-- Formulario Agregar Vehículo -->
+        <div class="glass-card rounded-2xl p-4">
+          <h4 class="text-xs font-black text-white mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-plus text-orange-500 text-[10px]"></i>
+            Agregar Vehículo
+          </h4>
+          <form id="form-agregar-vehiculo" onsubmit="window.ProfileModule?.agregarVehiculo(event)" class="space-y-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input type="text" id="garage-apodo" placeholder="Apodo (opcional)"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+              <input type="text" id="garage-marca" required placeholder="Marca *"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <input type="text" id="garage-modelo" required placeholder="Modelo *"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+              <input type="number" id="garage-ano" required min="1990" max="2027" placeholder="Año *"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+            </div>
+            <input type="text" id="garage-placas" placeholder="Placas (opcional)"
+              class="search-input w-full px-3 py-2 rounded-xl text-xs uppercase">
+            <button type="submit"
+              class="btn-green w-full text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2">
+              <i class="fa-solid fa-plus text-[10px]"></i>
+              Agregar Vehículo
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- TAB CONTENT: UBICACIONES -->
+      <div id="tab-content-ubicaciones" class="tab-content hidden">
+        <div class="mb-5">
+          <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-location-dot text-orange-500"></i>
+            Mis Ubicaciones
+          </h3>
+          <div id="ubicaciones-list" class="grid grid-cols-1 gap-3 mb-5">
+            <div class="text-center py-6 text-zinc-500 text-xs">Cargando...</div>
+          </div>
+        </div>
+
+        <!-- Formulario Agregar Ubicación -->
+        <div class="glass-card rounded-2xl p-4">
+          <h4 class="text-xs font-black text-white mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-plus text-orange-500 text-[10px]"></i>
+            Agregar Ubicación
+          </h4>
+          <form id="form-agregar-ubicacion" onsubmit="window.ProfileModule?.agregarUbicacion(event)" class="space-y-3">
+            <input type="text" id="ubicacion-alias" required placeholder="Alias (ej: Casa, Trabajo) *"
+              class="search-input w-full px-3 py-2 rounded-xl text-xs">
+            <textarea id="ubicacion-direccion" required placeholder="Dirección completa *" rows="2"
+              class="search-input w-full px-3 py-2 rounded-xl text-xs resize-none"></textarea>
+            <div class="grid grid-cols-2 gap-3">
+              <input type="text" id="ubicacion-cp" placeholder="Código Postal"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+              <button type="button" id="btn-gps" onclick="window.ProfileModule?.obtenerUbicacionGPS()"
+                class="btn-secondary text-zinc-300 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-2">
+                <i class="fa-solid fa-location-crosshairs text-[10px]"></i>
+                Obtener GPS
+              </button>
+            </div>
+            <textarea id="ubicacion-notas" placeholder="Notas adicionales (opcional)" rows="2"
+              class="search-input w-full px-3 py-2 rounded-xl text-xs resize-none"></textarea>
+            
+            <!-- Hidden GPS coordinates -->
+            <input type="hidden" id="ubicacion-lat">
+            <input type="hidden" id="ubicacion-lng">
+            
+            <button type="submit"
+              class="btn-green w-full text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2">
+              <i class="fa-solid fa-plus text-[10px]"></i>
+              Guardar Ubicación
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Logout Button (always visible) -->
+      <button onclick="window.AuthModule.logout(); window.AuthModule.toggleAccountModal();"
+        class="btn-secondary w-full text-zinc-300 font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 mt-6">
+        <i class="fa-solid fa-right-from-bracket text-xs"></i>
+        Cerrar Sesión
+      </button>
+    </div>
+  </div>
+
+  <!-- ── OFFCANVAS: CART ── -->
+  <div id="cart-overlay" class="fixed inset-0 offcanvas-overlay z-50 hidden flex justify-end"
+    onclick="if(event.target===this) window.CartModule.toggleCart()">
+    <div id="cart-panel" class="offcanvas-panel h-full flex flex-col shadow-2xl">
+
+      <!-- Cart Header -->
+      <div class="px-6 py-5 flex justify-between items-center border-b border-white/6"
+        style="background:rgba(255,255,255,0.02);">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl btn-primary flex items-center justify-center">
+            <i class="fa-solid fa-cart-shopping text-white text-sm"></i>
+          </div>
+          <div>
+            <h2 class="text-sm font-black text-white">Mi Carrito</h2>
+            <p class="text-zinc-500 text-[10px]">Revisa tus productos</p>
+          </div>
+        </div>
+        <button onclick="window.CartModule.toggleCart()"
+          class="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+      </div>
+
+      <!-- Cart Items -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin">
+        <!-- Empty State -->
+        <div id="cart-empty" class="text-center py-16 flex flex-col items-center gap-4">
+          <div class="w-16 h-16 rounded-3xl glass-card flex items-center justify-center">
+            <i class="fa-solid fa-cart-shopping text-zinc-600 text-2xl"></i>
+          </div>
+          <div>
+            <p class="text-zinc-400 font-semibold text-sm">Tu carrito está vacío</p>
+            <p class="text-zinc-600 text-xs mt-1">Agrega refacciones desde el catálogo</p>
+          </div>
+        </div>
+        <!-- Items List -->
+        <div id="cart-items-list" class="space-y-3"></div>
+      </div>
+
+      <!-- Cart Footer -->
+      <div id="cart-footer" class="hidden p-5 border-t border-white/6 space-y-3" style="background:rgba(255,255,255,0.02);">
+        <!-- Servicios adicionales (grúa, diagnóstico, desponchado) -->
+        <div id="cart-servicios-list" class="space-y-1"></div>
+        <!-- Sub-órdenes de envío -->
+        <div id="cart-suborders-summary" class="space-y-0.5"></div>
+        <!-- Desglose -->
+        <div class="space-y-1 pt-2 border-t border-white/6 text-sm">
+          <div class="flex justify-between text-zinc-400 text-xs"><span>Refacciones</span><span id="cart-subtotal-productos">$0.00</span></div>
+          <div class="flex justify-between text-zinc-400 text-xs"><span>Envíos</span><span id="cart-subtotal-envios">Pendiente</span></div>
+          <div class="flex justify-between text-zinc-400 text-xs"><span>Servicios</span><span id="cart-subtotal-servicios">$0.00</span></div>
+          <div class="flex justify-between text-zinc-400 text-xs"><span>IVA (16%)</span><span id="cart-iva">Pendiente</span></div>
+        </div>
+        <div class="flex justify-between items-center pt-2 border-t border-white/6">
+          <span class="text-zinc-400 text-xs font-semibold">Gran Total (IVA incluido)</span>
+          <span id="cart-total" class="text-2xl font-black gradient-text">Pendiente</span>
+        </div>
+        <p id="cart-aviso-destinos" class="text-[10px] text-amber-400 leading-snug" aria-live="polite"></p>
+        <button onclick="window.CartModule.openCheckout()"
+          class="btn-primary w-full text-white font-black py-3.5 rounded-2xl text-sm flex items-center justify-center gap-2">
+          <i class="fa-solid fa-credit-card"></i>
+          Proceder al Checkout
+        </button>
+
+        <button type="button" id="btn-cart-usar-gps" data-usar-gps onclick="window.usarMiGPS()"
+          class="hidden btn-secondary w-full text-zinc-200 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2">
+          <i class="fa-solid fa-crosshairs text-[10px]" aria-hidden="true"></i> Usar mi GPS para el Auxilio Vial Express
+        </button>
+        <button type="button" id="btn-cart-auxilio" onclick="window.LogisticsModule.irAAuxilioVial()"
+          class="btn-secondary w-full text-zinc-300 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2">
+          🛟 ¿Necesitas grúa o mecánico? Auxilio Vial
+        </button>
+
+        <!-- Modo Mecánico: cotización para el cliente -->
+        <button type="button" id="btn-modo-mecanico" class="hidden btn-secondary w-full text-zinc-300 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2"
+          aria-expanded="false" aria-controls="modo-mecanico-panel">
+          <i class="fa-solid fa-screwdriver-wrench text-[10px]"></i> 🔧 Presupuesto para mi Cliente
+        </button>
+        <div id="modo-mecanico-panel" class="hidden space-y-2 p-3 rounded-xl" style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);">
+          <label for="mano-obra-input" class="block text-[10px] font-bold uppercase tracking-wider text-zinc-500">Mano de Obra ($ MXN)</label>
+          <input type="number" id="mano-obra-input" min="0" step="50" value="0" class="search-input w-full px-3 py-2 rounded-lg text-xs">
+          <label class="flex items-center gap-2 text-[11px] text-zinc-400">
+            <input type="checkbox" id="mano-obra-iva" checked> Aplicar IVA (16%) a la mano de obra
+          </label>
+          <div class="flex gap-2">
+            <button type="button" id="btn-copiar-cotizacion" class="btn-primary flex-1 text-white font-bold py-2 rounded-lg text-xs flex items-center justify-center gap-2">
+              <i class="fa-solid fa-copy text-[10px]"></i> Copiar
+            </button>
+            <button type="button" id="btn-imprimir-cotizacion" class="btn-secondary flex-1 text-zinc-300 font-bold py-2 rounded-lg text-xs flex items-center justify-center gap-2">
+              <i class="fa-solid fa-print text-[10px]"></i> Imprimir
+            </button>
+          </div>
+          <textarea id="cotizacion-preview" readonly class="hidden search-input w-full px-3 py-2 rounded-lg text-[10px] font-mono" rows="8"></textarea>
+          <p id="cotizacion-estado" class="text-[10px] text-zinc-500" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MODAL: CHECKOUT ── -->
+  <div id="checkout-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+    <div class="modal-panel rounded-3xl w-full max-w-md relative shadow-2xl p-7 my-8">
+      <button onclick="window.CartModule.closeCheckout()"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center">
+          <i class="fa-solid fa-credit-card text-white text-sm"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-black text-white">Checkout</h2>
+          <p class="text-zinc-500 text-xs">Confirma tu pedido</p>
+        </div>
+      </div>
+
+      <!-- Order Summary -->
+      <div class="glass-card rounded-2xl p-4 mb-5">
+        <h3 class="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-3">Resumen del Pedido</h3>
+        <div id="checkout-items-list" class="space-y-1 max-h-36 overflow-y-auto scrollbar-thin"></div>
+        <div id="checkout-suborders" class="space-y-0.5 mt-2 pt-2 border-t border-white/6"></div>
+        <div id="checkout-desglose" class="space-y-0.5 mt-2 pt-2 border-t border-white/6"></div>
+        <div class="flex justify-between items-center pt-3 mt-2 border-t border-white/6">
+          <span class="text-xs font-bold text-zinc-400">Gran Total (IVA incluido)</span>
+          <span id="checkout-total" class="text-xl font-black gradient-text"></span>
+        </div>
+      </div>
+      <div id="checkout-modo-servicios" class="hidden mb-4 p-3 rounded-xl text-[11px] text-amber-300" style="background:rgba(249,115,22,0.1);border:1px solid rgba(249,115,22,0.3);">
+        <i class="fa-solid fa-truck-ramp-box mr-1"></i> Pedido de solo servicios de Auxilio Vial (sin refacciones).
+      </div>
+
+      <!-- Delivery Method -->
+      <h3 class="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-3">Método de Entrega</h3>
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <div id="opt-tienda" class="checkout-option" onclick="window.CartModule.selectDeliveryMethod('tienda')">
+          <div class="flex items-center gap-2 mb-1">
+            <i class="fa-solid fa-store text-orange-500 text-sm"></i>
+            <span class="text-white text-xs font-black">Recoger todo en mostrador</span>
+          </div>
+          <p class="text-zinc-500 text-[10px]">Recoge sin costo adicional</p>
+        </div>
+        <div id="opt-domicilio" class="checkout-option" onclick="window.CartModule.selectDeliveryMethod('domicilio')">
+          <div class="flex items-center gap-2 mb-1">
+            <i class="fa-solid fa-truck-fast text-orange-500 text-sm"></i>
+            <span class="text-white text-xs font-black">Según destino de cada producto</span>
+          </div>
+          <p class="text-zinc-500 text-[10px]">Envío express 24h</p>
+        </div>
+      </div>
+
+      <!-- Address Form (shown when domicilio selected) -->
+      <div id="address-form" class="hidden space-y-3 mb-5">
+        <div>
+          <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Referencias para la entrega (opcional)</label>
+          <input type="text" id="addr-calle" placeholder="Av. Insurgentes 123, Col. Centro"
+            class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Ciudad</label>
+            <input type="text" id="addr-ciudad" placeholder="Ciudad de México"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">Código Postal</label>
+            <input type="text" id="addr-cp" placeholder="06600"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+      </div>
+
+      <p id="checkout-aviso-pendiente" class="hidden mb-4 text-[11px] text-amber-300" role="alert" aria-live="polite"></p>
+
+      <button id="btn-confirm-checkout" onclick="window.CartModule.confirmCheckout()" disabled aria-disabled="true"
+        title="Define todos los destinos de entrega antes de pagar"
+        class="btn-primary w-full text-white font-black py-3.5 rounded-2xl text-sm flex items-center justify-center gap-2">
+        <i class="fa-solid fa-check-circle"></i>
+        Confirmar Pedido
+      </button>
+    </div>
+  </div>
+
+  <!-- ── MODAL: MAPA EN VIVO DEL ECOSISTEMA ── -->
+  <div id="ecosystem-map-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto"
+    role="dialog" aria-modal="true" aria-labelledby="ecosystem-map-titulo">
+    <div class="modal-panel rounded-3xl w-full max-w-6xl relative shadow-2xl p-6 my-8">
+      <button type="button" onclick="window.LogisticsModule.cerrarMapaEcosistema()" aria-label="Cerrar mapa"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+      <h2 id="ecosystem-map-titulo" class="text-lg md:text-xl font-black text-white mb-1 pr-10">🗺️ Mapa en Vivo: Refaccionarias, Talleres, Vulcanizadoras y Grúas</h2>
+      <p class="text-zinc-500 text-xs mb-1">Distancias en línea recta; la ruta real por calles puede ser mayor. <span id="ecosystem-conteo" aria-live="polite"></span></p>
+      <div class="flex flex-wrap items-center gap-3 mb-4">
+        <p id="ecosystem-origen-texto" class="text-[11px] font-semibold text-zinc-300" aria-live="polite"></p>
+        <button type="button" data-usar-gps onclick="window.usarMiGPS()" class="dir-btn"><i class="fa-solid fa-crosshairs text-[10px]" aria-hidden="true"></i> Usar mi GPS</button>
+      </div>
+
+      <div class="flex flex-wrap gap-2 mb-3" role="group" aria-label="Filtrar por giro">
+        <button type="button" class="pildora-mapa" data-filtro-giro="todos" aria-pressed="true" onclick="window.LogisticsModule.filtrarGiroMapa('todos')">Todos</button>
+        <button type="button" class="pildora-mapa" data-filtro-giro="refaccionaria" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('refaccionaria')">🟠 Refaccionarias</button>
+        <button type="button" class="pildora-mapa" data-filtro-giro="taller" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('taller')">🔵 Talleres</button>
+        <button type="button" class="pildora-mapa" data-filtro-giro="vulcanizadora" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('vulcanizadora')">🟢 Vulcanizadoras</button>
+        <button type="button" class="pildora-mapa" data-filtro-giro="grua" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('grua')">🟣 Grúas</button>
+        <span class="w-px bg-white/10 mx-1" aria-hidden="true"></span>
+        <button type="button" class="pildora-mapa" data-filtro-pildora="solo24h" aria-pressed="false" onclick="window.LogisticsModule.alternarFiltroMapa('solo24h')">🔥 Solo Abiertos 24 Horas</button>
+        <button type="button" class="pildora-mapa" data-filtro-pildora="soloMovil" aria-pressed="false" onclick="window.LogisticsModule.alternarFiltroMapa('soloMovil')">🚐 Solo Servicio Móvil (Van a donde estás)</button>
+      </div>
+
+      <section id="manual-location-review" class="hidden mapa-banner mapa-revision-manual mb-3" role="region"
+        aria-labelledby="manual-location-title" aria-hidden="true" tabindex="-1">
+        <div class="mapa-revision-manual__texto">
+          <strong id="manual-location-title">Revisar ubicación manual</strong>
+          <span>Origen provisional: <b>ubicación manual</b>. No se activará hasta que lo confirmes.</span>
+          <span id="manual-location-coordinates" role="status" aria-live="polite">Toca el mapa o usa su centro para colocar un punto provisional.</span>
+        </div>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Acciones de ubicación manual">
+          <button type="button" id="btn-usar-centro-manual" class="dir-btn"
+            onclick="window.LogisticsModule.usarCentroParaUbicacionManual()">Usar el centro del mapa</button>
+          <button type="button" id="btn-confirmar-ubicacion-manual" class="dir-btn dir-btn--verde"
+            onclick="window.LogisticsModule.confirmarUbicacionManual()" disabled>Confirmar ubicación manual</button>
+          <button type="button" id="btn-reubicar-ubicacion-manual" class="dir-btn"
+            onclick="window.LogisticsModule.reubicarUbicacionManual()" disabled>Reubicar</button>
+          <button type="button" id="btn-cancelar-ubicacion-manual" class="dir-btn"
+            onclick="window.LogisticsModule.cancelarUbicacionManual()">Cancelar</button>
+        </div>
+      </section>
+
+      <div id="map-seleccion-banner" class="hidden mapa-banner mb-3" role="status">
+        <span id="map-seleccion-texto">Elige un punto en el mapa</span>
+        <div class="flex gap-2">
+          <button type="button" class="dir-btn dir-btn--verde" onclick="window.LogisticsModule.usarCentroDelMapa()">Usar el centro del mapa</button>
+          <button type="button" class="dir-btn" onclick="window.LogisticsModule.cancelarSeleccionMapa()">Cancelar</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <div class="lg:col-span-3 mapa-contenedor">
+          <p id="ecosystem-map-estado" class="mapa-estado hidden" role="status" aria-live="polite"></p>
+          <div id="ecosystem-map" class="ecosystem-map" aria-label="Mapa de ubicaciones del ecosistema"></div>
+        </div>
+        <div id="ecosystem-directory" class="ecosystem-directory lg:col-span-2" role="list" aria-label="Directorio de ubicaciones"></div>
+      </div>
+
+      <div class="flex flex-wrap justify-between items-center gap-3 mt-4 pt-4 border-t border-white/6">
+        <button type="button" id="btn-abrir-registro-negocio" onclick="window.LogisticsModule.abrirRegistroNegocio()" class="btn-secondary px-4 py-2 rounded-xl text-xs font-bold text-zinc-200">
+          🏪 ¿Tienes un taller, vulcanizadora o grúa? Registra tu negocio
+        </button>
+        <button type="button" id="btn-mapa-auxilio" onclick="window.LogisticsModule.irAAuxilioVial()" class="btn-primary px-4 py-2 rounded-xl text-xs font-bold text-white">
+          🛟 Ir a los 3 caminos de Auxilio Vial
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MODAL: RESEÑAS ── -->
+  <div id="resenas-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto"
+    role="dialog" aria-modal="true" aria-labelledby="resenas-titulo">
+    <div class="modal-panel rounded-3xl w-full max-w-lg relative shadow-2xl p-6 my-8">
+      <button type="button" onclick="window.LogisticsModule.cerrarResenas()" aria-label="Cerrar reseñas"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+      <h2 id="resenas-titulo" class="text-base font-black text-white pr-10">Reseñas</h2>
+      <p id="resenas-promedio" class="text-amber-400 text-sm font-bold mt-1 mb-4" aria-live="polite"></p>
+
+      <ul id="resenas-lista" class="resenas-lista space-y-2 mb-5"></ul>
+
+      <p id="resena-aviso-sesion" class="hidden text-xs text-zinc-400 p-3 rounded-xl" style="background:rgba(255,255,255,0.03);">
+        <button type="button" class="text-orange-400 font-bold underline" onclick="window.LogisticsModule.cerrarResenas(); window.AuthModule.toggleAuthModal('login')">Inicia sesión</button> para publicar una reseña.
+      </p>
+      <form id="form-resena" class="space-y-3" onsubmit="window.LogisticsModule.publicarResena(event)">
+        <fieldset id="resena-estrellas" class="estrellas" data-valor="0">
+          <legend class="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Tu calificación</legend>
+          <input type="radio" id="resena-estrella-1" name="resena-estrellas" value="1"><label for="resena-estrella-1" aria-label="1 estrella">★</label>
+          <input type="radio" id="resena-estrella-2" name="resena-estrellas" value="2"><label for="resena-estrella-2" aria-label="2 estrellas">★</label>
+          <input type="radio" id="resena-estrella-3" name="resena-estrellas" value="3"><label for="resena-estrella-3" aria-label="3 estrellas">★</label>
+          <input type="radio" id="resena-estrella-4" name="resena-estrellas" value="4"><label for="resena-estrella-4" aria-label="4 estrellas">★</label>
+          <input type="radio" id="resena-estrella-5" name="resena-estrellas" value="5"><label for="resena-estrella-5" aria-label="5 estrellas">★</label>
+        </fieldset>
+        <div>
+          <label for="resena-servicio" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Servicio utilizado (opcional)</label>
+          <input type="text" id="resena-servicio" maxlength="120" placeholder="Ej: Grúa a domicilio" class="search-input w-full px-3 py-2 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="resena-comentario" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Comentario (opcional)</label>
+          <textarea id="resena-comentario" maxlength="500" rows="3" class="search-input w-full px-3 py-2 rounded-xl text-sm"></textarea>
+        </div>
+        <button type="submit" id="btn-publicar-resena" class="btn-primary w-full text-white font-bold py-2.5 rounded-xl text-sm">Publicar reseña</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ── MODAL: REGISTRO DE NEGOCIOS ── -->
+  <div id="registro-negocio-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto"
+    role="dialog" aria-modal="true" aria-labelledby="registro-negocio-titulo">
+    <div class="modal-panel rounded-3xl w-full max-w-lg relative shadow-2xl p-6 my-8">
+      <button type="button" onclick="window.LogisticsModule.cerrarRegistroNegocio()" aria-label="Cerrar registro"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+      <h2 id="registro-negocio-titulo" class="text-base font-black text-white pr-10">🏪 Registra tu negocio</h2>
+      <p class="text-zinc-500 text-xs mb-4">Talleres, eléctricos, vulcanizadoras y grúas. Aparecerás en el mapa al verificarte.</p>
+
+      <p id="registro-negocio-aviso" class="hidden text-xs text-zinc-400 p-3 rounded-xl" style="background:rgba(255,255,255,0.03);">
+        <button type="button" class="text-orange-400 font-bold underline" onclick="window.LogisticsModule.cerrarRegistroNegocio(); window.AuthModule.toggleAuthModal('login')">Inicia sesión</button> para registrar tu negocio.
+      </p>
+      <form id="form-registro-negocio" class="space-y-3" onsubmit="window.LogisticsModule.registrarNegocio(event)" novalidate>
+        <div>
+          <label for="reg-neg-nombre" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Nombre del negocio *</label>
+          <input type="text" id="reg-neg-nombre" maxlength="120" required class="search-input w-full px-3 py-2 rounded-xl text-sm">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="reg-neg-tipo" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Tipo *</label>
+            <select id="reg-neg-tipo" required class="select-control w-full px-3 py-2 rounded-xl text-sm">
+              <option value="taller_mecanico" class="bg-zinc-900">Taller mecánico</option>
+              <option value="electrico_automotriz" class="bg-zinc-900">Eléctrico automotriz</option>
+              <option value="vulcanizadora" class="bg-zinc-900">Vulcanizadora</option>
+              <option value="grua" class="bg-zinc-900">Grúa</option>
+            </select>
+          </div>
+          <div>
+            <label for="reg-neg-telefono" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Teléfono (10 dígitos) *</label>
+            <input type="tel" id="reg-neg-telefono" inputmode="numeric" required class="search-input w-full px-3 py-2 rounded-xl text-sm">
+          </div>
+        </div>
+        <div>
+          <label for="reg-neg-direccion" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Dirección *</label>
+          <input type="text" id="reg-neg-direccion" maxlength="250" required class="search-input w-full px-3 py-2 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="reg-neg-especialidades" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Especialidades</label>
+          <input type="text" id="reg-neg-especialidades" maxlength="300" placeholder="Frenos, suspensión, escáner..." class="search-input w-full px-3 py-2 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="reg-neg-horario" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Horario</label>
+          <input type="text" id="reg-neg-horario" maxlength="120" placeholder="Lun-Sáb 9:00-19:00" class="search-input w-full px-3 py-2 rounded-xl text-sm">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="reg-neg-tarifa" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Tarifa base / banderazo ($) *</label>
+            <input type="number" id="reg-neg-tarifa" min="0" step="10" value="0" class="search-input w-full px-3 py-2 rounded-xl text-sm">
+          </div>
+          <div>
+            <label for="reg-neg-costo-km" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Costo por km ($) *</label>
+            <input type="number" id="reg-neg-costo-km" min="0" step="1" value="0" class="search-input w-full px-3 py-2 rounded-xl text-sm">
+          </div>
+        </div>
+        <div class="flex flex-col gap-1.5 text-xs text-zinc-300">
+          <label class="flex items-center gap-2"><input type="checkbox" id="reg-neg-24h"> 🔥 Abierto 24 horas</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="reg-neg-movil"> 🚐 Servicio móvil (voy hasta el cliente)</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="reg-neg-piezas"> 📦 Recibo refacciones de AutoTech</label>
+        </div>
+        <div class="p-3 rounded-xl space-y-2" style="background:rgba(255,255,255,0.03);">
+          <p id="reg-neg-ubicacion-texto" class="text-[11px] text-zinc-400" aria-live="polite">Sin ubicación: usa tu GPS o elige un punto en el mapa.</p>
+          <div class="flex gap-2">
+            <button type="button" class="dir-btn" onclick="window.LogisticsModule.usarGPSRegistroNegocio()">📍 Usar mi GPS</button>
+            <button type="button" class="dir-btn" onclick="window.LogisticsModule.elegirUbicacionNegocioEnMapa()">🗺️ Elegir en el mapa</button>
+          </div>
+        </div>
+        <p id="registro-negocio-errores" class="text-[11px] text-red-400" aria-live="assertive"></p>
+        <button type="submit" id="btn-registrar-negocio" class="btn-primary w-full text-white font-bold py-2.5 rounded-xl text-sm">Registrar negocio</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ══ FLOATING AI CHAT ══ -->
+  <div class="fixed bottom-6 right-6 z-40">
+    <button id="btn-asesor-ia" type="button" onclick="toggleChat()"
+      aria-label="Asesor IA" aria-controls="chat-modal" aria-expanded="false"
+      class="ai-fab btn-primary text-white p-4 rounded-2xl shadow-2xl font-bold flex items-center gap-2.5 group">
+      <span class="ai-fab__halo" aria-hidden="true"></span>
+      <i class="fa-solid fa-comments text-lg group-hover:scale-110 transition-transform" aria-hidden="true"></i>
+      <span class="hidden sm:inline text-sm font-bold">Asesor IA</span>
+    </button>
+
+    <div id="chat-modal" class="chat-popover hidden absolute bottom-20 right-0 w-80 sm:w-96 rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+      style="height:440px;background:rgba(10,12,18,0.97);border:1px solid rgba(255,255,255,0.08);backdrop-filter:blur(40px);">
+
+      <!-- Chat Header -->
+      <div class="px-5 py-4 flex justify-between items-center border-b border-white/6"
+        style="background:rgba(255,255,255,0.03);">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-xl btn-primary flex items-center justify-center">
+            <i class="fa-solid fa-robot text-white text-xs"></i>
+          </div>
+          <div>
+            <div class="text-sm font-black text-white">AutoTech AI</div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="relative flex w-1.5 h-1.5" aria-hidden="true">
+                <span class="animate-ping absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span class="relative inline-flex w-1.5 h-1.5 bg-emerald-400 rounded-full"></span>
+              </span>
+              <span class="text-[10px] text-emerald-400 font-semibold">En línea</span>
+            </div>
+          </div>
+        </div>
+        <button onclick="toggleChat()"
+          class="w-7 h-7 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-xs">✕</button>
+      </div>
+
+      <!-- Messages -->
+      <div id="chat-mensajes" class="flex-1 p-4 overflow-y-auto space-y-3 text-xs scrollbar-thin"></div>
+
+      <!-- Disabled Message (not logged in) -->
+      <div id="chat-disabled-msg" class="px-4 pb-3 text-center">
+        <p class="text-zinc-600 text-[10px] font-semibold">
+          <i class="fa-solid fa-lock mr-1"></i>
+          <button onclick="window.AuthModule.toggleAuthModal('login')" class="text-orange-500 hover:underline">Inicia sesión</button>
+          para usar el asesor IA
+        </p>
+      </div>
+
+      <!-- Input Row -->
+      <div id="chat-input-row" class="hidden p-3 border-t border-white/6 flex gap-2" style="background:rgba(255,255,255,0.02);">
+        <input type="text" id="chat-input"
+          placeholder="Pregunta por precio, compatibilidad..."
+          class="search-input flex-1 px-3.5 py-2.5 rounded-xl text-xs"
+          onkeydown="if(event.key==='Enter') enviarMensaje()">
+        <button id="chat-send-btn" onclick="enviarMensaje()"
+          class="btn-primary text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center transition active:scale-95">
+          <i class="fa-solid fa-paper-plane"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TOAST CONTAINER ══ -->
+  <div id="toast-container"></div>
+
+  <!-- ── MODAL: ERP SYSTEM ── -->
+  <div id="erp-modal" class="fixed inset-0 modal-backdrop hidden z-50">
+    <div class="modal-panel rounded-3xl w-full max-w-6xl relative shadow-2xl p-7 my-8 overflow-y-auto max-h-[90vh]">
+      
+      <!-- Modal Header -->
+      <div class="flex justify-between items-center mb-6">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center">
+            <i class="fa-solid fa-chart-line text-white text-sm"></i>
+          </div>
+          <div>
+            <h2 class="text-xl font-black gradient-text">Sistema ERP</h2>
+            <p class="text-zinc-500 text-xs">Gestión de Inventario AutoTech Pro</p>
+          </div>
+        </div>
+        <button onclick="window.ERPModule?.cerrarModal()"
+          class="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+      </div>
+
+      <!-- Tab Navigation -->
+      <div class="flex gap-2 mb-6 flex-wrap">
+        <button id="erp-tab-btn-dashboard" class="erp-tab active" onclick="window.ERPModule?.switchERPTab('dashboard')">
+          <i class="fa-solid fa-chart-line mr-2"></i>Dashboard
+        </button>
+        <button id="erp-tab-btn-import" class="erp-tab" onclick="window.ERPModule?.switchERPTab('import')">
+          <i class="fa-solid fa-file-excel mr-2"></i>Importar Excel
+        </button>
+        <button id="erp-tab-btn-inventory" class="erp-tab" onclick="window.ERPModule?.switchERPTab('inventory')">
+          <i class="fa-solid fa-boxes-stacked mr-2"></i>Gestión de Productos
+        </button>
+      </div>
+
+      <!-- Tab Content: Dashboard -->
+      <div id="erp-tab-dashboard" class="erp-tab-content">
+        <div id="dashboard-metrics">
+          <!-- Dashboard metrics will be rendered here by loadDashboard() -->
+          <div class="text-center py-12 text-zinc-500 text-sm">
+            <i class="fa-solid fa-spinner fa-spin text-2xl mb-3"></i>
+            <p>Cargando métricas del dashboard...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Content: Import -->
+      <div id="erp-tab-import" class="erp-tab-content hidden">
+        <div class="mb-6">
+          <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-download text-orange-500"></i>
+            Importación Masiva de Inventario
+          </h3>
+          <p class="text-zinc-500 text-xs mb-4">Descarga la plantilla Excel, complétala con tus productos y súbela para actualizar el inventario.</p>
+          
+          <div class="flex gap-3 flex-wrap">
+            <button onclick="window.ERPModule?.descargarPlantillaExcel()" class="btn-primary px-4 py-3 rounded-xl text-sm font-bold flex items-center gap-2">
+              <i class="fa-solid fa-download"></i>
+              Descargar Plantilla Excel
+            </button>
+            <label class="btn-secondary px-4 py-3 rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer">
+              <i class="fa-solid fa-upload"></i>
+              Cargar Archivo Excel
+              <input type="file" id="file-input-excel" accept=".xlsx,.xls" class="hidden" 
+                onchange="window.ERPModule?.handleFileSelect(event)">
+            </label>
+          </div>
+        </div>
+        
+        <div id="excel-preview">
+          <!-- Preview table will be rendered here after file selection -->
+        </div>
+      </div>
+
+      <!-- Tab Content: Inventory -->
+      <div id="erp-tab-inventory" class="erp-tab-content hidden">
+        <div class="mb-4">
+          <div class="input-wrapper">
+            <i class="fa-solid fa-magnifying-glass input-icon"></i>
+            <input type="text" id="inventory-search" 
+              placeholder="Buscar por nombre, SKU o marca de vehículo..."
+              oninput="window.ERPModule?.buscarInventario()" 
+              class="search-input w-full pl-11 pr-4 py-3 rounded-xl text-sm">
+          </div>
+        </div>
+        
+        <div id="inventory-table">
+          <!-- Product table will be rendered here by loadInventoryTable() -->
+          <div class="text-center py-12 text-zinc-500 text-sm">
+            <i class="fa-solid fa-spinner fa-spin text-2xl mb-3"></i>
+            <p>Cargando tabla de inventario...</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── MODAL: EDIT PRODUCT (ERP) ── -->
+  <div id="modal-editar-producto" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+    <div class="modal-panel rounded-3xl w-full max-w-3xl relative shadow-2xl p-7 my-8">
+      <button onclick="window.ERPModule?.cerrarModalEdicion()"
+        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center">
+          <i class="fa-solid fa-pen-to-square text-white text-sm"></i>
+        </div>
+        <div>
+          <h2 class="text-base font-black text-white">Editar Producto</h2>
+          <p class="text-zinc-500 text-xs">Modifica los datos del producto y precios mayoristas</p>
+        </div>
+      </div>
+
+      <form id="form-editar-producto" onsubmit="window.ERPModule?.guardarEdicionProducto(event)" class="space-y-4">
+        <!-- Hidden field for product ID -->
+        <input type="hidden" id="edit-producto-id">
+
+        <!-- Basic Product Information -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+              <i class="fa-solid fa-tag text-orange-500 mr-1"></i>
+              Nombre del Producto
+            </label>
+            <input type="text" id="edit-nombre" required placeholder="Kit de Balatas Delanteras"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+              <i class="fa-solid fa-barcode text-orange-500 mr-1"></i>
+              Número de Parte (SKU)
+            </label>
+            <input type="text" id="edit-numero-parte" required placeholder="BAL-001-CER"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm font-mono">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+              <i class="fa-solid fa-layer-group text-orange-500 mr-1"></i>
+              Categoría
+            </label>
+            <div class="input-wrapper">
+              <select id="edit-categoria" class="select-control w-full px-4 pr-8 py-2.5 rounded-xl text-sm">
+                <option value="1" class="bg-zinc-900">Frenos</option>
+                <option value="2" class="bg-zinc-900">Suspensión</option>
+                <option value="3" class="bg-zinc-900">Motor</option>
+                <option value="4" class="bg-zinc-900">Eléctrico</option>
+                <option value="5" class="bg-zinc-900">Combustible</option>
+              </select>
+              <i class="fa-solid fa-chevron-down select-arrow"></i>
+            </div>
+          </div>
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+              <i class="fa-solid fa-box text-orange-500 mr-1"></i>
+              Stock Disponible
+            </label>
+            <input type="number" id="edit-stock" required min="0" placeholder="0"
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+
+        <!-- Vehicle Compatibility -->
+        <div class="glass-card rounded-2xl p-4">
+          <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-car text-orange-500"></i>
+            Compatibilidad de Vehículo
+          </h3>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-zinc-400 text-[10px] font-bold uppercase tracking-wider mb-1.5">Marca</label>
+              <input type="text" id="edit-marca-vehiculo" required placeholder="Nissan"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+            </div>
+            <div>
+              <label class="block text-zinc-400 text-[10px] font-bold uppercase tracking-wider mb-1.5">Modelo</label>
+              <input type="text" id="edit-modelo-vehiculo" required placeholder="Versa"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+            </div>
+            <div>
+              <label class="block text-zinc-400 text-[10px] font-bold uppercase tracking-wider mb-1.5">Años Compatibles</label>
+              <input type="text" id="edit-anos-compatible" required placeholder="2015-2023"
+                class="search-input w-full px-3 py-2 rounded-xl text-xs">
+            </div>
+          </div>
+        </div>
+
+        <!-- Pricing Information -->
+        <div class="glass-card rounded-2xl p-4">
+          <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-dollar-sign text-orange-500"></i>
+            Información de Precios
+          </h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3">
+            <div>
+              <label class="block text-zinc-400 text-[10px] font-bold uppercase tracking-wider mb-1.5">Precio Compra (Mayorista)</label>
+              <div class="input-wrapper">
+                <span class="input-icon font-bold text-zinc-400 text-xs">$</span>
+                <input type="number" id="edit-precio-compra" step="0.01" required placeholder="450.00"
+                  oninput="window.ERPModule?.calcularMargenEdicion()"
+                  class="search-input w-full pl-8 pr-4 py-2.5 rounded-xl text-sm">
+              </div>
+            </div>
+            <div>
+              <label class="block text-zinc-400 text-[10px] font-bold uppercase tracking-wider mb-1.5">Precio Venta (Público)</label>
+              <div class="input-wrapper">
+                <span class="input-icon font-bold text-zinc-400 text-xs">$</span>
+                <input type="number" id="edit-precio-venta" step="0.01" required placeholder="650.00"
+                  oninput="window.ERPModule?.calcularMargenEdicion()"
+                  class="search-input w-full pl-8 pr-4 py-2.5 rounded-xl text-sm">
+              </div>
+            </div>
+          </div>
+          
+          <!-- Margin Display -->
+          <div id="edit-margen-display" class="glass-card rounded-xl p-3 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i class="fa-solid fa-chart-line text-purple-400"></i>
+              <span class="text-xs font-bold text-zinc-300">Margen de Utilidad</span>
+            </div>
+            <div class="text-right">
+              <div id="edit-margen-amount" class="text-base font-black text-purple-400">$0.00</div>
+              <div id="edit-margen-percent" class="text-[10px] font-semibold text-zinc-500">0.00%</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Image and Description -->
+        <div class="grid grid-cols-1 gap-4">
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+              <i class="fa-solid fa-image text-orange-500 mr-1"></i>
+              URL de Imagen
+            </label>
+            <input type="url" id="edit-imagen-url" placeholder="https://..."
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label class="block text-zinc-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+              <i class="fa-solid fa-align-left text-orange-500 mr-1"></i>
+              Descripción
+            </label>
+            <textarea id="edit-descripcion" rows="3" placeholder="Descripción detallada del producto..."
+              class="search-input w-full px-4 py-2.5 rounded-xl text-sm resize-none"></textarea>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex gap-3 pt-2">
+          <button type="button" onclick="window.ERPModule?.cerrarModalEdicion()"
+            class="btn-secondary flex-1 text-zinc-300 font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2">
+            <i class="fa-solid fa-times"></i>
+            Cancelar
+          </button>
+          <button type="submit" id="btn-guardar-edicion"
+            class="btn-primary flex-1 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2">
+            <i class="fa-solid fa-save"></i>
+            Guardar Cambios
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       SCRIPTS — loaded as ES modules
+  ══════════════════════════════════════════ -->
+  <script type="module">
+    // Each module loads in isolation: if one fails (syntax error, network, etc.)
+    // it is reported in the console and the rest of the page keeps working.
+    // Module namespaces are read-only: never reassign their functions here.
+    // To add a product given as a JSON string use window._addToCartFromHTML (app.js).
+    const MODULOS = [
+      ['UIMotion', './ui-motion.js'],
+      ['AuthModule', './auth.js'],
+      ['CartModule', './cart.js'],
+      ['ProfileModule', './customer-profile.js'],
+      ['ERPModule', './inventory-excel.js'],
+      ['LogisticsModule', './logistics-ecosystem.js'],
+    ];
+    const resultados = await Promise.allSettled(MODULOS.map(([, ruta]) => import(ruta)));
+    resultados.forEach((resultado, i) => {
+      const [nombre, ruta] = MODULOS[i];
+      if (resultado.status === 'fulfilled') {
+        window[nombre] = resultado.value;
+      } else {
+        console.error(`[AutoTech] ❌ No se pudo cargar ${ruta} (window.${nombre}):`, resultado.reason);
+      }
+    });
+
+    // Global aliases for inline handlers and the console.
+    const alias = {
+      toggleAuthModal: ['AuthModule', 'toggleAuthModal'],
+      toggleAccountModal: ['AuthModule', 'toggleAccountModal'],
+      logout: ['AuthModule', 'logout'],
+      cambiarRolTemporal: ['AuthModule', 'cambiarRolTemporal'],
+      toggleCart: ['CartModule', 'toggleCart'],
+      addToCart: ['CartModule', 'addToCart'],
+      confirmCheckout: ['CartModule', 'confirmCheckout'],
+    };
+    for (const [global, [modulo, fn]] of Object.entries(alias)) {
+      if (typeof window[global] !== 'function' && typeof window[modulo]?.[fn] === 'function') {
+        window[global] = (...args) => window[modulo][fn](...args);
+      }
+    }
+
+    // Animated modal closing, Escape stack and focus management (ui-motion.js).
+    try {
+      window.UIMotion?.inicializarTransicionesModales();
+    } catch (err) {
+      console.error('[AutoTech] ❌ Error al iniciar las transiciones de modales:', err);
+    }
+
+    // app.js init() waits for this event so window.AuthModule is ready.
+    window.__modulosListos = true;
+    window.dispatchEvent(new Event('autotech:modulos-listos'));
+  </script>
+  <script type="module" src="app.js"></script>
+
+  <!-- Área de impresión de la cotización del Modo Mecánico -->
+  <pre id="cotizacion-print" class="cotizacion-print" aria-hidden="true"></pre>
+</body>
+</html>

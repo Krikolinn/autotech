@@ -1,0 +1,23 @@
+
+# AutoTech: configuracion local y respaldos privados
+
+node_modules/
+.env
+.env.*
+!.env.example
+config-local.js
+config.local.js
+config-privada.js
+*.log
+coverage/
+*.dump
+*.backup
+*.bak
+*.tar.gz
+*.zip
+/data.sql
+/roles.sql
+/schema.sql
+/backups/
+/respaldos/
+.kiro/settings/

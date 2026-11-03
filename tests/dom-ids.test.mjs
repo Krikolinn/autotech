@@ -1,0 +1,133 @@
+/* ============================================
+   AUTOTECH PRO — tests/dom-ids.test.mjs
+   Pruebas estáticas de IDs del DOM (Req. 23.4)
+   ============================================
+   - Cada getElementById('literal') de los JS de la raíz y de index.html
+     apunta a un id="…" de index.html o a un ID de la allowlist.
+   - Cada ID de la allowlist se crea en algún JS (id="…" en una plantilla,
+     el.id = '…' o setAttribute('id', '…')).
+   - Ningún id se repite en index.html.
+   Se ignoran los comentarios HTML y JS; los IDs de index.html se leen solo
+   del marcado (sin el contenido de <script> ni <style>).
+   ============================================ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { analizarFuenteJS, analizarHTML, crearLocalizadorDeLineas, escaparRegExp } from './helpers/generadores.mjs';
+
+const RAIZ = fileURLToPath(new URL('..', import.meta.url));
+
+/** IDs que no están en index.html porque el JS los crea en tiempo de ejecución. */
+const ALLOWLIST_IDS_DINAMICOS = Object.freeze(['cart-badge', 'modal-stock-bajo', 'modal-format-error', 'modal-validation-errors']);
+
+const RE_ID_EN_MARCADO = /(?<=\s)id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+const RE_GET_ELEMENT_BY_ID_LITERAL = /\bgetElementById\s*\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$\n]*)`)\s*\)/g;
+
+const html = readFileSync(join(RAIZ, 'index.html'), 'utf8');
+const app = readFileSync(join(RAIZ, 'app.js'), 'utf8');
+const pagina = analizarHTML(html);
+const lineaHTML = crearLocalizadorDeLineas(html);
+
+/** JS de la raíz: código sin comentarios y localizador de líneas. */
+const fuentesJS = readdirSync(RAIZ)
+  .filter((nombre) => nombre.endsWith('.js'))
+  .sort()
+  .map((archivo) => {
+    const fuente = readFileSync(join(RAIZ, archivo), 'utf8');
+    return { archivo, codigo: analizarFuenteJS(fuente).codigo, linea: crearLocalizadorDeLineas(fuente) };
+  });
+
+/** Scripts en línea de index.html, como fuentes JS adicionales. */
+const scriptsEnLinea = pagina.scripts
+  .filter((script) => script.src === null)
+  .map((script) => ({ archivo: 'index.html', codigo: script.codigo, linea: (indice) => lineaHTML(script.inicio + indice) }));
+
+/** Cada id="…" del marcado de index.html con su línea. */
+const idsDeIndex = [...pagina.marcado.matchAll(RE_ID_EN_MARCADO)].map((m) => ({
+  id: m[1] ?? m[2] ?? m[3],
+  linea: lineaHTML(m.index),
+}));
+
+// **Validates: Requirements 2.3, 3.6**
+test('dom-origen: selector estático y población dinámica omiten ref y toda copia de Monterrey Centro', () => {
+  const selectorEstatico = pagina.marcado.match(
+    /<select\b[^>]*\bid=["']selector-origen["'][^>]*>([\s\S]*?)<\/select>/i,
+  )?.[1];
+  const inicioDinamico = app.indexOf('window.poblarSelectorOrigen = async function');
+  const finDinamico = app.indexOf('// ── MARCAS DE REFACCIÓN', inicioDinamico);
+  const poblacionDinamica = app.slice(inicioDinamico, finDinamico);
+
+  assert.ok(selectorEstatico, 'no se encontró #selector-origen en index.html');
+  assert.ok(inicioDinamico >= 0 && finDinamico > inicioDinamico, 'no se encontró poblarSelectorOrigen en app.js');
+  for (const [nombre, fuente] of [['selector estático', selectorEstatico], ['población dinámica', poblacionDinamica]]) {
+    assert.doesNotMatch(fuente, /value\s*=\s*\\?["']ref\\?["']/i, nombre);
+    assert.doesNotMatch(fuente, /Monterrey\s+Centro/i, nombre);
+    assert.doesNotMatch(fuente, />[^<]*(?:referencia|punto\s+de\s+referencia)[^<]*</i, nombre);
+    assert.match(fuente, /value\s*=\s*\\?["']pendiente\\?["']/i, `${nombre}: falta pendiente`);
+    assert.match(fuente, /Ubicación pendiente/i, `${nombre}: falta la copia pendiente`);
+    assert.match(fuente, /value\s*=\s*\\?["']gps\\?["']/i, `${nombre}: falta GPS`);
+  }
+});
+
+// **Validates: Requirements 2.4, 3.1, 3.5, 3.8**
+test('[coordenadas simuladas] DOM 3.5: precisión y comprobación del origen tienen controles accesibles', () => {
+  const boton = pagina.marcado.match(/<button\b[^>]*\bid=["']btn-comprobar-origen["'][^>]*>[\s\S]*?<\/button>/i)?.[0];
+  const inicioPresentacion = app.indexOf('function actualizarUbicacionOrigenTexto()');
+  const finPresentacion = app.indexOf('/** Anima #stat-red', inicioPresentacion);
+  const presentacion = app.slice(inicioPresentacion, finPresentacion);
+  const nucleo = readFileSync(join(RAIZ, 'logistics-core.js'), 'utf8');
+
+  assert.ok(boton, 'falta #btn-comprobar-origen');
+  assert.match(boton, />\s*(?:<[^>]+>[^<]*<\/[^>]+>\s*)?Comprobar en el mapa\s*</i);
+  assert.match(boton, /aria-haspopup=["']dialog["']/i);
+  assert.match(boton, /aria-controls=["']ecosystem-map-modal["']/i);
+  assert.match(boton, /\bdisabled\b/i, 'pendiente debe iniciar sin una acción de origen habilitada');
+  assert.match(boton, /window\.LogisticsModule\.comprobarOrigenEnMapa\(\)/);
+  assert.ok(inicioPresentacion >= 0 && finPresentacion > inicioPresentacion);
+  assert.match(presentacion, /origenCliente\?\.estado\s*===\s*["']confirmada["']/);
+  assert.match(presentacion, /btn-comprobar-origen/);
+  assert.match(nucleo, /Precisión informada por el navegador: ±/);
+});
+
+test('dom-ids: cada getElementById(\'literal\') de los JS de la raíz y de index.html existe en index.html o en la allowlist', () => {
+  const conocidos = new Set([...idsDeIndex.map(({ id }) => id), ...ALLOWLIST_IDS_DINAMICOS]);
+  const fuentes = [...fuentesJS, { archivo: 'index.html', codigo: pagina.completo, linea: lineaHTML }];
+  let consultas = 0;
+  const faltantes = [];
+  for (const { archivo, codigo, linea } of fuentes) {
+    for (const m of codigo.matchAll(RE_GET_ELEMENT_BY_ID_LITERAL)) {
+      consultas++;
+      const id = m[1] ?? m[2] ?? m[3];
+      if (!conocidos.has(id)) faltantes.push(`${archivo}:${linea(m.index)} → getElementById('${id}')`);
+    }
+  }
+  assert.ok(consultas > 0, 'no se encontró ningún getElementById literal: revisa el analizador');
+  assert.deepEqual(faltantes, [], 'IDs consultados que no existen en index.html ni en ALLOWLIST_IDS_DINAMICOS');
+});
+
+test('dom-ids: cada ID de la allowlist se crea en algún JS', () => {
+  const codigos = [...fuentesJS, ...scriptsEnLinea];
+  const sinCrear = ALLOWLIST_IDS_DINAMICOS.filter((id) => {
+    const literal = escaparRegExp(id);
+    const patrones = [
+      new RegExp('(?<![\\w-])id\\s*=\\s*(["\'`])' + literal + '\\1'),
+      new RegExp('\\bsetAttribute\\s*\\(\\s*(["\'`])id\\1\\s*,\\s*(["\'`])' + literal + '\\2'),
+    ];
+    return !codigos.some(({ codigo }) => patrones.some((patron) => patron.test(codigo)));
+  });
+  assert.deepEqual(sinCrear, [], 'IDs de la allowlist que ningún JS crea: quítalos de la allowlist o agrégalos a index.html');
+});
+
+test('dom-ids: los IDs de index.html son únicos', () => {
+  assert.ok(idsDeIndex.length > 0, 'no se encontró ningún id en index.html: revisa el analizador');
+  const lineasPorId = new Map();
+  for (const { id, linea } of idsDeIndex) lineasPorId.set(id, [...(lineasPorId.get(id) ?? []), linea]);
+  const repetidos = [...lineasPorId]
+    .filter(([, lineas]) => lineas.length > 1)
+    .map(([id, lineas]) => `id="${id}" en las líneas ${lineas.join(', ')}`);
+  assert.deepEqual(repetidos, []);
+});
