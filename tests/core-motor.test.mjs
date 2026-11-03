@@ -201,7 +201,7 @@ test(`${FEATURE}, Property 9: Tarifas por modalidad`, () => {
         const recoger = calcularTarifaEnvio('recoger_tienda', km);
         assert.equal(express.kmFacturable, kf);
         assert.equal(express.costo, redondearMoneda(Math.max(200, 150 + 15 * kf)));
-        assert.deepEqual([express.etaMin, express.etaMax], [20, 35]);
+        assert.deepEqual([express.etaMin, express.etaMax], [null, null], 'sin operación que lo respalde no se promete tiempo de llegada');
         assert.equal(directo.costo, redondearMoneda(80 + 8 * Math.max(0, kf - 5)));
         assert.equal(recoger.costo, 0);
         for (const { costo } of [express, directo, recoger]) {
@@ -648,7 +648,7 @@ test('Motor logístico: ejemplo de design.md por Estrategia con GPS explícito',
     { id: 3, km: 12.6, directo: '$140.80', express: '$339.00', recoger: 0 },
   ]);
   assert.deepEqual(calcularTarifaEnvio('auxilio_vial_express', 0), {
-    modalidad: 'auxilio_vial_express', kmFacturable: 0, costo: 200, etaMin: 20, etaMax: 35,
+    modalidad: 'auxilio_vial_express', kmFacturable: 0, costo: 200, etaMin: null, etaMax: null,
     desglose: { base: 150, porKm: 15, kmCobrados: 0, minimoAplicado: true },
   });
   assert.deepEqual(calcularTarifaEnvio('envio_directo', 8.6), {
@@ -676,7 +676,7 @@ test('Motor logístico: ejemplo de design.md por Estrategia con GPS explícito',
         },
         `${estrategia} / ${oferta.claveParte}`,
       );
-      if (estrategia === 'rapida') assert.deepEqual([oferta.etaMin, oferta.etaMax], [20, 35]);
+      if (estrategia === 'rapida') assert.deepEqual([oferta.etaMin, oferta.etaMax], [null, null]);
     }
   }
 
@@ -714,7 +714,7 @@ test('Motor logístico: cascada con la Sucursal 1 sin stock de BAL-001-CER', () 
   assert.equal(balatas.kmFacturable, 8.6);
   assert.equal(balatas.modalidad, 'auxilio_vial_express');
   assert.equal(formatearMXN(balatas.costoEnvio), '$279.00');
-  assert.deepEqual([balatas.etaMin, balatas.etaMax], [20, 35]);
+  assert.deepEqual([balatas.etaMin, balatas.etaMax], [null, null]);
   assert.equal(balatas.agotada, false);
   assert.equal(balatas.cascada, true);
   assert.deepEqual(balatas.sucursalesSinStock, [{ id: 1, nombre: 'AutoTech Central Monterrey' }]);

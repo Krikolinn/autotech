@@ -1521,3 +1521,76 @@ html { scroll-padding-top: 5.5rem; scroll-behavior: smooth; }
 .leaflet-control-attribution { background: rgba(8,10,15,0.75) !important; color: #a1a1aa !important; }
 .leaflet-control-attribution a { color: #d4d4d8 !important; }
 .dir-tarjeta--resaltada { border-color: #f97316; box-shadow: 0 0 0 2px rgba(249,115,22,0.45); }
+
+/* ── ACCESIBILIDAD: CONTRASTE Y SALTO AL CONTENIDO ── */
+/* Los grises de Tailwind zinc-600 (2.6:1) y zinc-500 (4.1:1) no alcanzan WCAG AA (4.5:1) sobre el
+   fondo #080a0f con textos de 9–11 px. Se aclaran conservando la jerarquía (5.8:1 y 7.1:1). */
+.text-zinc-600 { color: #8a8a94 !important; }
+.text-zinc-500 { color: #9a9aa4 !important; }
+.placeholder-zinc-600::placeholder { color: #8a8a94 !important; }
+
+.enlace-saltar {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 100;
+  padding: 0.6rem 1rem;
+  border-radius: 0.75rem;
+  background: #f97316;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.8rem;
+  transition: top 0.15s ease;
+}
+.enlace-saltar:focus { top: 1rem; outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ── MODO DEMOSTRACIÓN ── */
+.banner-demo {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  padding: 0.5rem 1rem;
+  background: repeating-linear-gradient(135deg, #78350f 0 14px, #92400e 14px 28px);
+  color: #fef3c7;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: center;
+  border-bottom: 1px solid #f59e0b;
+}
+.etiqueta-demo {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.375rem;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+  font-size: 0.65rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+/* ── COMPROBANTE DE PEDIDO ── */
+.comprobante { color: #e4e4e7; font-size: 0.78rem; }
+.comprobante__cabecera h3 { font-size: 1rem; font-weight: 900; color: #fff; }
+.comprobante__cabecera p, .comprobante__meta, .comprobante__subtitulo { color: #a1a1aa; font-size: 0.7rem; }
+.comprobante__datos, .comprobante__resumen { margin: 0.75rem 0; padding: 0.6rem 0; border-top: 1px solid rgba(255,255,255,0.08); }
+.comprobante__grupo { margin: 0.75rem 0; padding-top: 0.6rem; border-top: 1px solid rgba(255,255,255,0.08); }
+.comprobante__grupo h4 { font-weight: 800; color: #fff; }
+.comprobante__fila { display: flex; justify-content: space-between; gap: 1rem; padding: 0.15rem 0; }
+.comprobante__fila--total { font-weight: 900; font-size: 0.9rem; color: #fff; border-top: 1px solid rgba(255,255,255,0.12); margin-top: 0.3rem; padding-top: 0.4rem; }
+.comprobante__tabla { width: 100%; border-collapse: collapse; margin: 0.4rem 0; }
+.comprobante__tabla th, .comprobante__tabla td { text-align: left; padding: 0.25rem 0.3rem; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
+.comprobante__tabla th { color: #a1a1aa; font-weight: 700; font-size: 0.65rem; }
+.comprobante__tabla td:nth-child(n+2), .comprobante__tabla th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+.comprobante__demo { padding: 0.4rem 0.6rem; border-radius: 0.6rem; background: rgba(245,158,11,0.15); color: #fcd34d; font-weight: 800; margin-bottom: 0.6rem; }
+.comprobante__aviso { color: #a1a1aa; font-size: 0.65rem; margin-top: 0.5rem; }
+
+@media print {
+  body * { visibility: hidden !important; }
+  #comprobante-modal, #comprobante-modal * { visibility: visible !important; }
+  #comprobante-modal { position: absolute; inset: 0; background: #fff !important; }
+  #comprobante-modal .modal-panel { box-shadow: none; background: #fff !important; }
+  .comprobante, .comprobante * { color: #000 !important; }
+  .no-imprimir { display: none !important; }
+}

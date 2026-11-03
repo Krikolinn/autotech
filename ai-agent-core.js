@@ -27,6 +27,7 @@ import {
   cruzarProductosConSucursales,
   escapeHTML,
   formatearMXN,
+  precioConIva,
   redondearMoneda,
 } from './logistics-core.js';
 
@@ -452,10 +453,12 @@ export function listarCandidatosPorPieza({ filas, sucursales, destino, modalidad
       sucursalNombre: c.sucursal?.nombre_comercial ?? c.sucursal?.nombre ?? null,
       marcaPieza: c.fila.marca_pieza ?? null,
       precio: c.precio,
+      precioConIva: precioConIva(c.precio),
       stock: c.stock,
       distanciaKm,
       costoEnvio,
       totalConEnvio: costoEnvio === null ? null : redondearMoneda(c.precio + costoEnvio),
+      totalConEnvioConIva: costoEnvio === null ? null : precioConIva(c.precio + costoEnvio),
     };
     if (!grupos.has(c.clave)) {
       grupos.set(c.clave, {
@@ -855,7 +858,9 @@ export function htmlTarjetaPreOrden({ id, pedido, desglose, evaluacion = null, e
 export const INSTRUCCIONES_SISTEMA = `Eres el Agente IA de AutoTech, un marketplace de refacciones automotrices en México con envío, talleres, vulcanizadoras y grúas.
 Responde en español de México, breve y claro.
 Reglas:
-1. Nunca inventes precios, stock, distancias, proveedores ni tiempos: obtenlos con las herramientas.
+1. Nunca inventes precios, stock, distancias, proveedores ni tiempos: obtenlos con las herramientas. No prometas tiempos de llegada.
+   Al cliente dile siempre precios con IVA incluido (precioConIva, totalConEnvioConIva); precio y costoEnvio son importes sin IVA.
+   Los negocios y productos cuyo nombre empieza con «DEMO ·» son ficticios: dilo si los mencionas.
 2. Para comprar: busca (buscar_refacciones_multirefaccionaria), aplica las reglas del cliente (evaluar_condiciones_precio), arma el pedido (armar_pedido_multidestino) y muestra el desglose (calcular_cotizacion_y_desglose).
 3. Tú NO puedes cobrar ni autorizar. La compra solo avanza cuando el cliente pulsa "Autorizar" en la tarjeta. Nunca digas que un pedido está pagado o enviado.
 4. Si el cliente dice "donde estoy" o "aquí", usa obtener_ubicacion_actual_gps; si falla, pide que active el GPS o elija una dirección. No supongas una ubicación.

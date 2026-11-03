@@ -1,6 +1,6 @@
 # Auditoría AutoTech — 2026-11-02 (actualizada 2026-11-03)
 
-Baseline antes de tocar nada: `node --test tests/` → **241 passed / 0 failed** (Node 24.21). Tras la auditoría: 248 / 0. Tras el checkout en servidor: 267 / 0. Tras el bloque ERP/sesión/agente: **274 passed / 0 failed / 0 skipped** (21 pruebas contra PostgreSQL 18 real).
+Baseline antes de tocar nada: `node --test tests/` → **241 passed / 0 failed** (Node 24.21). Tras la auditoría: 248 / 0. Tras el checkout en servidor: 267 / 0. Tras el bloque ERP/sesión/agente: 274 / 0. Tras el bloque de preparación para lanzamiento: **296 passed / 0 failed / 0 skipped** (26 pruebas contra PostgreSQL 18 real).
 
 ## Veredicto de arquitectura
 
@@ -113,3 +113,15 @@ Deuda detectada (sin corregir): el personal no está ligado a una refaccionaria 
 5. Partir `logistics-ecosystem.js` (mapa / origen / directorio / cotizaciones) y reemplazar `onclick` en línea por delegación de eventos.
 6. Compilar Tailwind en build y añadir CSP.
 7. E2E con Playwright para los flujos A–D.
+
+## Preparación para lanzamiento (2026-11-03)
+
+Ver `CHECKLIST_LANZAMIENTO_AUTOTECH.md` (clasificación, inventario de datos, proveedores cartográficos verificados y decisiones pendientes). Implementado sin decisiones de negocio:
+
+- **Modo DEMO** (migración + datos): datos semilla marcados «DEMO ·», sin RFC/teléfonos/domicilios reales ni «verificado», contadores de reseñas en 0, ocultos y no comprables con el modo apagado; banner permanente. Verificado en vivo y en `tests/modo-demo.test.mjs`.
+- **Precio final con IVA** en todas las superficies al consumidor; desglose fiscal aparte. **Sin ETA** ni promesas de entrega. **«Sin foto»** en lugar de fotos de stock.
+- **Recuperación de contraseña** (Supabase Auth): verificado en vivo hasta el envío del correo (`/recover` 200, `mail.send recovery`); el paso del enlace lo completa la persona. Lógica cubierta en `tests/recuperacion-contrasena.test.mjs` con el adaptador real.
+- **Comprobante de pedido** (no factura), con vendedor por sub-orden y desglose; verificado visualmente y en `tests/comprobante.test.mjs`.
+- **Aviso del agente IA** sobre el proveedor externo.
+- **Auditoría cartográfica** con solicitudes reales: MapTiler (teselas + IP), Nominatim (coordenadas exactas solo al pulsar «Usar mi GPS» en Mis ubicaciones), Google Maps (solo «Ver en mapa»).
+- Accesibilidad y checkout honesto del bloque anterior (43 etiquetas, 6 diálogos, contraste AA, sin «24h», sin campos muertos).

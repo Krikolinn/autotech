@@ -20,6 +20,8 @@ import {
   generarTextoCotizacion,
   cotizarServicio,
   formatearMXN,
+  precioConIva,
+  IMAGEN_SIN_FOTO,
   escapeHTML,
   argumentoInline,
   coordenadasDeFila,
@@ -500,17 +502,17 @@ async function renderCartItems() {
     ? await obtenerOrigenExplicitoActual()
     : null;
   const bloques = await Promise.all(cartItems.map(async (item) => {
-    const subtotal = formatearMXN(item.precio * item.cantidad);
+    const subtotal = formatearMXN(precioConIva(item.precio * item.cantidad));
     const opciones = await opcionesDestino(item, origenActivo);
     return `
       <div class="cart-item rounded-2xl p-3 flex flex-col gap-2">
         <div class="flex gap-3 items-start">
-          <img src="${escapeHTML(item.imagenUrl || '')}" alt="${escapeHTML(item.nombre || '')}"
+          <img src="${escapeHTML(item.imagenUrl || IMAGEN_SIN_FOTO)}" alt="${escapeHTML(item.nombre || '')}"
             class="w-16 h-16 rounded-xl object-cover flex-shrink-0"
-            onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1486006920555-c77dce18193b?w=200'">
+            onerror="this.onerror=null;this.src=${argumentoInline(IMAGEN_SIN_FOTO)}">
           <div class="flex-1 min-w-0">
             <p class="text-white text-xs font-bold leading-snug truncate">${escapeHTML(item.nombre || '')}</p>
-            <p class="text-zinc-500 text-[10px] mt-0.5">${escapeHTML(formatearMXN(item.precio))} c/u</p>
+            <p class="text-zinc-500 text-[10px] mt-0.5">${escapeHTML(formatearMXN(precioConIva(item.precio)))} c/u · IVA incl.</p>
             <div class="flex items-center gap-2 mt-2">
               <button onclick="window.CartModule.updateQuantity(${Number(item.id)}, -1)" class="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/10 text-white text-xs font-bold flex items-center justify-center transition">−</button>
               <span class="text-white text-xs font-black w-5 text-center">${item.cantidad}</span>
@@ -555,7 +557,7 @@ async function actualizarResumenLogistico() {
           <p class="text-zinc-500 text-[10px]">${escapeHTML(textoDistanciaCalculada(s.kmFacturable))}</p>
           ${s.destino?.invalido ? `<p class="text-[10px] text-red-300" role="alert">${escapeHTML(s.destino.motivo || 'Su destino ya no es válido: quita el servicio.')}</p>` : ''}
         </div>
-        <span class="text-[11px] font-black text-orange-400 mr-2">${escapeHTML(formatearMXN(s.total))}</span>
+        <span class="text-[11px] font-black text-orange-400 mr-2">${escapeHTML(formatearMXN(precioConIva(s.total)))}</span>
         <button onclick="window.CartModule.quitarServicio(${argumentoInline(s.uid)})" class="w-6 h-6 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs flex items-center justify-center transition">
           <i class="fa-solid fa-xmark text-[10px]"></i>
         </button>
@@ -566,7 +568,7 @@ async function actualizarResumenLogistico() {
   const subOrdersEl = document.getElementById('cart-suborders-summary');
   if (subOrdersEl) {
     subOrdersEl.innerHTML = subOrdenes.map((o) => {
-      const envio = Number.isFinite(o.costoEnvio) ? formatearMXN(o.costoEnvio) : '⚠ Envío pendiente';
+      const envio = Number.isFinite(o.costoEnvio) ? formatearMXN(precioConIva(o.costoEnvio)) : '⚠ Envío pendiente';
       const km = o.modalidad === 'recoger_tienda'
         ? ''
         : ` · ${textoDistanciaCalculada(o.kmFacturable).toLowerCase()}`;
@@ -804,7 +806,7 @@ async function renderCheckoutSummary() {
           <p class="text-white text-xs font-semibold truncate">${escapeHTML(item.nombre || '')}</p>
           <p class="text-zinc-500 text-[10px]">x${item.cantidad} · ${escapeHTML(textoDestino(item.destino))}</p>
         </div>
-        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(precio === null ? 'Por confirmar' : formatearMXN(precio))}</span>
+        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(precio === null ? 'Por confirmar' : formatearMXN(precioConIva(precio)))}</span>
       </div>`;
     });
     const filasServ = cartServicios.map((s, i) => `
@@ -813,7 +815,7 @@ async function renderCheckoutSummary() {
           <p class="text-white text-xs font-semibold truncate">${escapeHTML(etiquetaServicio(s.tipo))} — ${escapeHTML(s.nombreProveedor || '')}</p>
           <p class="text-zinc-500 text-[10px]">${escapeHTML(textoDistanciaCalculada(precios?.servicios?.[i]?.km ?? s.kmFacturable))}</p>
         </div>
-        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(precios?.servicios ? formatearMXN(precios.servicios[i].total) : 'Por confirmar')}</span>
+        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(precios?.servicios ? formatearMXN(precioConIva(precios.servicios[i].total)) : 'Por confirmar')}</span>
       </div>`);
     list.innerHTML = filasProd.join('') + filasServ.join('');
   };
@@ -872,14 +874,16 @@ async function renderCheckoutSummary() {
   if (subOrdersEl) {
     subOrdersEl.innerHTML = datos.sub_ordenes.map((o) => `<div class="flex justify-between text-[10px] text-zinc-400 py-1">
       <span class="truncate">${escapeHTML(`${o.sucursal_nombre || 'Origen'} → ${o.destino?.tipo === 'recoger_tienda' ? 'Recoger en mostrador' : (o.destino?.etiqueta || 'Destino')}`)}${o.km_facturable !== null ? escapeHTML(` · ${o.km_facturable} km`) : ''}</span>
-      <span class="font-bold">${escapeHTML(formatearMXN(Number(o.costo_envio)))}</span>
+      <span class="font-bold">${escapeHTML(formatearMXN(precioConIva(Number(o.costo_envio))))}</span>
     </div>`).join('');
   }
   const r = datos.resumen;
   if (desglose) {
-    desglose.innerHTML = filaImporte('Refacciones', formatearMXN(Number(r.subtotal_productos)))
-      + filaImporte('Envíos', formatearMXN(Number(r.subtotal_envios)))
-      + filaImporte('Servicios', formatearMXN(Number(r.subtotal_servicios)))
+    // Desglose fiscal: bases sin IVA + IVA = total. Las líneas de arriba ya muestran importes con IVA.
+    desglose.innerHTML = '<p class="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-1">Desglose fiscal</p>'
+      + filaImporte('Refacciones (sin IVA)', formatearMXN(Number(r.subtotal_productos)))
+      + filaImporte('Envíos (sin IVA)', formatearMXN(Number(r.subtotal_envios)))
+      + filaImporte('Servicios (sin IVA)', formatearMXN(Number(r.subtotal_servicios)))
       + filaImporte('IVA (16%)', formatearMXN(Number(r.iva)));
   }
   if (total) total.textContent = formatearMXN(Number(r.total));
@@ -891,8 +895,14 @@ export function selectDeliveryMethod(method) {
   const domicilioOpt = document.getElementById('opt-domicilio');
   const tiendaOpt    = document.getElementById('opt-tienda');
   const addressForm  = document.getElementById('address-form');
-  if (domicilioOpt) domicilioOpt.classList.toggle('selected', method === 'domicilio');
-  if (tiendaOpt) tiendaOpt.classList.toggle('selected', method === 'tienda');
+  if (domicilioOpt) {
+    domicilioOpt.classList.toggle('selected', method === 'domicilio');
+    domicilioOpt.setAttribute('aria-pressed', String(method === 'domicilio'));
+  }
+  if (tiendaOpt) {
+    tiendaOpt.classList.toggle('selected', method === 'tienda');
+    tiendaOpt.setAttribute('aria-pressed', String(method === 'tienda'));
+  }
 
   cartItems = aplicarModalidadEntregaCarrito(cartItems, method);
   if (addressForm) addressForm.classList.toggle('hidden', method === 'tienda');

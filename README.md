@@ -63,11 +63,28 @@ sudo apt install postgresql
 - `supabase/migrations/20261103_checkout_servidor.sql`: checkout en servidor (`checkout_cotizar`, `checkout_crear_pedido`), pedidos de solo lectura para el navegador. Idempotente.
 - `supabase/migrations/20261103_pg_trgm_fuera_de_public.sql`: mueve `pg_trgm` al esquema `extensions`.
 - `supabase/migrations/20261103_rls_rendimiento.sql`: políticas con `(SELECT auth.uid())` e índices de claves foráneas.
+- `supabase/migrations/20261103_modo_demo.sql`: interruptor `configuracion_publica.modo_demo` y marca `es_demo`; RLS y checkout ocultan y rechazan lo demo con el modo apagado (arranca apagado).
+- `supabase/datos/20261103_marcar_datos_demo.sql`: **específico de este proyecto**, marca los datos semilla como demostración y enciende el modo.
 
-Las cuatro están aplicadas en el proyecto `uiizllxjrsstefjesmny`. Las dos primeras se prueban sobre `tests/sql/esquema-base.sql` (réplica del esquema en vivo); las dos últimas solo se verificaron en vivo (advisors y lectura del catálogo), porque la réplica no incluye esas tablas. Ninguna está probada sobre `supabase_schema.sql` + las migraciones históricas: el esquema en vivo difiere de esos archivos (se aplicaron parcialmente a mano).
+Todas están aplicadas en el proyecto `uiizllxjrsstefjesmny`. Endurecimiento, checkout y modo demo se prueban sobre `tests/sql/esquema-base.sql` (réplica del esquema en vivo); `pg_trgm` y rendimiento solo se verificaron en vivo (advisors y lectura del catálogo), porque la réplica no incluye esas tablas. Ninguna está probada sobre `supabase_schema.sql` + las migraciones históricas: el esquema en vivo difiere de esos archivos (se aplicaron parcialmente a mano).
+
+## Modo demostración
+
+El proyecto en vivo corre con `modo_demo = true`: banner permanente y datos «DEMO ·» ficticios (negocios, productos, reseñas). Para apagarlo (producción):
+
+```sql
+UPDATE public.configuracion_publica SET valor = 'false', actualizado_en = now() WHERE clave = 'modo_demo';
+```
+
+Con el modo apagado, los datos `es_demo` desaparecen para el público y el checkout los rechaza.
+
+## Cuentas y recuperación de contraseña
+
+«¿Olvidaste tu contraseña?» envía un enlace (Supabase Auth) que regresa a la misma página y abre el diálogo de contraseña nueva. Configura en Supabase → Authentication → URL Configuration → Redirect URLs: `http://127.0.0.1:5501/**` y el dominio de producción. Recomendado en el panel: mínimo 8 caracteres (igual que la app), *Leaked password protection* y SMTP propio.
 
 ## Documentación
 
 - [ARQUITECTURA_AUTOTECH.md](ARQUITECTURA_AUTOTECH.md): módulos, estado, eventos, dominio y dónde agregar funciones.
 - [AUDITORIA_AUTOTECH.md](AUDITORIA_AUTOTECH.md): hallazgos, correcciones y plan priorizado.
+- [CHECKLIST_LANZAMIENTO_AUTOTECH.md](CHECKLIST_LANZAMIENTO_AUTOTECH.md): preparación para lanzamiento, inventario de datos y proveedores, decisiones pendientes.
 - [PLAN_MAESTRO_AUTOTECH.md](PLAN_MAESTRO_AUTOTECH.md): historial de fases 1–6.

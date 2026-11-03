@@ -12,6 +12,10 @@ import { escapeHTML, argumentoInline } from './logistics-core.js';
 let dashboardData = null;      // Cached financial metrics
 let previewData = [];          // Staged import data
 let currentProducts = [];      // Inventory table data
+// Respaldo local cuando un producto no tiene foto (el servicio externo de marcadores que se usaba ya no existe).
+const IMAGEN_SIN_FOTO_ERP = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22%3E%3Crect width=%2280%22 height=%2280%22 fill=%22%2327272a%22/%3E%3Ctext x=%2240%22 y=%2244%22 font-size=%2210%22 fill=%22%23a1a1aa%22 text-anchor=%22middle%22 font-family=%22sans-serif%22%3ESin imagen%3C/text%3E%3C/svg%3E';
+// Accesible desde onerror en línea.
+window.IMAGEN_SIN_FOTO_ERP = IMAGEN_SIN_FOTO_ERP;
 
 // ── CONSTANTS ──────────────────────────────
 // Original content of #btn-guardar-edicion in index.html (icon + text)
@@ -1855,7 +1859,8 @@ function renderInventoryTable() {
     const margenSign = margen > 0 ? '+' : '';
     
     // Product image with fallback
-    const imagenUrl = p.imagen_url || 'https://via.placeholder.com/80x80?text=Sin+Imagen';
+    // Sin foto: respaldo local, sin depender de servicios externos.
+    const imagenUrl = p.imagen_url || IMAGEN_SIN_FOTO_ERP;
     
     // Status indicator (active/inactive)
     const statusBadge = p.activo === false 
@@ -1869,7 +1874,7 @@ function renderInventoryTable() {
           <img src="${escapeHTML(imagenUrl)}" 
             alt="${escapeHTML(p.nombre || '')}" 
             class="w-16 h-16 object-cover rounded-lg"
-            onerror="this.onerror=null;this.src='https://via.placeholder.com/80x80?text=Sin+Imagen'">
+            onerror="this.onerror=null;this.src=IMAGEN_SIN_FOTO_ERP">
         </td>
         
         <!-- Nombre -->

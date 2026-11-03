@@ -42,6 +42,8 @@ import {
   validarRegistroNegocio,
   formatearMXN,
   construirConfigTeselas,
+  textoReputacion,
+  precioConIva,
   clasificarRespuestaTeselas,
   describirOrigen,
   etiquetaDistancia,
@@ -1307,7 +1309,7 @@ function kmDesdeOrigen(u) {
 
 /** Texto de calificación "⭐ 4.80 (12)". */
 function textoCalificacion(u) {
-  return `⭐ ${Number(u.calificacion || 0).toFixed(2)} (${Number(u.totalResenas || 0)})`;
+  return textoReputacion(u);
 }
 
 /** Texto persistente del origen efectivo dentro del modal del mapa. */
@@ -2052,7 +2054,7 @@ function htmlResena(r) {
   const fecha = r.created_at ? new Date(r.created_at).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
   return `<li class="resena">
     <div class="resena__cabecera">
-      <strong>${escapeHTML(r.autor_nombre || 'Cliente')}</strong>
+      <strong>${escapeHTML(r.autor_nombre || 'Cliente')}${r.es_demo ? ' <span class="etiqueta-demo">Reseña ficticia de demostración</span>' : ''}</strong>
       <span aria-label="${estrellas} de 5 estrellas">${'★'.repeat(estrellas)}${'☆'.repeat(5 - estrellas)}</span>
     </div>
     ${r.comentario ? `<p class="resena__texto">${escapeHTML(r.comentario)}</p>` : ''}
@@ -2084,7 +2086,7 @@ export async function abrirResenas(entidad, id) {
   const columna = u.entidad === 'refaccionaria' ? 'refaccionaria_id' : 'establecimiento_id';
   const { data, error } = await supabaseClient
     .from('resenas_ecosistema')
-    .select('id, autor_nombre, estrellas, comentario, servicio_utilizado, created_at')
+    .select('id, autor_nombre, estrellas, comentario, servicio_utilizado, created_at, es_demo')
     .eq(columna, Number(u.id))
     .order('created_at', { ascending: false })
     .limit(20);
@@ -2404,7 +2406,7 @@ function htmlCotizaciones(resultados, { pagarSolo = false } = {}) {
   const bloqueado = !ubicacionContratable();
   return resultados.map(({ establecimiento: u, cotizacion: c, servicio }) => {
     const uid = argumentoInline(servicio.uid);
-    const desglose = `Banderazo ${formatearMXN(c.banderazo)} + ${c.kmFacturable} km × ${formatearMXN(c.costoPorKm)} = ${formatearMXN(c.total)}`;
+    const desglose = `Banderazo ${formatearMXN(c.banderazo)} + ${c.kmFacturable} km × ${formatearMXN(c.costoPorKm)} = ${formatearMXN(c.total)} sin IVA`;
     return `<div class="camino-proveedor">
       <div class="camino-proveedor__info">
         <strong>${escapeHTML(u.nombre)}</strong>
@@ -2412,7 +2414,7 @@ function htmlCotizaciones(resultados, { pagarSolo = false } = {}) {
         <span class="camino-proveedor__desglose">${escapeHTML(desglose)}</span>
       </div>
       <div class="camino-proveedor__acciones">
-        <span class="camino-proveedor__total">${escapeHTML(formatearMXN(c.total))}</span>
+        <span class="camino-proveedor__total" title="IVA incluido">${escapeHTML(formatearMXN(precioConIva(c.total)))}</span>
         <button type="button" class="dir-btn" onclick="window.LogisticsModule.verRutaCotizacion(${uid})">🗺️ Ver ruta</button>
         <button type="button" class="dir-btn dir-btn--verde" ${bloqueado ? 'disabled title="Activa tu GPS o elige el punto en el mapa"' : ''}
           onclick="window.LogisticsModule.contratarServicio(${uid}, { pagarSolo: ${pagarSolo ? 'true' : 'false'} })">Contratar</button>

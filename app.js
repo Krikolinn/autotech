@@ -9,6 +9,9 @@ import {
   escapeHTML,
   argumentoInline,
   formatearMXN,
+  precioConIva,
+  imagenDeProducto,
+  IMAGEN_SIN_FOTO,
   precioEfectivo,
   stockEfectivo,
   claveParte,
@@ -27,6 +30,7 @@ import {
 } from './logistics-core.js';
 import { animarContador } from './ui-motion.js';
 import { CONFIG_NEGOCIO } from './config-publica.js';
+import { leerRetornoAuth } from './auth-core.js';
 
 // ── SUPABASE INIT ──────────────────────────
 export const SUPABASE_URL = 'https://uiizllxjrsstefjesmny.supabase.co';
@@ -45,6 +49,10 @@ if (!SUPABASE_ANON_KEY.startsWith('eyJ')) {
     'and copy the "anon / public" key (starts with eyJ...).'
   );
 }
+
+// ── RETORNO DE ENLACES DE AUTH ─────────────
+// Se lee antes de crear el cliente: supabase-js consume y limpia el fragmento (#access_token…&type=recovery).
+export const RETORNO_AUTH = leerRetornoAuth(window.location.hash);
 
 // ── CREATE CLIENT ──────────────────────────
 export const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -87,7 +95,6 @@ export function showToast(message, type = 'info', duration = 3500) {
 }
 
 // ── PRODUCT CARD CONSTANTS ─────────────────
-const IMAGEN_RESPALDO_PRODUCTO = 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?w=600';
 const RETARDO_ENTRADA_TARJETA_MS = 60;  // staggered entry: 60 ms per position (Req. 5.1)
 const POSICIONES_ESCALONADAS_MAX = 12;  // positions beyond 12 share the last delay
 
@@ -124,15 +131,20 @@ class Refaccion {
     this.categoriaId     = Number(data.categoria_id);
     this.marcaVehiculo   = String(data.marca_vehiculo ?? '');
     this.modeloAno       = data.modelo_ano ?? '';
-    this.imagenUrl       = data.imagen_url || IMAGEN_RESPALDO_PRODUCTO;
+    // Sin foto real del producto se muestra «Sin foto»: nunca una imagen de stock que parezca la pieza.
+    const imagen         = imagenDeProducto(data.imagen_url);
+    this.imagenUrl       = imagen.src;
+    this.tieneFoto       = imagen.tieneFoto;
+    this.esDemo          = data.es_demo === true;
     this.marcaPieza      = marcaPiezaDe(data);    // Brand of the part (marca_pieza), NOT the vehicle brand
     this.oferta          = null;                  // Offer of the logistics engine (branch, distance and shipping)
     this.vendedor        = null;                  // resolverVendedor(): who sells this part (set by ejecutarFiltros)
     this.origen          = null;                  // Effective customer origin used for the Offer
   }
 
+  /** Precio final al consumidor, con IVA incluido (los precios de la base son netos). */
   getPrecioFormateado() {
-    return formatearMXN(this.precio);
+    return formatearMXN(precioConIva(this.precio));
   }
 
   /** Stock level for the card bar: { nivel, fraccion, texto, claseTexto, etiqueta }. */
@@ -206,18 +218,17 @@ class Refaccion {
     } else {
       const km = Number.isFinite(oferta.kmFacturable) ? oferta.kmFacturable : null;
       const distancia = escapeHTML(etiquetaDistancia(km, origen));
-      const envio = Number.isFinite(oferta.costoEnvio) ? escapeHTML(formatearMXN(oferta.costoEnvio)) : null;
+      const envio = Number.isFinite(oferta.costoEnvio) ? escapeHTML(formatearMXN(precioConIva(oferta.costoEnvio))) : null;
       const descripcion = describirOrigen(origen);
       let linea;
       if (oferta.modalidad === 'recoger_tienda') {
         linea = `Recoger en mostrador · ${distancia} · $0 de envío`;
       } else if (oferta.modalidad === 'auxilio_vial_express') {
-        const eta = descripcion.expressConfirmable
-          ? `Llegada estimada ${oferta.etaMin}–${oferta.etaMax} min`
-          : 'Llegada Express no confirmada: requiere tu GPS real';
-        linea = `Express ${envio ?? 'sin cotizar'} · ${distancia} · ${escapeHTML(eta)}`;
+        // Sin operación de entrega que lo respalde no se anuncia tiempo de llegada.
+        const nota = descripcion.expressConfirmable ? 'tiempo de entrega por confirmar' : 'requiere tu GPS real';
+        linea = `Envío Express ${envio ?? 'sin cotizar'} (IVA incl.) · ${distancia} · ${nota}`;
       } else {
-        linea = `Envío estimado ${envio ?? 'sin cotizar'} · ${distancia}`;
+        linea = `Envío estimado ${envio ?? 'sin cotizar'} (IVA incl.) · ${distancia}`;
       }
       logisticaHTML = `
           <p class="origen-pieza__logistica${descripcion.distanciasEstimadas ? ' origen-pieza__logistica--estimada' : ''}">${linea}</p>`;
@@ -274,10 +285,10 @@ class Refaccion {
         <div class="product-card__media">
           <img
             src="${escapeHTML(this.imagenUrl)}"
-            alt="${nombre}"
+            alt="${this.tieneFoto ? nombre : `${nombre} (sin foto)`}"
             loading="lazy"
             decoding="async"
-            onerror="this.onerror=null;this.src=${argumentoInline(IMAGEN_RESPALDO_PRODUCTO)}"
+            onerror="this.onerror=null;this.src=${argumentoInline(IMAGEN_SIN_FOTO)}"
           >
           <div class="product-card__velo" aria-hidden="true"></div>
           <span class="badge-flotante">${escapeHTML(this.getCategoriaLabel())}</span>
@@ -298,7 +309,7 @@ class Refaccion {
 
           <div class="mt-auto pt-4 border-t border-white/6 flex items-center justify-between">
             <div>
-              <div class="text-[10px] font-bold text-zinc-600 uppercase tracking-widest mb-0.5">Precio MXN</div>
+              <div class="text-[10px] font-bold text-zinc-600 uppercase tracking-widest mb-0.5">Precio final · IVA incluido</div>
               <div class="text-2xl font-black gradient-text">${escapeHTML(this.getPrecioFormateado())}</div>
             </div>
             <button type="button"
@@ -703,10 +714,12 @@ window.ejecutarFiltros = function() {
     const coincideAuto   = auto === 'todos' || ref.marcaVehiculo.includes(auto);
 
     let coincidePrecio = true;
-    if (precio === 'economico') coincidePrecio = ref.precio < 800;
-    else if (precio === 'medio') coincidePrecio = ref.precio >= 800 && ref.precio <= 1500;
-    else if (precio === 'premium') coincidePrecio = ref.precio > 1500;
-    if (precioMaximoAgente !== null && !(ref.precio <= precioMaximoAgente)) coincidePrecio = false;
+    // Los rangos y el tope del agente se comparan con el precio que ve la persona (IVA incluido).
+    const precioFinal = precioConIva(ref.precio);
+    if (precio === 'economico') coincidePrecio = precioFinal < 800;
+    else if (precio === 'medio') coincidePrecio = precioFinal >= 800 && precioFinal <= 1500;
+    else if (precio === 'premium') coincidePrecio = precioFinal > 1500;
+    if (precioMaximoAgente !== null && !(precioFinal <= precioMaximoAgente)) coincidePrecio = false;
 
     const coincideTexto = !texto ||
       ref.nombre.toLowerCase().includes(texto) ||
@@ -1006,7 +1019,36 @@ function renderSeccionesNegocio() {
       : `<p class="nota-pendiente" role="note">${escapeHTML(pendiente)}</p>`;
   };
   legal('legal-privacidad-contenido', CONFIG_NEGOCIO.urlPrivacidad, 'El aviso de privacidad de AutoTech todavía no está publicado.');
+  // En el registro: los datos se recaban ahí, así que ahí mismo se dice dónde está el aviso (o que falta).
+  const avisoRegistro = document.getElementById('reg-aviso-privacidad');
+  if (avisoRegistro) {
+    avisoRegistro.innerHTML = CONFIG_NEGOCIO.urlPrivacidad
+      ? `Al crear tu cuenta tratamos tus datos conforme al <a href="${escapeHTML(CONFIG_NEGOCIO.urlPrivacidad)}" target="_blank" rel="noopener" class="underline">Aviso de privacidad</a>.`
+      : 'El aviso de privacidad de AutoTech todavía no está publicado.';
+  }
   legal('legal-terminos-contenido', CONFIG_NEGOCIO.urlTerminos, 'Los términos y condiciones de AutoTech todavía no están publicados.');
+}
+
+// ── MODO DEMOSTRACIÓN ──
+/**
+ * Lee configuracion_publica.modo_demo. Encendido: banner permanente y aviso en el checkout. Los datos
+ * demo los filtra el servidor (RLS y checkout); aquí solo se avisa. Un fallo de lectura no oculta nada
+ * ni enciende nada: se registra y la página sigue (el servidor sigue decidiendo qué se ve).
+ */
+async function aplicarModoDemo() {
+  const { data, error } = await supabaseClient
+    .from('configuracion_publica')
+    .select('valor')
+    .eq('clave', 'modo_demo')
+    .maybeSingle();
+  if (error) {
+    console.error('[AutoTech] No se pudo leer el modo demostración:', error);
+    return;
+  }
+  const activo = data?.valor === true;
+  window.AUTOTECH_MODO_DEMO = activo;
+  document.getElementById('banner-modo-demo')?.classList.toggle('hidden', !activo);
+  document.getElementById('checkout-aviso-demo')?.classList.toggle('hidden', !activo);
 }
 
 // ── CAMBIOS DE SESIÓN, DIRECCIONES Y ORIGEN ──
@@ -1269,6 +1311,8 @@ async function init() {
 
   // The inline module script loads the modules with dynamic import(): wait for them.
   await esperarModulos();
+
+  await aplicarModoDemo();
 
   // 1) Sesión primero: las direcciones privadas y el origen dependen de quién es el usuario.
   if (window.AuthModule && typeof window.AuthModule.verificarSesionInicial === 'function') {

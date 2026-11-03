@@ -267,3 +267,4 @@ CREATE POLICY "Usuarios gestionan items de su carrito" ON public.carrito_items F
 CREATE POLICY "Acceso a mensajes_chat" ON public.mensajes_chat FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 CREATE POLICY "Lectura pública de reseñas" ON public.resenas_ecosistema FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "Crear reseñas autenticado" ON public.resenas_ecosistema FOR INSERT TO authenticated WITH CHECK (true);
+CREATE POLICY "fase4_resenas_lectura_publica" ON public.resenas_ecosistema FOR SELECT TO anon, authenticated USING (true);

@@ -6,6 +6,9 @@
 import { supabaseClient } from './app.js';
 import { showToast } from './app.js';
 import { escapeHTML } from './logistics-core.js';
+import { RETORNO_AUTH } from './app.js';
+import { validarCorreo, validarNuevaContrasena, mensajeErrorAuth } from './auth-core.js';
+import { modeloComprobante, htmlComprobante } from './comprobante-core.js';
 
 // ── STATE ──────────────────────────────────
 export let currentUser  = null;
@@ -68,6 +71,7 @@ export function switchAuthTab(tab) {
   const loginForm   = document.getElementById('form-login');
   const registerForm= document.getElementById('form-register');
 
+  document.getElementById('form-recuperar')?.classList.add('hidden');
   if (tab === 'login') {
     loginTab.classList.add('active-tab');
     registerTab.classList.remove('active-tab');
@@ -100,7 +104,8 @@ export async function login() {
     toggleAuthModal();
     showToast(`¡Bienvenido de vuelta, ${data.user.email.split('@')[0]}!`, 'success');
   } catch (err) {
-    showToast('Credenciales incorrectas: ' + err.message, 'error');
+    console.error('[Auth] Inicio de sesión fallido:', err);
+    showToast(mensajeErrorAuth(err), 'error');
   } finally {
     setButtonLoading(btn, false, '<i class="fa-solid fa-right-to-bracket"></i> Entrar al Sistema');
   }
@@ -110,11 +115,15 @@ export async function login() {
 export async function register() {
   const name     = document.getElementById('reg-name').value.trim();
   const email    = document.getElementById('reg-email').value.trim();
-  const password = document.getElementById('reg-pass').value.trim();
+  // Sin trim(): los espacios son parte de la contraseña.
+  const password = document.getElementById('reg-pass').value;
   const btn      = document.getElementById('reg-btn-submit');
 
   if (!name || !email || !password) { showToast('Completa todos los campos', 'warning'); return; }
-  if (password.length < 6) { showToast('La contraseña debe tener al menos 6 caracteres', 'warning'); return; }
+  const errorCorreo = validarCorreo(email);
+  if (errorCorreo) { showToast(errorCorreo, 'warning'); return; }
+  const errorContrasena = validarNuevaContrasena(password, password);
+  if (errorContrasena) { showToast(errorContrasena, 'warning'); return; }
 
   setButtonLoading(btn, true, 'Creando cuenta...');
 
@@ -133,7 +142,8 @@ export async function register() {
     showToast('¡Cuenta creada! Revisa tu correo para confirmar.', 'success');
     toggleAuthModal();
   } catch (err) {
-    showToast('Error al registrar: ' + err.message, 'error');
+    console.error('[Auth] Registro fallido:', err);
+    showToast(mensajeErrorAuth(err), 'error');
   } finally {
     setButtonLoading(btn, false, '<i class="fa-solid fa-user-plus"></i> Crear Cuenta');
   }
@@ -169,6 +179,86 @@ export async function logout() {
   const { error } = await supabaseClient.auth.signOut();
   if (error) console.error('[Auth] signOut devolvió un error; se limpia la sesión local de todas formas:', error);
   cerrarSesionLocal('Sesión cerrada correctamente');
+}
+
+// ── RECUPERACIÓN DE CONTRASEÑA ─────────────
+/** Muestra u oculta, dentro del modal de acceso, el formulario «¿Olvidaste tu contraseña?». */
+export function mostrarRecuperacion(mostrar = true) {
+  document.getElementById('form-login')?.classList.toggle('hidden', mostrar);
+  document.getElementById('form-recuperar')?.classList.toggle('hidden', !mostrar);
+  const correoLogin = document.getElementById('login-email')?.value.trim();
+  const correoRecuperar = document.getElementById('recuperar-email');
+  if (mostrar && correoRecuperar && correoLogin && !correoRecuperar.value) correoRecuperar.value = correoLogin;
+  if (mostrar) correoRecuperar?.focus();
+}
+
+/**
+ * Envía el enlace de recuperación. La respuesta es la misma exista o no la cuenta, para no revelar
+ * qué correos están registrados. El enlace regresa a esta misma página (debe estar en las
+ * Redirect URLs de Supabase Auth).
+ */
+export async function solicitarRecuperacion() {
+  const email = document.getElementById('recuperar-email')?.value.trim() ?? '';
+  const btn = document.getElementById('recuperar-btn-submit');
+  const aviso = document.getElementById('recuperar-aviso');
+  const errorCorreo = validarCorreo(email);
+  if (errorCorreo) { showToast(errorCorreo, 'warning'); return; }
+
+  setButtonLoading(btn, true, 'Enviando...');
+  try {
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}${window.location.pathname}`,
+    });
+    if (error) throw error;
+    if (aviso) {
+      aviso.textContent = 'Si existe una cuenta con ese correo, te enviamos un enlace para crear una nueva contraseña. Revisa también tu carpeta de spam.';
+      aviso.classList.remove('hidden');
+    }
+  } catch (err) {
+    console.error('[Auth] No se pudo solicitar la recuperación:', err);
+    showToast(mensajeErrorAuth(err), 'error', 6000);
+  } finally {
+    setButtonLoading(btn, false, '<i class="fa-solid fa-paper-plane"></i> Enviar enlace');
+  }
+}
+
+function abrirNuevaContrasena() {
+  document.getElementById('auth-modal')?.classList.add('hidden');
+  document.getElementById('nueva-contrasena-modal')?.classList.remove('hidden');
+  document.getElementById('nueva-contrasena')?.focus();
+}
+
+export function cerrarNuevaContrasena() {
+  document.getElementById('nueva-contrasena-modal')?.classList.add('hidden');
+  for (const id of ['nueva-contrasena', 'nueva-contrasena-confirmar']) {
+    const campo = document.getElementById(id);
+    if (campo) campo.value = '';
+  }
+}
+
+/** Guarda la contraseña nueva con la sesión de recuperación y cierra las demás sesiones abiertas. */
+export async function guardarNuevaContrasena() {
+  const nueva = document.getElementById('nueva-contrasena')?.value ?? '';
+  const confirmacion = document.getElementById('nueva-contrasena-confirmar')?.value ?? '';
+  const btn = document.getElementById('nueva-contrasena-btn');
+  const errorValidacion = validarNuevaContrasena(nueva, confirmacion);
+  if (errorValidacion) { showToast(errorValidacion, 'warning'); return; }
+
+  setButtonLoading(btn, true, 'Guardando...');
+  try {
+    const { error } = await supabaseClient.auth.updateUser({ password: nueva });
+    if (error) throw error;
+    // Quien tenga la contraseña anterior no debe seguir dentro en otro dispositivo.
+    const { error: errorOtras } = await supabaseClient.auth.signOut({ scope: 'others' });
+    if (errorOtras) console.warn('[Auth] No se pudieron cerrar las otras sesiones:', errorOtras);
+    cerrarNuevaContrasena();
+    showToast('Tu contraseña se actualizó. Ya puedes usar tu cuenta.', 'success', 6000);
+  } catch (err) {
+    console.error('[Auth] No se pudo actualizar la contraseña:', err);
+    showToast(mensajeErrorAuth(err), 'error', 7000);
+  } finally {
+    setButtonLoading(btn, false, '<i class="fa-solid fa-key"></i> Guardar contraseña');
+  }
 }
 
 // ── RESOLVE ROLE ───────────────────────────
@@ -340,11 +430,47 @@ async function loadOrderHistory() {
             <div class="text-sm font-black gradient-text">$${total}</div>
           </div>
           ${order.direccion ? `<div class="mt-2 text-[10px] text-zinc-600 truncate"><i class="fa-solid fa-location-dot mr-1"></i>${escapeHTML(order.direccion)}</div>` : ''}
+          <button type="button" onclick="window.AuthModule.abrirComprobante(${Number(order.id)})"
+            class="mt-2 text-[11px] font-bold text-orange-300 hover:text-white underline underline-offset-2">Ver comprobante</button>
         </div>`;
     }).join('');
   } catch (err) {
     container.innerHTML = `<div class="text-red-400 text-xs text-center py-4">Error: ${escapeHTML(err.message)}</div>`;
   }
+}
+
+// ── COMPROBANTE DE PEDIDO ──────────────────
+/**
+ * Abre el comprobante de un pedido propio. RLS solo deja leer pedidos, sub-órdenes y partidas del
+ * usuario con sesión, así que un id ajeno devuelve «no encontrado».
+ */
+export async function abrirComprobante(pedidoId) {
+  const contenedor = document.getElementById('comprobante-contenido');
+  const modal = document.getElementById('comprobante-modal');
+  if (!contenedor || !modal) return;
+  contenedor.innerHTML = '<p class="text-zinc-400 text-xs py-6 text-center">Cargando comprobante…</p>';
+  modal.classList.remove('hidden');
+  try {
+    const [pedido, subOrdenes, items] = await Promise.all([
+      supabaseClient.from('pedidos').select('*').eq('id', pedidoId).maybeSingle(),
+      supabaseClient.from('sub_ordenes_envio').select('*').eq('pedido_id', pedidoId),
+      supabaseClient.from('pedido_items').select('*').eq('pedido_id', pedidoId),
+    ]);
+    const error = pedido.error || subOrdenes.error || items.error;
+    if (error) throw error;
+    if (!pedido.data) {
+      contenedor.innerHTML = '<p class="text-red-300 text-xs py-6 text-center">No encontramos ese pedido en tu cuenta.</p>';
+      return;
+    }
+    contenedor.innerHTML = htmlComprobante(modeloComprobante({ pedido: pedido.data, subOrdenes: subOrdenes.data ?? [], items: items.data ?? [] }));
+  } catch (err) {
+    console.error('[Auth] No se pudo cargar el comprobante:', err);
+    contenedor.innerHTML = '<p class="text-red-300 text-xs py-6 text-center">No pudimos cargar el comprobante. Inténtalo de nuevo.</p>';
+  }
+}
+
+export function cerrarComprobante() {
+  document.getElementById('comprobante-modal')?.classList.add('hidden');
 }
 
 // ── VERIFY INITIAL SESSION ─────────────────
@@ -363,7 +489,16 @@ export async function verificarSesionInicial() {
   // mostrando ERP ni datos de la cuenta.
   supabaseClient.auth.onAuthStateChange((evento) => {
     if (evento === 'SIGNED_OUT' && currentUser) cerrarSesionLocal('Tu sesión terminó. Inicia sesión de nuevo para continuar.');
+    if (evento === 'PASSWORD_RECOVERY') abrirNuevaContrasena();
   });
+
+  // Enlace de correo: supabase-js ya consumió el fragmento al crearse (RETORNO_AUTH se leyó antes).
+  if (RETORNO_AUTH.tipo === 'error') {
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    toggleAuthModal('login');
+    mostrarRecuperacion(true);
+    showToast(RETORNO_AUTH.mensaje, 'warning', 8000);
+  }
 
   try {
     const { data: { session } } = await supabaseClient.auth.getSession();
@@ -381,6 +516,7 @@ export async function verificarSesionInicial() {
     // Sin red no se puede confirmar: se conserva la sesión y el servidor decidirá en cada petición.
     await resolveUserRole(user ?? session.user);
     await syncUserProfile(user ?? session.user);
+    if (RETORNO_AUTH.tipo === 'recuperacion') abrirNuevaContrasena();
   } catch (err) {
     console.warn('Session check failed:', err);
   }

@@ -10,6 +10,7 @@ import {
   TIPOS_ESTABLECIMIENTO,
   normalizarSucursal,
   normalizarEstablecimiento,
+  textoReputacion,
   clasificarGiro,
   filtrarDirectorio,
   normalizarEstrellas,
@@ -567,11 +568,11 @@ const TITAN = filaPorId(5);
 
 const CLAVES_SUCURSAL = Object.freeze([
   'entidad', 'giro', 'id', 'nombre', 'lat', 'lng', 'horario', 'abierto24h', 'movil', 'calificacion', 'totalResenas',
-  'telefono', 'direccion', 'visible',
+  'telefono', 'direccion', 'esDemo', 'visible',
 ].sort());
 const CLAVES_ESTABLECIMIENTO = Object.freeze([
   'entidad', 'giro', 'tipo', 'id', 'nombre', 'especialidades', 'lat', 'lng', 'horario', 'abierto24h', 'movil', 'recibePiezas',
-  'tarifaBase', 'costoPorKm', 'calificacion', 'totalResenas', 'telefono', 'direccion', 'visible',
+  'tarifaBase', 'costoPorKm', 'calificacion', 'totalResenas', 'telefono', 'direccion', 'esDemo', 'visible',
 ].sort());
 
 const claveUbicacion = (ubicacion) => `${ubicacion.entidad}:${ubicacion.id}`;
@@ -634,7 +635,7 @@ test('Ecosistema: normalización de las 7 filas reales de establecimientos_servi
     nombre: 'Taller y Auxilio Mecánico "El Maestro"', especialidades: 'Diagnóstico con Escáner a Domicilio, Motor',
     lat: 25.6495, lng: -100.212, horario: 'Abierto 24 Horas', abierto24h: true, movil: true, recibePiezas: true,
     tarifaBase: 200, costoPorKm: 12, calificacion: 4.95, totalResenas: 42, telefono: '8115550101',
-    direccion: 'Av. Eloy Cavazos 1820, Guadalupe / Juárez, NL', visible: true,
+    direccion: 'Av. Eloy Cavazos 1820, Guadalupe / Juárez, NL', esDemo: false, visible: true,
   });
   assert.deepEqual(establecimientos.map((e) => [e.id, e.tipo, e.giro]), [
     [1, 'taller_mecanico', 'taller'], [2, 'taller_mecanico', 'taller'], [3, 'electrico_automotriz', 'taller'],
@@ -665,7 +666,7 @@ test('Ecosistema: normalización de las 7 filas reales de establecimientos_servi
   assert.deepEqual(sucursales[1], {
     entidad: 'refaccionaria', giro: 'refaccionaria', id: 2, nombre: 'Refaccionaria Express del Norte',
     lat: 25.7485, lng: -100.3015, horario: '24 h', abierto24h: true, movil: false,
-    calificacion: 4.9, totalResenas: 38, telefono: null, direccion: null, visible: true,
+    calificacion: 4.9, totalResenas: 38, telefono: null, direccion: null, esDemo: false, visible: true,
   });
   assert.deepEqual(
     sucursales.map((s) => [s.id, s.nombre, s.lat, s.lng, s.horario, s.abierto24h, s.calificacion, s.totalResenas]),
@@ -712,11 +713,11 @@ test('Ecosistema: columnas ausentes, giros, estrellas, promedio optimista y tel�
   assert.deepEqual(normalizarEstablecimiento(undefined), {
     entidad: 'establecimiento', giro: 'otro', tipo: '', id: null, nombre: '', especialidades: null, lat: null, lng: null,
     horario: null, abierto24h: false, movil: false, recibePiezas: false, tarifaBase: 0, costoPorKm: 0, calificacion: 0,
-    totalResenas: 0, telefono: null, direccion: null, visible: true,
+    totalResenas: 0, telefono: null, direccion: null, esDemo: false, visible: true,
   });
   assert.deepEqual(normalizarSucursal(null), {
     entidad: 'refaccionaria', giro: 'refaccionaria', id: null, nombre: '', lat: null, lng: null, horario: null, abierto24h: false,
-    movil: false, calificacion: 0, totalResenas: 0, telefono: null, direccion: null, visible: true,
+    movil: false, calificacion: 0, totalResenas: 0, telefono: null, direccion: null, esDemo: false, visible: true,
   });
   const conTextos = normalizarEstablecimiento({
     tipo: ' GRUA ', nombre: '  Titán 24/7 ', latitud: '25.7382', longitud: '-100.3831', tarifa_base_servicio: '450.00',
@@ -821,4 +822,15 @@ test('Ecosistema: validación del registro de negocio (payload, errores por camp
     [null, null, false],
   );
   assert.ok(Object.is(validarRegistroNegocio({ ...datosValidos, tarifaBase: '-0' }).payload.tarifa_base_servicio, 0));
+});
+
+test('Ecosistema: demostración y reputación sin inflar (es_demo, «Sin reseñas», etiqueta DEMO)', () => {
+  const demo = normalizarEstablecimiento({ id: 9, tipo: 'grua', nombre: 'DEMO · Grúa', activo: true, verificado: false, es_demo: true, total_resenas: 1, calificacion_promedio: 5 });
+  assert.equal(demo.visible, true, 'un demo no verificado se muestra (el servidor solo lo envía en modo demo)');
+  assert.equal(demo.esDemo, true);
+  assert.equal(normalizarEstablecimiento({ id: 8, tipo: 'grua', activo: true, verificado: false }).visible, false, 'real sin verificar sigue oculto');
+  assert.equal(normalizarSucursal({ id: 1, es_demo: true }).esDemo, true);
+  assert.equal(textoReputacion(demo), '⭐ 5.00 (1 reseña) · DEMO');
+  assert.equal(textoReputacion({ calificacion: 0, totalResenas: 0 }), 'Sin reseñas');
+  assert.equal(textoReputacion({ calificacion: 4.333, totalResenas: 3 }), '⭐ 4.33 (3 reseñas)');
 });

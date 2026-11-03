@@ -235,7 +235,8 @@ export const MODALIDADES = Object.freeze({
  * envio_directo no muestra tiempo para no inventar cifras.
  */
 export const TARIFAS = Object.freeze({
-  auxilio_vial_express: Object.freeze({ base: 150, porKm: 15, minimo: 200, kmIncluidos: 0, etaMin: 20, etaMax: 35 }),
+  // Sin una operación de entrega que lo respalde no se anuncia tiempo de llegada (etaMin/etaMax null).
+  auxilio_vial_express: Object.freeze({ base: 150, porKm: 15, minimo: 200, kmIncluidos: 0, etaMin: null, etaMax: null }),
   envio_directo: Object.freeze({ base: 80, porKm: 8, minimo: 0, kmIncluidos: 5, etaMin: null, etaMax: null }),
   recoger_tienda: Object.freeze({ base: 0, porKm: 0, minimo: 0, kmIncluidos: 0, etaMin: null, etaMax: null }),
 });
@@ -1281,6 +1282,7 @@ export function normalizarSucursal(fila) {
     totalResenas: totalResenasNormalizado(datos.total_resenas ?? datos.totalResenas),
     telefono: textoOpcional(datos.telefono),
     direccion: textoOpcional(datos.direccion_base ?? datos.direccion),
+    esDemo: esVerdadero(datos.es_demo ?? datos.esDemo),
     visible: datos.activa !== false && datos.visible !== false,
   };
 }
@@ -1319,8 +1321,25 @@ export function normalizarEstablecimiento(fila) {
     totalResenas: totalResenasNormalizado(datos.total_resenas ?? datos.totalResenas),
     telefono: textoOpcional(datos.telefono),
     direccion: textoOpcional(datos.direccion),
-    visible: datos.activo !== false && datos.verificado !== false && datos.visible !== false,
+    esDemo: esVerdadero(datos.es_demo ?? datos.esDemo),
+    // Un negocio de demostración nunca está verificado; el servidor solo lo envía con modo_demo encendido.
+    visible: datos.activo !== false && (datos.verificado !== false || esVerdadero(datos.es_demo ?? datos.esDemo))
+      && datos.visible !== false,
   };
+}
+
+/**
+ * Texto de reputación de una ubicación sin inflar nada: sin reseñas dice «Sin reseñas» (no «⭐ 0.00 (0)»)
+ * y las de un negocio de demostración se marcan como DEMO.
+ * @param {{ calificacion?: number, totalResenas?: number, esDemo?: boolean }} u Ubicación normalizada.
+ * @returns {string}
+ * @example textoReputacion({ calificacion: 5, totalResenas: 1, esDemo: true }) // '⭐ 5.00 (1 reseña) · DEMO'
+ */
+export function textoReputacion(u) {
+  const total = totalResenasNormalizado(u && u.totalResenas);
+  const demo = u && u.esDemo === true ? ' · DEMO' : '';
+  if (total === 0) return `Sin reseñas${demo}`;
+  return `⭐ ${calificacionNormalizada(u.calificacion).toFixed(2)} (${total} ${total === 1 ? 'reseña' : 'reseñas'})${demo}`;
 }
 
 /**
@@ -1561,6 +1580,35 @@ export function telefonoParaEnlace(telefono) {
 
 /** Tasa de IVA aplicada a refacciones, envíos y servicios (16%). */
 export const TASA_IVA = 0.16;
+
+/**
+ * Precio con IVA incluido de un importe neto (al centavo). Es el precio que se anuncia al consumidor:
+ * los precios de la base son netos y el checkout del servidor agrega el IVA sobre el total.
+ * Por el redondeo al centavo, la suma de varias líneas puede diferir en centavos del total del
+ * checkout; el total que se cobra siempre es el del servidor.
+ * @param {unknown} neto Importe sin IVA.
+ * @returns {number}
+ * @example precioConIva(450) // 522
+ */
+export function precioConIva(neto) {
+  const numero = aNumeroFinito(neto);
+  if (numero === null || numero < 0) return 0;
+  return deCentavos(Math.round(aCentavos(numero) * (1 + TASA_IVA)));
+}
+
+/** Imagen local «Sin foto»: se usa cuando el producto no tiene una foto real o la URL falla. */
+export const IMAGEN_SIN_FOTO = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 400'%3E%3Crect width='600' height='400' fill='%2318181b'/%3E%3Cg fill='none' stroke='%2371717a' stroke-width='10'%3E%3Crect x='225' y='130' width='150' height='110' rx='14'/%3E%3Ccircle cx='300' cy='185' r='30'/%3E%3C/g%3E%3Ctext x='300' y='300' font-family='sans-serif' font-size='34' font-weight='700' fill='%23a1a1aa' text-anchor='middle'%3ESin foto%3C/text%3E%3C/svg%3E";
+
+/**
+ * URL de imagen a mostrar para un producto: la suya si es http(s), o «Sin foto». Nunca una foto de
+ * stock que pueda confundirse con la pieza.
+ * @param {unknown} url
+ * @returns {{ src: string, tieneFoto: boolean }}
+ */
+export function imagenDeProducto(url) {
+  const texto = typeof url === 'string' ? url.trim() : '';
+  return /^https?:\/\//i.test(texto) ? { src: texto, tieneFoto: true } : { src: IMAGEN_SIN_FOTO, tieneFoto: false };
+}
 
 /** Modalidad de entrega de cada tipo de destino de un ítem del carrito. */
 export const MODALIDAD_POR_DESTINO = Object.freeze({

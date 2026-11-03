@@ -41,11 +41,37 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - tests/rls-erp.test.mjs + guardas en seguridad-regresion. node --test tests/ → 274/0/0.
 - La sesión del usuario en el panel terminó (prueba de logout): pedirle que vuelva a entrar si se necesita.
 
+## Hecho (2026-11-03, bloque 3: preparación para lanzamiento) — SIN COMMIT (el usuario revisa antes)
+- CHECKLIST_LANZAMIENTO_AUTOTECH.md: hallazgos clasificados (🔴/🟠/🟡/⚪), inventario de datos y terceros,
+  lista de decisiones del negocio. docs/legal/*.ESTRUCTURA.md: esqueletos sin datos (no publicar).
+- Bloqueantes principales: identidad legal y papel de AutoTech; aviso de privacidad y términos; datos semilla
+  presentados como reales (10 negocios, RFC/teléfonos inventados, calificaciones y 3 reseñas fabricadas,
+  fotos de stock); precio sin IVA en catálogo; tarifas/ETA sin validar; sin recuperación de contraseña,
+  comprobante, cancelación, devolución ni garantía.
+- Arreglos técnicos hechos: 43 etiquetas, 6 diálogos, contraste AA (zinc-500/600 en styles.css), botones de
+  cierre con nombre, enlace saltar, opciones de entrega como botones con aria-pressed; checkout sin "24h", sin
+  ícono de tarjeta, sin campos Ciudad/CP muertos y con nota "no se cobra en línea"; etiqueta "Precio MXN + IVA";
+  aviso de privacidad en registro desde CONFIG_NEGOCIO; respaldo de imagen local en ERP.
+- Tests: 274/0/0. NO borrar datos semilla sin visto bueno del usuario.
+
+## Bloque 4 (2026-11-03) — COMPLETO, SIN COMMIT (el usuario revisa antes)
+- Modo DEMO aplicado: migración 20261103_modo_demo.sql + supabase/datos/20261103_marcar_datos_demo.sql (modo_demo=true aquí).
+- Precio final con IVA (precioConIva), sin ETA, «Sin foto» (IMAGEN_SIN_FOTO), aviso IA en chat.
+- Recuperación de contraseña: auth-core.js (leerRetornoAuth, validaciones, mensajeErrorAuth); app.js lee
+  RETORNO_AUTH antes de createClient; auth.js mostrarRecuperacion/solicitarRecuperacion/guardarNuevaContrasena;
+  PASSWORD_RECOVERY abre diálogo. Live: correo de recuperación enviado 2026-11-03 15:29 UTC (pendiente que el
+  usuario abra el enlace; Redirect URLs deben incluir http://127.0.0.1:5501/**).
+- Comprobante: comprobante-core.js + auth.js abrirComprobante + modal con impresión. Verificado visualmente.
+- Cartografía verificada y documentada en CHECKLIST §3.1.
+- Tests: 296/0/0 (nuevos: modo-demo, presentacion-honesta, recuperacion-contrasena, comprobante).
+
 ## Pendiente (orden)
-1. Usuario: secret GEMINI_API_KEY (clave nueva) + activar leaked password protection; luego probar el agente con sesión.
-2. Cobro: hoy el pedido nace 'Pendiente' sin método de pago (no hay pasarela).
-3. ERP: ligar personal a refaccionaria; registrar ajustes de stock en movimientos_inventario.
-5. Partir logistics-ecosystem.js; delegación de eventos; Tailwind build; E2E Playwright.
+1. Decisiones del §5 de CHECKLIST_LANZAMIENTO_AUTOTECH.md (identidad, papel, datos semilla, IVA, tarifas).
+2. Técnico sin decisión: CK-3 (autoalojar CDN/Tailwind), AC-7 (ajustes ERP en movimientos), PR-10, A11Y-7, SMTP propio (NV-1).
+3. Usuario: secret GEMINI_API_KEY (clave nueva) + activar leaked password protection; luego probar el agente con sesión.
+4. Cobro: hoy el pedido nace 'Pendiente' sin método de pago (no hay pasarela).
+5. ERP: ligar personal a refaccionaria; registrar ajustes de stock en movimientos_inventario.
+6. Partir logistics-ecosystem.js; delegación de eventos; Tailwind build; E2E Playwright.
 
 ## Datos útiles
 - Live Server del usuario ocupa 127.0.0.1:5501 (sirve el árbol de trabajo).
