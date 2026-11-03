@@ -140,18 +140,35 @@ export async function register() {
 }
 
 // ── LOGOUT ─────────────────────────────────
-export async function logout() {
-  await supabaseClient.auth.signOut();
+const CLAVE_AVISO_SESION = 'autotech:aviso-sesion';
+
+/**
+ * Deja la pestaña sin rastro de la sesión: oculta ERP y chat, avisa a los módulos y recarga.
+ * La recarga es deliberada: el ERP guarda productos con costos y márgenes en memoria
+ * (inventory-excel.js) y el agente su historial; ocultarlos no basta en un equipo compartido.
+ * @param {string} aviso Mensaje que se muestra tras recargar.
+ */
+function cerrarSesionLocal(aviso) {
   currentUser = null;
   currentRole = null;
   updateNavUI(null, null);
-  showToast('Sesión cerrada correctamente', 'info');
-
-  // Disable chat
+  updateAdminPanel(null);
+  document.getElementById('erp-modal')?.classList.add('hidden');
   document.getElementById('chat-disabled-msg')?.classList.remove('hidden');
   document.getElementById('chat-input-row')?.classList.add('hidden');
-
   emitirEventoSesion();
+  try {
+    sessionStorage.setItem(CLAVE_AVISO_SESION, aviso);
+  } catch (err) {
+    console.warn('[Auth] No se pudo guardar el aviso de sesión:', err);
+  }
+  window.location.reload();
+}
+
+export async function logout() {
+  const { error } = await supabaseClient.auth.signOut();
+  if (error) console.error('[Auth] signOut devolvió un error; se limpia la sesión local de todas formas:', error);
+  cerrarSesionLocal('Sesión cerrada correctamente');
 }
 
 // ── RESOLVE ROLE ───────────────────────────
@@ -333,11 +350,37 @@ async function loadOrderHistory() {
 // ── VERIFY INITIAL SESSION ─────────────────
 export async function verificarSesionInicial() {
   try {
-    const { data: { session } } = await supabaseClient.auth.getSession();
-    if (session) {
-      await resolveUserRole(session.user);
-      await syncUserProfile(session.user);
+    const aviso = sessionStorage.getItem(CLAVE_AVISO_SESION);
+    if (aviso) {
+      sessionStorage.removeItem(CLAVE_AVISO_SESION);
+      showToast(aviso, 'info');
     }
+  } catch (err) {
+    console.warn('[Auth] No se pudo leer el aviso de sesión:', err);
+  }
+
+  // Sesión que expira sin poder renovarse o cierre en otra pestaña: esta pestaña no debe seguir
+  // mostrando ERP ni datos de la cuenta.
+  supabaseClient.auth.onAuthStateChange((evento) => {
+    if (evento === 'SIGNED_OUT' && currentUser) cerrarSesionLocal('Tu sesión terminó. Inicia sesión de nuevo para continuar.');
+  });
+
+  try {
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    if (!session) return;
+    // getSession() solo lee localStorage. Un token revocado, corrupto o de un usuario borrado hace que
+    // PostgREST rechace TODAS las peticiones (también el catálogo público), así que se confirma con Auth
+    // y, si lo rechaza, se descarta localmente para seguir como visitante.
+    const { data: { user }, error } = await supabaseClient.auth.getUser();
+    if (error && [400, 401, 403].includes(error.status)) {
+      console.warn('[Auth] La sesión guardada no es válida; se descarta y se continúa sin sesión:', error.message);
+      await supabaseClient.auth.signOut({ scope: 'local' });
+      showToast('Tu sesión ya no era válida. Inicia sesión de nuevo.', 'info');
+      return;
+    }
+    // Sin red no se puede confirmar: se conserva la sesión y el servidor decidirá en cada petición.
+    await resolveUserRole(user ?? session.user);
+    await syncUserProfile(user ?? session.user);
   } catch (err) {
     console.warn('Session check failed:', err);
   }

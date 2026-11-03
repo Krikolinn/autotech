@@ -32,11 +32,19 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   síncrono en confirmCheckout + prueba. Datos de prueba (#2, #3) limpiados; base = línea base.
 - El usuario inicia sesión en el panel del navegador de la app (no en su Chrome) para pruebas con sesión.
 
+## Hecho (2026-11-03, bloque 2) — SIN COMMIT
+- ERP real verificado (alta/edición/desactivación); campo Modelo opcional en edición; fallback duplicado de alta eliminado.
+- Escaparate: .eq('activo', true) (regresión por RLS de personal).
+- auth.js: cerrarSesionLocal (oculta ERP, recarga), onAuthStateChange SIGNED_OUT, getUser() al iniciar descarta sesión inválida.
+- asesor-ia desplegada v2 (orígenes permitidos, auth antes de config, maxOutputTokens). Falta secret GEMINI_API_KEY.
+- Migraciones aplicadas: 20261103_pg_trgm_fuera_de_public.sql, 20261103_rls_rendimiento.sql.
+- tests/rls-erp.test.mjs + guardas en seguridad-regresion. node --test tests/ → 274/0/0.
+- La sesión del usuario en el panel terminó (prueba de logout): pedirle que vuelva a entrar si se necesita.
+
 ## Pendiente (orden)
-1. Probar ERP con rol empleado (escrituras bajo las nuevas políticas).
+1. Usuario: secret GEMINI_API_KEY (clave nueva) + activar leaked password protection; luego probar el agente con sesión.
 2. Cobro: hoy el pedido nace 'Pendiente' sin método de pago (no hay pasarela).
-3. Desplegar asesor-ia + secret GEMINI_API_KEY; el usuario debe rotar la clave expuesta.
-4. Activar leaked password protection (panel de Auth).
+3. ERP: ligar personal a refaccionaria; registrar ajustes de stock en movimientos_inventario.
 5. Partir logistics-ecosystem.js; delegación de eventos; Tailwind build; E2E Playwright.
 
 ## Datos útiles

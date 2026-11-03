@@ -1,6 +1,6 @@
 # Auditoría AutoTech — 2026-11-02 (actualizada 2026-11-03)
 
-Baseline antes de tocar nada: `node --test tests/` → **241 passed / 0 failed** (Node 24.21). Tras la auditoría: 248 / 0. Tras el checkout en servidor: **267 passed / 0 failed / 0 skipped** (incluye 17 pruebas contra PostgreSQL 18 real).
+Baseline antes de tocar nada: `node --test tests/` → **241 passed / 0 failed** (Node 24.21). Tras la auditoría: 248 / 0. Tras el checkout en servidor: 267 / 0. Tras el bloque ERP/sesión/agente: **274 passed / 0 failed / 0 skipped** (21 pruebas contra PostgreSQL 18 real).
 
 ## Veredicto de arquitectura
 
@@ -32,6 +32,13 @@ Deuda estructural real (no bloqueante): adaptadores grandes (`logistics-ecosyste
 | A6 | Promesa "Entrega Auxilio Vial en 25 min" sin respaldo. | Reemplazada por texto verificable. |
 | A7 | **Checkout calcula totales en el cliente** e inserta `pedidos`/`partidas` directamente; no descuenta stock; la RPC `crear_pedido_multidestino` de Fase 4 no existe en la base. Un usuario puede crear pedidos con precios arbitrarios. | **Resuelto 2026-11-03**: RPC `checkout_cotizar` / `checkout_crear_pedido` (`supabase/migrations/20261103_checkout_servidor.sql`), aplicada y verificada en vivo. Ver «Checkout en servidor». |
 | A9 | El checkout de **servicios** (grúa, servicio móvil) fallaba siempre: el navegador insertaba `tipo_item: 'servicio'` y el CHECK de la base solo admite `servicio_grua` / `servicio_*_movil`. | Resuelto: el servidor escribe el `tipo_item` correcto. |
+| A11 | Doble clic en «Confirmar» enviaba dos solicitudes y mostraba dos avisos (el servidor lo absorbía por idempotencia). | Resuelto: cerrojo síncrono en `confirmCheckout` + prueba de mutación. |
+| A12 | Tras el endurecimiento RLS el personal ve productos inactivos y el escaparate no filtraba `activo`: un empleado veía piezas desactivadas en la tienda. | Resuelto: `.eq('activo', true)` explícito en el catálogo + prueba. |
+| A13 | Logout dejaba visible el panel ERP con inversión/márgenes y los caches del ERP en memoria. | Resuelto: cierre local único (oculta, cierra modal, recarga para vaciar memoria). |
+| A14 | Sin `onAuthStateChange`: una sesión terminada en otra pestaña o sin renovación seguía mostrando la UI de usuario. | Resuelto: `SIGNED_OUT` dispara el cierre local. |
+| A15 | Una sesión guardada inválida (token revocado/corrupto) rompía TODA la app: PostgREST rechazaba incluso el catálogo público (401 en todos los reintentos). | Resuelto: al iniciar, `auth.getUser()` confirma la sesión y, si Auth la rechaza, se descarta localmente. |
+| A16 | Edición en ERP exigía «Modelo» aunque el alta no lo captura: piezas dadas de alta en el ERP no podían editarse. | Resuelto: campo opcional. |
+| A17 | Edge Function `asesor-ia`: CORS `*`, revelaba «falta GEMINI_API_KEY» a quien no tenía sesión, sin tope de tokens. | Resuelto y desplegado (v2): lista de orígenes, auth antes de config, `maxOutputTokens`, validación de turnos. **Falta el secret `GEMINI_API_KEY` (nueva clave).** |
 | A10 | `tests/index.js` ocultaba los archivos de prueba que no cargaban (los reportaba como «actividad asíncrona»): un archivo entero podía desaparecer con el resumen casi en verde. | Resuelto: un fallo de importación es ahora una prueba fallida `[carga]`. |
 | A8 | Edge Function `asesor-ia` no desplegada: el agente responde "no está desplegado". | Pendiente: `supabase secrets set GEMINI_API_KEY=… && supabase functions deploy asesor-ia`. |
 
@@ -78,7 +85,14 @@ Checkout en servidor (2026-11-03):
 
 Limpieza (registro): línea base tomada a las 06:56:50 UTC (0 pedidos, 0 movimientos). Se eliminaron únicamente los pedidos de prueba #2 y #3 (del propietario, creados después de la línea base), sus 3 sub-órdenes y 3 partidas (cascada) y sus 3 movimientos `salida_venta`; el stock se devolvió con las cantidades de esos movimientos en una sola transacción con verificación (3→40, 12→30, 9→20). El precio y stock del producto 9 alterados para las pruebas se restauraron a $890 / 20. Estado final idéntico a la línea base.
 
-No verificado todavía: el ERP con rol empleado bajo las nuevas políticas (escrituras) y el agente IA (Edge Function sin desplegar).
+## ERP, sesión y agente IA (2026-11-03)
+
+- **ERP real (rol empleado)**: alta (producto + costo), edición (precio, stock, costo) y desactivación verificadas en la base; el producto de prueba `E2E-ERP-MW0CQBWJ` (#14) y su costo se borraron después (sin pedidos ni movimientos). `tests/rls-erp.test.mjs` cubre personal vs. cliente vs. anon y la protección de rol.
+- **Login**: persistencia tras recargas ✔; logout por el botón ✔ (sesión, token, rol, ERP y chat limpios; el servidor niega pedidos y checkout); sesión terminada en otra pestaña ✔; sesión guardada inválida ✔ (se descarta y el catálogo carga). Un `user_metadata.role: 'empleado'` falsificado se ignora (rol = cliente). No probé contraseña incorrecta ni usuario inexistente: requieren escribir contraseñas.
+- **Agente IA**: `asesor-ia` desplegada (v2, `verify_jwt`). Probado: sin token → 401; origen ajeno → 403 y preflight sin `Allow-Origin`; sin sesión de usuario → 401; con sesión real desde la UI → «El Agente IA no está configurado en el servidor» (falta el secret). El frontend no contiene clave, endpoint ni cabecera de Gemini.
+- **Advisors**: seguridad → quedan las 2 RPC de checkout (intencional) y «Leaked password protection» (interruptor del panel de Auth). `pg_trgm` movida a `extensions`. Rendimiento → 10 políticas con `auth.uid()` por fila reescritas; 12 índices de FK; queda 1 WARN intencional (dos políticas SELECT en `productos`: pública + personal).
+
+Deuda detectada (sin corregir): el personal no está ligado a una refaccionaria (las altas caen en la sucursal 1); los ajustes de stock del ERP no registran `movimientos_inventario`; el ERP guarda «año» como un solo año y el catálogo usa rangos; `editarProducto` depende de que la tabla del ERP esté cargada.
 
 ## Checkout en servidor
 

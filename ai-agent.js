@@ -209,6 +209,7 @@ class ErrorAsesorIA extends Error {
 
 const MENSAJES_ESTADO_ASESOR = Object.freeze({
   401: 'Tu sesión expiró. Vuelve a iniciar sesión para usar el Agente IA.',
+  403: 'El Agente IA no acepta solicitudes desde este sitio.',
   404: 'El Agente IA todavía no está desplegado en el servidor.',
   413: 'El mensaje o la imagen son demasiado grandes.',
   500: 'El Agente IA no está configurado en el servidor.',

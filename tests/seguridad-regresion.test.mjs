@@ -91,3 +91,23 @@ test('[checkout] el navegador no escribe pedidos ni stock: solo llama a las RPC 
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.checkout_crear_pedido\(jsonb\) FROM PUBLIC, anon/);
   assert.doesNotMatch(sql, /FOR (ALL|INSERT|UPDATE|DELETE) TO authenticated[\s\S]{0,40}ON public\.pedidos/);
 });
+
+test('[sesión] logout y sesiones inválidas no dejan ERP ni datos de la cuenta en la pestaña', () => {
+  const auth = leer('auth.js');
+  assert.match(auth, /function cerrarSesionLocal[\s\S]*updateAdminPanel\(null\)[\s\S]*erp-modal[\s\S]*window\.location\.reload\(\)/);
+  assert.match(auth, /export async function logout\(\)[\s\S]*cerrarSesionLocal\(/);
+  assert.match(auth, /onAuthStateChange\(\(evento\) => \{\s*if \(evento === 'SIGNED_OUT'/);
+  assert.match(auth, /auth\.getUser\(\)[\s\S]*signOut\(\{ scope: 'local' \}\)/, 'una sesión guardada inválida se confirma con Auth y se descarta');
+});
+
+test('[escaparate] el catálogo público filtra activos sin depender de RLS', () => {
+  assert.match(leer('app.js'), /\.from\('productos'\)\s*\.select\('\*'\)[\s\S]{0,200}\.eq\('activo', true\)/);
+});
+
+test('[agente IA] la Edge Function limita orígenes y autentica antes de revelar configuración', () => {
+  const fn = leer('supabase/functions/asesor-ia/index.ts');
+  assert.match(fn, /ORIGENES_PERMITIDOS/);
+  assert.doesNotMatch(fn, /'Access-Control-Allow-Origin': '\*'/);
+  assert.ok(fn.indexOf('auth.getUser()') < fn.indexOf("Deno.env.get('GEMINI_API_KEY')"), 'la sesión se valida antes de leer la clave');
+  assert.match(fn, /maxOutputTokens/);
+});

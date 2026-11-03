@@ -445,6 +445,9 @@ async function cargarProductos(retryCount = 0) {
     const { data, error } = await supabaseClient
       .from('productos')
       .select('*')
+      // El escaparate solo muestra piezas activas aunque quien mira sea personal (RLS les deja ver
+      // las inactivas para el ERP); no depender de RLS para una regla de presentación.
+      .eq('activo', true)
       .order('id', { ascending: true });
 
     if (error) {
@@ -1049,44 +1052,12 @@ window.toggleNuevoModal = function() {
 
 // Redirect to ERP version which handles wholesale costs
 window.guardarNuevaRefaccion = async function(e) {
-  // Call the enhanced ERP function that handles wholesale pricing
-  if (window.ERPModule && window.ERPModule.guardarNuevaRefaccionERP) {
-    return await window.ERPModule.guardarNuevaRefaccionERP(e);
-  }
-  
-  // Fallback to basic version if ERP module not loaded
-  e.preventDefault();
-  const btn = document.getElementById('btn-guardar-pieza');
-
-  const nuevaPieza = {
-    nombre:         document.getElementById('nuevo-nombre').value.trim(),
-    numero_parte:   document.getElementById('nuevo-parte').value.trim().toUpperCase(),
-    categoria_id:   Number(document.getElementById('nuevo-cat').value),
-    marca_vehiculo: document.getElementById('nuevo-auto').value.trim(),
-    modelo_ano:     Number(document.getElementById('nuevo-ano').value),
-    precio:         Number(document.getElementById('nuevo-precio').value),
-    stock:          Number(document.getElementById('nuevo-stock').value),
-    imagen_url:     document.getElementById('nuevo-imagen').value.trim()
-  };
-
-  btn.disabled = true;
-  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>Guardando...';
-
-  try {
-    const { error } = await supabaseClient.from('productos').insert([nuevaPieza]).select();
-    if (error) throw error;
-
-    showToast('¡Refacción dada de alta correctamente!', 'success');
-    window.toggleNuevoModal();
-    document.getElementById('form-nueva-refaccion').reset();
-    await cargarProductos();
-    window.ejecutarFiltros();
-  } catch (err) {
-    showToast('Error al guardar: ' + err.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up mr-2"></i>Guardar en Supabase';
-  }
+  // El alta vive en el ERP (inventory-excel.js): guarda producto y costo mayorista. No hay una segunda
+  // implementación aquí para que las reglas de alta no diverjan.
+  if (window.ERPModule?.guardarNuevaRefaccionERP) return window.ERPModule.guardarNuevaRefaccionERP(e);
+  e?.preventDefault?.();
+  console.error('[AutoTech] El módulo ERP no está cargado; no se puede dar de alta la refacción.');
+  showToast('El módulo de inventario no cargó. Recarga la página e inténtalo de nuevo.', 'error');
 };
 
 // ── AI CHAT ────────────────────────────────

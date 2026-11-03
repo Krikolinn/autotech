@@ -59,7 +59,9 @@ Relación clave: `producto → refaccionaria → ubicación → distancia/envío
 
 - El navegador **muestra u oculta** paneles según el rol; **no** autoriza.
 - RLS (`supabase/migrations/20261102_endurecimiento_rls.sql`): escritura de catálogo, costos, lotes y movimientos solo para personal (`privado.es_personal_autorizado()`); datos de usuario solo del dueño (`auth.uid()`); el trigger `trg_proteger_rol_perfil` impide autoasignarse rol.
-- La clave de Gemini solo existe en la Edge Function, que exige JWT de usuario.
+- La clave de Gemini solo existe en la Edge Function, que exige JWT de usuario y un origen permitido.
+- Sesión (`auth.js`): al iniciar, `getUser()` confirma con Auth la sesión guardada (un token inválido haría fallar hasta el catálogo público) y la descarta si Auth la rechaza. Logout y `SIGNED_OUT` pasan por `cerrarSesionLocal()`, que oculta ERP/chat y **recarga** para vaciar los datos en memoria (costos del ERP, historial del agente).
+- El escaparate filtra `activo = true` explícitamente: RLS deja al personal ver inactivos (los necesita el ERP), así que la visibilidad comercial no depende de quién mira.
 
 ## Checkout (servidor autoritativo)
 

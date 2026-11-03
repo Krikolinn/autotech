@@ -31,11 +31,14 @@ Abre http://127.0.0.1:5501. También funciona Live Server en el puerto 5501. La 
 | Datos comerciales (garantía, contacto, legales) | `config-publica.js` (`CONFIG_NEGOCIO`) | Sí; `null` = "pendiente", nunca se inventan |
 | Clave de Gemini | Secret de Supabase `GEMINI_API_KEY` | **No.** Nunca en el repositorio ni en el navegador |
 
-Despliegue del agente IA:
+Agente IA: la Edge Function `asesor-ia` ya está desplegada (exige sesión y solo acepta los orígenes de `ORIGENES_PERMITIDOS`; por defecto `http://127.0.0.1:5501` y `http://localhost:5501`). Falta configurar la clave, nueva y nunca en el repositorio:
 
 ```bash
-supabase secrets set GEMINI_API_KEY=<clave>
-supabase functions deploy asesor-ia
+supabase secrets set GEMINI_API_KEY=<clave nueva>
+```
+
+```bash
+supabase secrets set ORIGENES_PERMITIDOS=https://tu-dominio,http://127.0.0.1:5501
 ```
 
 ## Pruebas
@@ -58,8 +61,10 @@ sudo apt install postgresql
 - `supabase_fase4_migration.sql`, `supabase_fase6_migration.sql`: migraciones históricas (aplicadas solo parcialmente en la base en vivo; ver auditoría).
 - `supabase/migrations/20261102_endurecimiento_rls.sql`: endurecimiento RLS vigente. Idempotente; no toca filas.
 - `supabase/migrations/20261103_checkout_servidor.sql`: checkout en servidor (`checkout_cotizar`, `checkout_crear_pedido`), pedidos de solo lectura para el navegador. Idempotente.
+- `supabase/migrations/20261103_pg_trgm_fuera_de_public.sql`: mueve `pg_trgm` al esquema `extensions`.
+- `supabase/migrations/20261103_rls_rendimiento.sql`: políticas con `(SELECT auth.uid())` e índices de claves foráneas.
 
-Ambas están aplicadas en el proyecto `uiizllxjrsstefjesmny` y se prueban sobre `tests/sql/esquema-base.sql`, una réplica del esquema en vivo. No están probadas sobre `supabase_schema.sql` + las migraciones históricas: el esquema en vivo difiere de esos archivos (se aplicaron parcialmente a mano).
+Las cuatro están aplicadas en el proyecto `uiizllxjrsstefjesmny`. Las dos primeras se prueban sobre `tests/sql/esquema-base.sql` (réplica del esquema en vivo); las dos últimas solo se verificaron en vivo (advisors y lectura del catálogo), porque la réplica no incluye esas tablas. Ninguna está probada sobre `supabase_schema.sql` + las migraciones históricas: el esquema en vivo difiere de esos archivos (se aplicaron parcialmente a mano).
 
 ## Documentación
 
