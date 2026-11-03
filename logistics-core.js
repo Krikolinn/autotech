@@ -16,7 +16,7 @@
  * @param {unknown} valor
  * @returns {number|null}
  */
-function aNumeroFinito(valor) {
+export function aNumeroFinito(valor) {
   if (typeof valor === 'number') return Number.isFinite(valor) ? valor : null;
   if (typeof valor === 'string' && valor.trim() !== '') {
     const numero = Number(valor);

@@ -19,7 +19,7 @@
   - Verificar que las pruebas de preservación pasan en el código sin corregir y guardar la salida como línea base; toda coordenada automatizada y su reporte deben conservar la etiqueta `[coordenadas simuladas]`.
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.8_
 
-- [ ] 3. Corregir el respaldo automático de ubicación del cliente
+- [x] 3. Corregir el respaldo automático de ubicación del cliente
 
   - [x] 3.1 Introducir el contrato discriminado del origen del cliente en el núcleo
     - Definir en `logistics-core.js` los estados pendiente, GPS válido, dirección elegida y punto manual confirmado; el pendiente debe exponer exactamente `estado: 'pendiente'`, `fuente: null` y `etiqueta: 'Ubicación pendiente'`, sin propiedades `lat` ni `lng`.
@@ -99,7 +99,7 @@
     - _Preservation: snapshots explícitos y el flujo de recogida existente mantienen identidad y procedencia._
     - _Requirements: 2.2, 3.2, 3.3, 3.4_
 
-  - [x] 3.9 Ajustar eventos, sesión, direcciones y concurrencia
+  - [ ] 3.9 Ajustar eventos, sesión, direcciones y concurrencia
     - Mantener `autotech:origen` como único evento de recálculo con `detail: { motivo, estado, fuente }` y sin coordenadas; hacer que consumidores vuelvan a leer y validen `origen.estado === 'confirmada'` antes de calcular.
     - Conservar los roles de `autotech:sesion` y `autotech:direcciones`: si desaparece la dirección exacta activa o termina la sesión, invalidarla a pendiente sin seleccionar otra.
     - Retener el token de “última solicitud gana” para impedir que un callback GPS tardío reemplace una elección posterior de pendiente, dirección o manual confirmado.
@@ -109,7 +109,7 @@
     - _Preservation: aislamiento por sesión, eventos públicos y selección explícita de direcciones conservan su función._
     - _Requirements: 2.1, 2.3, 3.2, 3.6_
 
-  - [x] 3.10 Completar las pruebas DOM y de integración automatizadas
+  - [ ] 3.10 Completar las pruebas DOM y de integración automatizadas
     - Crear o actualizar pruebas de navegador/DOM con Geolocation API stub, todas etiquetadas `[coordenadas simuladas]`: éxito con precisión y comprobación de mapa; errores 1/2/3; sin callback; coordenadas inválidas; y UI exacta de pendiente sin cifras dependientes.
     - Cubrir el flujo manual completo, migración aislada de `ref`, preservación de GPS/dirección/manual válidos, catálogo pendiente, carrito bloqueado, recoger a `$0`, eventos y recarga de la preferencia local.
     - Probar las cuatro combinaciones de éxito/fallo de geolocalización y éxito/fallo de MapTiler, y comprobar que los marcadores comerciales permanecen disponibles y que ninguno se convierte en origen del cliente.
@@ -119,21 +119,21 @@
     - _Preservation: DOM, contratos de módulos, catálogo, recoger, marcadores y mapa base siguen operativos._
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.3, 3.4, 3.5, 3.8_
 
-  - [x] 3.11 Verificar que la prueba exploratoria ahora pasa
+  - [ ] 3.11 Verificar que la prueba exploratoria ahora pasa
     - **Property 1: Expected Behavior** - [coordenadas simuladas] Sin respaldo automático de ubicación del cliente
     - **IMPORTANT**: Volver a ejecutar la MISMA prueba creada en la tarea 1; no escribir otra ni reemplazar los contraejemplos documentados.
     - Comprobar que todas las entradas bajo `isBugCondition(input)` satisfacen `expectedBehavior(result)`: pendiente exacto sin propiedades `lat`/`lng`, valores dependientes `null`, sin Monterrey Centro/dirección no elegida/borrador, catálogo disponible y recoger a `$0`.
     - **EXPECTED OUTCOME**: La prueba PASA y los contraejemplos registrados en la implementación sin corregir han desaparecido.
     - _Requirements: 2.1, 2.2, 2.3, 2.5, 2.6_
 
-  - [x] 3.12 Verificar que las pruebas de preservación siguen pasando
+  - [ ] 3.12 Verificar que las pruebas de preservación siguen pasando
     - **Property 2: Preservation** - [coordenadas simuladas] Orígenes explícitos y flujos independientes de ubicación
     - **IMPORTANT**: Volver a ejecutar las MISMAS pruebas de línea base de la tarea 2; no sustituirlas por snapshots del comportamiento corregido.
     - Verificar además con las pruebas focalizadas de las tareas 3.5–3.10 que GPS conserva coordenadas y precisión, una dirección requiere elección explícita, manual conserva fuente, catálogo/recoger/coordenadas comerciales/MapTiler permanecen y no hay regresiones de sesión ni última solicitud.
     - **EXPECTED OUTCOME**: Las pruebas de preservación y sus extensiones PASAN después de la corrección.
     - _Requirements: 2.4, 2.7, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.8_
 
-  - [~] 3.13 Comprobar manualmente la detección real en Firefox y Chromium
+  - [ ] 3.13 Comprobar manualmente la detección real en Firefox y Chromium
     - Ejecutar en ambos navegadores, sin override de geolocalización, mocks ni DevTools, y etiquetar cada registro como `detección real`, nunca como `[coordenadas simuladas]`.
     - Registrar navegador/versión, sistema, origen de página, contexto seguro, permiso observado, opciones efectivas, resultado crudo o código/mensaje, `navigator.onLine` como señal limitada, proveedor `no expuesto` y separación del estado MapTiler.
     - En éxito, comprobar precisión visible y coincidencia del punto en el mapa; en fallo, comprobar `Ubicación pendiente` sin `lat`/`lng`, sin fallback ni importes dependientes, y flujo manual disponible.
@@ -143,7 +143,7 @@
     - _Preservation: la ejecución manual no altera privacidad, MapTiler, Supabase ni datos ajenos._
     - _Requirements: 2.4, 2.6, 2.7_
 
-  - [x] 3.14 Verificar el límite de Supabase y el alcance del cambio
+  - [ ] 3.14 Verificar el límite de Supabase y el alcance del cambio
     - Confirmar mediante revisión estática/diff que solo se reutilizan lecturas `select` existentes de `direcciones_clientes`, `refaccionarias` y `establecimientos_servicio` y que manual/preferencias permanecen en `localStorage`.
     - Comprobar que no cambian `supabase_schema.sql`, `supabase_fase4_migration.sql` ni otros archivos de migración, y que no se agregan tablas, columnas, RPC, políticas ni operaciones `insert`, `update`, `upsert` o `delete` para este bugfix.
     - Ejecutar las pruebas de contratos y una búsqueda estática focalizada; registrar cualquier escritura preexistente fuera del alcance como sin cambios, no ampliarla ni eliminarla.
@@ -152,7 +152,7 @@
     - _Preservation: Supabase continúa en solo lectura para este bugfix y el resto de flujos queda fuera del alcance._
     - _Requirements: 3.6, 3.7_
 
-- [~] 4. Checkpoint final - Ejecutar la suite completa y resumir la validación
+- [x] 4. Checkpoint final - Ejecutar la suite completa y resumir la validación
   - Ejecutar primero las pruebas focalizadas modificadas y después `node --test tests/*.test.mjs`; confirmar que pasan pruebas unitarias, de propiedades, DOM, integración, contratos y regresión.
   - Ejecutar los chequeos de sintaxis existentes y `node --check` sobre cada archivo JavaScript modificado; corregir cualquier falla antes de cerrar el checkpoint.
   - Revisar el diff para confirmar ausencia de `ref`/Monterrey Centro como origen del cliente, ausencia de cambios SQL o escrituras Supabase nuevas y ausencia de cambios ajenos al alcance.

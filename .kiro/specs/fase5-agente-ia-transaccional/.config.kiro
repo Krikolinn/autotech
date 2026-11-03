@@ -1,0 +1,5 @@
+{
+  "specVersion": "1.0",
+  "name": "fase5-agente-ia-transaccional",
+  "description": "Agente IA Transaccional Autónomo 2.0 con Function Calling sobre Gemini, control del DOM, carrito multi-destino, auxilio vial, voz e imagen"
+}

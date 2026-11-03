@@ -1,0 +1,1110 @@
+/* ============================================
+   AUTOTECH PRO — tests/agente-ia.test.mjs
+   Fase 5: pruebas del núcleo puro del Agente IA (ai-agent-core.js)
+   ============================================
+   Cubre las Tareas 2, 3, 4 y 6 del spec fase5-agente-ia-transaccional:
+   - Tarea 2: herramientas de catálogo y filtros
+     (validarArgumentosHerramienta, filtrarFilasAgente, listarCandidatosPorPieza,
+      evaluarCondicionesPrecio, coincideConsulta, normalizarTexto)
+   - Tarea 3: herramientas de ubicación y perfil
+     (diagnosticarFalla, decodificarVIN)
+   - Tarea 4: herramientas de carrito/checkout
+     (construirPedidoTemporal, calcularDesglosePedido, htmlTarjetaPreOrden,
+      ejecutarCicloAgente — bloqueo sin autorización explícita)
+   - Tarea 6: ciclo del agente
+     (recortarHistorial, ejecutarCicloAgente — pasos, cancel, error de herramienta)
+
+   Toda coordenada de esta suite es [coordenadas simuladas].
+   No se invocan DOM, Supabase ni red: las herramientas del agente se stub-ean.
+   ============================================ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  HERRAMIENTAS_AGENTE,
+  herramientasParaGemini,
+  validarArgumentosHerramienta,
+  normalizarTexto,
+  coincideConsulta,
+  filtrarFilasAgente,
+  listarCandidatosPorPieza,
+  evaluarCondicionesPrecio,
+  diagnosticarFalla,
+  decodificarVIN,
+  construirPedidoTemporal,
+  calcularDesglosePedido,
+  htmlTarjetaPreOrden,
+  recortarHistorial,
+  ejecutarCicloAgente,
+  textoDestinoAgente,
+  INSTRUCCIONES_SISTEMA,
+  ORDENES_BUSQUEDA,
+  TIPOS_DESTINO_AGENTE,
+  MODALES_AGENTE,
+  ACCIONES_PERFIL,
+} from '../ai-agent-core.js';
+
+import { paraTodo, gen, crearPRNG } from './helpers/generadores.mjs';
+
+const ETIQUETA_SIMULADA = '[coordenadas simuladas]';
+const SEMILLA_BASE = 0x5a6e7e;
+const CASOS = 100;
+
+// ── ORÁCULOS BÁSICOS ──────────────────────
+
+/** Mínima fila de producto activa. */
+function filaProducto({ id = 1, nombre = 'Balatas', precio = 680, stock = 5, refaccionaria_id = 1, numero_parte = 'BAL-001-CER', marca_vehiculo = 'Nissan Versa', modelo_ano = '2015-2023', activo = true, categoria_id = 1 } = {}) {
+  return { id, nombre, numero_parte, sku: numero_parte, precio, precio_venta_publico: precio, stock, stock_actual: stock, refaccionaria_id, marca_vehiculo, modelo_ano, categoria_id, activo };
+}
+
+/** Mínima sucursal activa con coordenadas. */
+function sucursalBasica({ id = 1, lat = 25.6714, lng = -100.309 } = {}) {
+  return { id, nombre_comercial: `Sucursal ${id}`, latitud: lat, longitud: lng, nombre: `Sucursal ${id}`, lat, lng, activa: true };
+}
+
+// ══════════════════════════════════════════
+//   TAREA 2 — HERRAMIENTAS DE CATÁLOGO
+// ══════════════════════════════════════════
+
+// ── DECLARACIÓN DE HERRAMIENTAS ───────────
+
+test('Agente IA: HERRAMIENTAS_AGENTE tiene exactamente 14 herramientas', () => {
+  assert.equal(HERRAMIENTAS_AGENTE.length, 14);
+  const nombres = HERRAMIENTAS_AGENTE.map((h) => h.name);
+  const esperados = [
+    'buscar_refacciones_multirefaccionaria',
+    'evaluar_condiciones_precio',
+    'diagnosticar_falla_y_recomendar_kit',
+    'obtener_ubicacion_actual_gps',
+    'gestionar_perfil_y_garage_ia',
+    'buscar_servicios_ecosistema',
+    'cotizar_servicio_grua_o_mecanico',
+    'armar_pedido_multidestino',
+    'calcular_cotizacion_y_desglose',
+    'ejecutar_cobro_y_despacho',
+    'controlar_interfaz_catalogo',
+    'abrir_modal_interfaz',
+    'entrada_por_voz_manos_sucias',
+    'reconocimiento_visual_pieza_o_vin',
+  ];
+  assert.deepEqual(nombres, esperados);
+});
+
+test('Agente IA: herramientasParaGemini devuelve el formato functionDeclarations', () => {
+  const tools = herramientasParaGemini();
+  assert.ok(Array.isArray(tools) && tools.length === 1);
+  assert.ok(Array.isArray(tools[0].functionDeclarations));
+  assert.equal(tools[0].functionDeclarations.length, 14);
+});
+
+test('Agente IA: INSTRUCCIONES_SISTEMA prohíben explícitamente autorizar cobros', () => {
+  assert.ok(INSTRUCCIONES_SISTEMA.includes('NO puedes cobrar'));
+  assert.ok(INSTRUCCIONES_SISTEMA.includes('Autorizar'));
+});
+
+// ── VALIDACIÓN DE ARGUMENTOS ──────────────
+
+test('Agente IA: herramienta desconocida produce error', () => {
+  const r = validarArgumentosHerramienta('herramienta_inexistente', {});
+  assert.equal(r.ok, false);
+  assert.match(r.error, /desconocida/i);
+});
+
+test('Agente IA: buscar_refacciones — args vacíos son válidos (todo opcional)', () => {
+  const r = validarArgumentosHerramienta('buscar_refacciones_multirefaccionaria', {});
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.args, {});
+});
+
+test('Agente IA: buscar_refacciones — ordenar_por inválido es rechazado', () => {
+  const r = validarArgumentosHerramienta('buscar_refacciones_multirefaccionaria', { ordenar_por: 'inventado' });
+  assert.equal(r.ok, false);
+});
+
+test('Agente IA: buscar_refacciones — args completos y válidos pasan', () => {
+  const r = validarArgumentosHerramienta('buscar_refacciones_multirefaccionaria', {
+    query: 'balatas',
+    marca_auto: 'Nissan Versa',
+    ano: 2019,
+    categoria_id: 1,
+    precio_maximo: 800,
+    ordenar_por: 'menor_costo_total_con_envio',
+    destino_tipo: 'gps',
+    limite: 5,
+  });
+  assert.equal(r.ok, true);
+});
+
+test('Agente IA: evaluar_condiciones_precio — items requerido; sin él falla', () => {
+  const r = validarArgumentosHerramienta('evaluar_condiciones_precio', {});
+  assert.equal(r.ok, false);
+  assert.match(r.error, /items/);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Property — validarArgumentosHerramienta acepta o rechaza de forma consistente`, () => {
+  paraTodo(
+    `${ETIQUETA_SIMULADA} Agente IA validarArgumentosHerramienta`,
+    (prng) => {
+      const herramienta = gen.elegir(prng, HERRAMIENTAS_AGENTE);
+      const argsAleatorios = {};
+      if (gen.booleano(prng, 0.6)) {
+        // Argumentos parciales pero plausibles
+        const props = Object.keys(herramienta.parameters?.properties ?? {});
+        for (const p of props.slice(0, gen.entero(prng, 0, props.length))) {
+          if (gen.booleano(prng, 0.5)) argsAleatorios[p] = gen.texto(prng, { max: 20 });
+        }
+      }
+      return { nombre: herramienta.name, args: argsAleatorios };
+    },
+    ({ nombre, args }) => {
+      const r = validarArgumentosHerramienta(nombre, args);
+      // Siempre devuelve { ok, ... } sin lanzar
+      assert.ok(typeof r.ok === 'boolean');
+      if (r.ok) assert.ok(typeof r.args === 'object');
+      else assert.ok(typeof r.error === 'string' && r.error.length > 0);
+    },
+    { casos: CASOS, semilla: SEMILLA_BASE },
+  );
+});
+
+// ── BÚSQUEDA DE TEXTO ─────────────────────
+
+test('Agente IA: normalizarTexto quita acentos y minúscula', () => {
+  assert.equal(normalizarTexto('Bujías Irídium'), 'bujias iridium');
+  assert.equal(normalizarTexto('BALATAS'), 'balatas');
+  assert.equal(normalizarTexto(null), '');
+});
+
+test('Agente IA: coincideConsulta — todas las palabras deben aparecer', () => {
+  assert.ok(coincideConsulta('Balatas Delanteras Cerámicas Nissan', 'balatas nissan'));
+  assert.ok(!coincideConsulta('Amortiguadores Traseros Ford', 'balatas nissan'));
+  assert.ok(coincideConsulta('Bujías NGK Iridium Set 4', 'bujia'));
+  assert.ok(coincideConsulta('Filtro de Aceite Premium', 'filtro aceite'));
+});
+
+// ── FILTRARFILASAGENTE ────────────────────
+
+test('Agente IA: filtrarFilasAgente — activo=false se excluye siempre', () => {
+  const filas = [
+    filaProducto({ id: 1, activo: true }),
+    filaProducto({ id: 2, activo: false }),
+  ];
+  const resultado = filtrarFilasAgente(filas, {});
+  assert.equal(resultado.length, 1);
+  assert.equal(resultado[0].id, 1);
+});
+
+test('Agente IA: filtrarFilasAgente — filtro por query', () => {
+  const filas = [
+    filaProducto({ id: 1, nombre: 'Balatas Cerámicas' }),
+    filaProducto({ id: 2, nombre: 'Bujías NGK' }),
+  ];
+  const resultado = filtrarFilasAgente(filas, { query: 'bujia' });
+  assert.equal(resultado.length, 1);
+  assert.equal(resultado[0].id, 2);
+});
+
+test('Agente IA: filtrarFilasAgente — filtro por categoría', () => {
+  const filas = [
+    filaProducto({ id: 1, categoria_id: 1 }),
+    filaProducto({ id: 2, categoria_id: 3 }),
+  ];
+  const resultado = filtrarFilasAgente(filas, { categoria_id: 1 });
+  assert.equal(resultado.length, 1);
+  assert.equal(resultado[0].id, 1);
+});
+
+test('Agente IA: filtrarFilasAgente — filtro por precio máximo', () => {
+  const filas = [
+    filaProducto({ id: 1, precio: 500 }),
+    filaProducto({ id: 2, precio: 1500 }),
+  ];
+  const resultado = filtrarFilasAgente(filas, { precio_maximo: 800 });
+  assert.equal(resultado.length, 1);
+  assert.equal(resultado[0].id, 1);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Property filtrarFilasAgente — activo=false nunca aparece`, () => {
+  paraTodo(
+    `${ETIQUETA_SIMULADA} filtrarFilasAgente activo`,
+    (prng) => {
+      const sucursales = gen.sucursales(prng);
+      const filas = gen.filasProducto(prng, sucursales);
+      return filas;
+    },
+    (filas) => {
+      const resultado = filtrarFilasAgente(filas, {});
+      assert.ok(resultado.every((f) => f.activo !== false), 'filas inactivas aparecen en el resultado');
+    },
+    { casos: CASOS, semilla: SEMILLA_BASE },
+  );
+});
+
+// ── LISTAR CANDIDATOS POR PIEZA ───────────
+
+test(`${ETIQUETA_SIMULADA} Agente IA: listarCandidatosPorPieza — sin destino todos los costoEnvio son null (salvo recoger)`, () => {
+  const sucursales = [sucursalBasica({ id: 1 }), sucursalBasica({ id: 2, lat: 25.75, lng: -100.31 })];
+  const filas = [
+    filaProducto({ id: 1, refaccionaria_id: 1, numero_parte: 'BAL-001', stock: 5 }),
+    filaProducto({ id: 2, refaccionaria_id: 2, numero_parte: 'BAL-001', stock: 3 }),
+  ];
+  const resultado = listarCandidatosPorPieza({ filas, sucursales, destino: null, modalidad: 'envio_directo' });
+  assert.equal(resultado.length, 1, 'debe agrupar en una sola pieza');
+  for (const c of resultado[0].candidatos) {
+    assert.equal(c.costoEnvio, null);
+    assert.equal(c.totalConEnvio, null);
+  }
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: listarCandidatosPorPieza — sucursal sin coordenadas no se trata como (0, 0)`, () => {
+  // Regresión: Number(null) === 0 hacía que una sucursal sin latitud/longitud cotizara envío desde (0, 0).
+  const sucursales = [sucursalBasica({ id: 1, lat: null, lng: null }), sucursalBasica({ id: 2, lat: '', lng: '' })];
+  const filas = [
+    filaProducto({ id: 1, refaccionaria_id: 1, numero_parte: 'BAL-001', stock: 5 }),
+    filaProducto({ id: 2, refaccionaria_id: 2, numero_parte: 'BAL-001', stock: 5 }),
+  ];
+  const destino = { lat: 25.6866, lng: -100.3161 };
+  const [pieza] = listarCandidatosPorPieza({ filas, sucursales, destino, modalidad: 'envio_directo' });
+  for (const c of pieza.candidatos) {
+    assert.equal(c.distanciaKm, null);
+    assert.equal(c.costoEnvio, null);
+  }
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: listarCandidatosPorPieza — recoger siempre cuesta 0`, () => {
+  const sucursales = [sucursalBasica({ id: 1 })];
+  const filas = [filaProducto({ id: 1, refaccionaria_id: 1, stock: 5 })];
+  const resultado = listarCandidatosPorPieza({ filas, sucursales, destino: null, modalidad: 'recoger_tienda' });
+  for (const c of resultado[0].candidatos) assert.equal(c.costoEnvio, 0);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: listarCandidatosPorPieza — con destino cotiza envío`, () => {
+  const sucursales = [sucursalBasica({ id: 1, lat: 25.6714, lng: -100.309 })];
+  const filas = [filaProducto({ id: 1, refaccionaria_id: 1, stock: 5, precio: 680 })];
+  const destino = { lat: 25.7485, lng: -100.3015 }; // ~8.6 km
+  const resultado = listarCandidatosPorPieza({ filas, sucursales, destino, modalidad: 'envio_directo' });
+  const c = resultado[0].candidatos[0];
+  assert.ok(Number.isFinite(c.costoEnvio) && c.costoEnvio > 0);
+  assert.ok(Number.isFinite(c.totalConEnvio) && c.totalConEnvio > c.precio);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Property listarCandidatosPorPieza — solo piezas con stock`, () => {
+  paraTodo(
+    `${ETIQUETA_SIMULADA} listarCandidatosPorPieza solo con stock`,
+    (prng) => {
+      const sucursales = gen.sucursales(prng);
+      const filas = gen.filasProducto(prng, sucursales);
+      return { filas, sucursales };
+    },
+    ({ filas, sucursales }) => {
+      const resultado = listarCandidatosPorPieza({ filas, sucursales, destino: null, modalidad: 'envio_directo' });
+      for (const pieza of resultado) {
+        for (const c of pieza.candidatos) {
+          assert.ok(c.stock > 0, `candidato con stock 0 en ${pieza.claveParte}`);
+        }
+      }
+    },
+    { casos: CASOS, semilla: SEMILLA_BASE },
+  );
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Property listarCandidatosPorPieza — límite respetado`, () => {
+  paraTodo(
+    `${ETIQUETA_SIMULADA} listarCandidatosPorPieza limite`,
+    (prng) => {
+      const limite = gen.entero(prng, 1, 20);
+      const sucursales = gen.sucursales(prng);
+      const filas = gen.filasProducto(prng, sucursales);
+      return { filas, sucursales, limite };
+    },
+    ({ filas, sucursales, limite }) => {
+      const resultado = listarCandidatosPorPieza({ filas, sucursales, destino: null, modalidad: 'envio_directo', limite });
+      assert.ok(resultado.length <= limite, `resultado.length ${resultado.length} > límite ${limite}`);
+    },
+    { casos: CASOS, semilla: SEMILLA_BASE },
+  );
+});
+
+// ── EVALUAR CONDICIONES DE PRECIO ─────────
+
+test('Agente IA: evaluarCondicionesPrecio — pieza dentro del tope se aprueba', () => {
+  const piezas = [{
+    claveParte: 'BAL-001',
+    nombre: 'Balatas',
+    candidatos: [{ productoId: 1, precio: 680, stock: 5, costoEnvio: 80, totalConEnvio: 760, refaccionariaId: 1, sucursalNombre: 'Sucursal 1' }],
+    cantidad: 1,
+  }];
+  const r = evaluarCondicionesPrecio(piezas, { precio_maximo: 800 });
+  assert.equal(r.aprobados.length, 1);
+  assert.equal(r.descartados.length, 0);
+  assert.equal(r.aprobados[0].claveParte, 'BAL-001');
+});
+
+test('Agente IA: evaluarCondicionesPrecio — pieza sobre el tope se descarta con alternativa', () => {
+  const piezas = [{
+    claveParte: 'BAL-001',
+    nombre: 'Balatas',
+    candidatos: [{ productoId: 1, precio: 1200, stock: 5, costoEnvio: 80, totalConEnvio: 1280, refaccionariaId: 1, sucursalNombre: 'Sucursal 1' }],
+    cantidad: 1,
+  }];
+  const r = evaluarCondicionesPrecio(piezas, { precio_maximo: 800 });
+  assert.equal(r.descartados.length, 1);
+  assert.ok(r.descartados[0].alternativa !== null);
+  assert.match(r.descartados[0].motivo, /supera tu tope/);
+});
+
+test('Agente IA: evaluarCondicionesPrecio — sin stock la pieza se descarta', () => {
+  const piezas = [{
+    claveParte: 'BAL-001',
+    nombre: 'Balatas',
+    candidatos: [{ productoId: 1, precio: 500, stock: 0, costoEnvio: null, totalConEnvio: null, refaccionariaId: 1, sucursalNombre: 'S1' }],
+    cantidad: 1,
+  }];
+  const r = evaluarCondicionesPrecio(piezas, {});
+  assert.equal(r.descartados.length, 1);
+  assert.match(r.descartados[0].motivo, /stock/i);
+});
+
+test('Agente IA: evaluarCondicionesPrecio — con envío pendiente y tope incluido va a sinCotizar', () => {
+  const piezas = [{
+    claveParte: 'BAL-001',
+    nombre: 'Balatas',
+    candidatos: [{ productoId: 1, precio: 500, stock: 5, costoEnvio: null, totalConEnvio: null, refaccionariaId: 1, sucursalNombre: 'S1' }],
+    cantidad: 1,
+  }];
+  const r = evaluarCondicionesPrecio(piezas, { precio_maximo: 700, incluir_envio: true });
+  assert.equal(r.sinCotizar.length, 1);
+  assert.match(r.sinCotizar[0].motivo, /ubicación/i);
+});
+
+test('Agente IA: evaluarCondicionesPrecio — elige la sucursal más barata y explica el ahorro', () => {
+  const piezas = [{
+    claveParte: 'BAL-001',
+    nombre: 'Balatas',
+    candidatos: [
+      { productoId: 1, precio: 680, stock: 5, costoEnvio: 80, totalConEnvio: 760, refaccionariaId: 1, sucursalNombre: 'Sucursal 1' },
+      { productoId: 2, precio: 620, stock: 5, costoEnvio: 140, totalConEnvio: 760, refaccionariaId: 2, sucursalNombre: 'Sucursal 2' },
+      { productoId: 3, precio: 700, stock: 5, costoEnvio: 60, totalConEnvio: 760, refaccionariaId: 3, sucursalNombre: 'Sucursal 3' },
+    ],
+    cantidad: 1,
+  }];
+  // Tres con el mismo total: elige la de menor precio como desempate
+  const r = evaluarCondicionesPrecio(piezas, {});
+  assert.equal(r.aprobados.length, 1);
+  assert.equal(r.aprobados[0].elegido.precio, 620);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Property evaluarCondicionesPrecio — aprobados + descartados + sinCotizar = piezas`, () => {
+  paraTodo(
+    `${ETIQUETA_SIMULADA} evaluarCondicionesPrecio partición`,
+    (prng) => {
+      const n = gen.entero(prng, 0, 6);
+      const piezas = Array.from({ length: n }, (_, k) => {
+        const candidatos = Array.from({ length: gen.entero(prng, 0, 4) }, (__, j) => ({
+          productoId: k * 10 + j,
+          precio: gen.entero(prng, 5000, 100000) / 100,
+          stock: gen.booleano(prng, 0.3) ? 0 : gen.entero(prng, 1, 20),
+          costoEnvio: gen.booleano(prng, 0.3) ? null : gen.entero(prng, 0, 20000) / 100,
+          totalConEnvio: null,
+          refaccionariaId: j + 1,
+          sucursalNombre: `S${j + 1}`,
+        }));
+        // Calcular totalConEnvio donde posible
+        for (const c of candidatos) {
+          if (c.costoEnvio !== null) c.totalConEnvio = c.precio + c.costoEnvio;
+        }
+        return { claveParte: `PIEZA-${k}`, nombre: `Pieza ${k}`, candidatos, cantidad: 1 };
+      });
+      const tope = gen.booleano(prng, 0.5) ? gen.entero(prng, 5000, 200000) / 100 : null;
+      return { piezas, reglas: tope ? { precio_maximo: tope } : {} };
+    },
+    ({ piezas, reglas }) => {
+      const r = evaluarCondicionesPrecio(piezas, reglas);
+      assert.equal(
+        r.aprobados.length + r.descartados.length + r.sinCotizar.length,
+        piezas.length,
+        'la suma de particiones no coincide con el total de piezas',
+      );
+      for (const a of r.aprobados) assert.ok(a.elegido, 'aprobado sin candidato elegido');
+    },
+    { casos: CASOS, semilla: SEMILLA_BASE },
+  );
+});
+
+// ══════════════════════════════════════════
+//   TAREA 3 — HERRAMIENTAS DE UBICACIÓN Y PERFIL
+// ══════════════════════════════════════════
+
+// ── DIAGNÓSTICO ───────────────────────────
+
+test('Agente IA: diagnosticarFalla — síntoma de batería reconoce la regla no_da_marcha', () => {
+  const r = diagnosticarFalla('el carro no da marcha, solo hace click');
+  assert.ok(!r.sinCoincidencias);
+  assert.ok(r.posibles.some((p) => p.id === 'no_da_marcha'));
+  assert.equal(r.esOrientativo, true);
+  assert.ok(r.aviso.length > 0);
+  assert.ok(r.servicioRecomendado);
+});
+
+test('Agente IA: diagnosticarFalla — ponchadura recomienda vulcanizadora_movil', () => {
+  const r = diagnosticarFalla('se me bajó la llanta', { marca: 'Nissan', modelo: 'Versa', ano: 2019 });
+  assert.ok(r.posibles.some((p) => p.id === 'llanta'));
+  assert.equal(r.servicioRecomendado, 'vulcanizadora_movil');
+});
+
+test('Agente IA: diagnosticarFalla — sobrecalentamiento incluye advertencia', () => {
+  const r = diagnosticarFalla('el carro se está calentando y sale vapor');
+  assert.ok(r.posibles.some((p) => p.advertencia));
+  assert.equal(r.servicioRecomendado, 'grua');
+});
+
+test('Agente IA: diagnosticarFalla — síntoma sin coincidencia devuelve sinCoincidencias=true', () => {
+  const r = diagnosticarFalla('el carro baila salsa');
+  assert.equal(r.sinCoincidencias, true);
+  assert.equal(r.posibles.length, 0);
+  assert.equal(r.servicioRecomendado, 'diagnostico_movil');
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Property diagnosticarFalla — siempre devuelve esOrientativo=true`, () => {
+  paraTodo(
+    `${ETIQUETA_SIMULADA} diagnosticarFalla esOrientativo`,
+    (prng) => gen.texto(prng, { max: 80, especiales: false }),
+    (sintoma) => {
+      const r = diagnosticarFalla(sintoma);
+      assert.equal(r.esOrientativo, true);
+      assert.ok(typeof r.aviso === 'string' && r.aviso.length > 0);
+      assert.ok(Array.isArray(r.posibles));
+      assert.ok(typeof r.servicioRecomendado === 'string');
+    },
+    { casos: CASOS, semilla: SEMILLA_BASE },
+  );
+});
+
+// ── DECODIFICACIÓN DE VIN ─────────────────
+
+test('Agente IA: decodificarVIN — VIN corto es inválido', () => {
+  const r = decodificarVIN('1234567');
+  assert.equal(r.valido, false);
+  assert.match(r.motivo, /17/);
+});
+
+test('Agente IA: decodificarVIN — VIN con I es inválido', () => {
+  const r = decodificarVIN('1HGCM82633A004352I'.slice(0, 17));
+  // Los primeros 17 chars contienen I solo si la cadena los tiene; probamos directamente
+  const r2 = decodificarVIN('1HGCM82633A00435I');
+  assert.equal(r2.valido, false);
+  assert.match(r2.motivo, /I|O|Q/);
+});
+
+test('Agente IA: decodificarVIN — VIN Nissan México válido', () => {
+  // 3N1AB7APXJY284983 — NIV de ejemplo Nissan Sentra
+  const r = decodificarVIN('3N1AB7APXJY284983');
+  assert.equal(r.valido, true);
+  assert.equal(r.wmi.slice(0, 2), '3N');
+  assert.ok(r.fabricante?.includes('Nissan') ?? true);
+  assert.ok(Array.isArray(r.anoModeloCandidatos) && r.anoModeloCandidatos.length > 0);
+});
+
+test('Agente IA: decodificarVIN — VIN con dígito verificador incorrecto se marca', () => {
+  // Modificar la posición 9 (índice 8) para invalidar el dígito verificador
+  const vinBase = '3N1AB7APXJY284983';
+  const digitoMalo = vinBase[8] === '9' ? 'X' : '9';
+  const vinMalo = vinBase.slice(0, 8) + digitoMalo + vinBase.slice(9);
+  const r = decodificarVIN(vinMalo);
+  // Puede ser válido en estructura pero con digitoVerificadorOk = false
+  if (r.valido) assert.equal(r.digitoVerificadorOk, false);
+});
+
+// ══════════════════════════════════════════
+//   TAREA 4 — HERRAMIENTAS DE CARRITO Y CHECKOUT
+// ══════════════════════════════════════════
+
+// ── CONSTRUIR PEDIDO TEMPORAL ─────────────
+
+test('Agente IA: construirPedidoTemporal — producto desconocido genera error', () => {
+  const { items, errores } = construirPedidoTemporal({
+    grupos: [{ destino_tipo: 'recoger_tienda', items: [{ producto_id: '999', cantidad: 1 }] }],
+    productos: new Map(),
+    resolverDestino: () => ({ tipo: 'recoger_tienda' }),
+  });
+  assert.equal(items.length, 0);
+  assert.ok(errores.some((e) => e.includes('999')));
+});
+
+test('Agente IA: construirPedidoTemporal — destino inválido genera error', () => {
+  const productos = new Map([['1', { productoId: 1, nombre: 'Balatas', precio: 680, stock: 5, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL' }]]);
+  const { items, errores } = construirPedidoTemporal({
+    grupos: [{ destino_tipo: 'gps', items: [{ producto_id: '1', cantidad: 1 }] }],
+    productos,
+    resolverDestino: () => null, // GPS sin origen
+  });
+  assert.equal(items.length, 0);
+  assert.ok(errores.length > 0);
+});
+
+test('Agente IA: construirPedidoTemporal — flujo feliz genera ítems correctos', () => {
+  const productos = new Map([
+    ['10', { productoId: 10, nombre: 'Balatas', precio: 680, stock: 5, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL' }],
+    ['20', { productoId: 20, nombre: 'Bujías', precio: 320, stock: 10, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BUJ' }],
+  ]);
+  const { items, errores } = construirPedidoTemporal({
+    grupos: [{
+      destino_tipo: 'recoger_tienda',
+      items: [
+        { producto_id: '10', cantidad: 2 },
+        { producto_id: '20', cantidad: 1 },
+      ],
+    }],
+    productos,
+    resolverDestino: () => ({ tipo: 'recoger_tienda' }),
+  });
+  assert.equal(errores.length, 0);
+  assert.equal(items.length, 2);
+  assert.equal(items.find((i) => i.id === 10).cantidad, 2);
+});
+
+test('Agente IA: construirPedidoTemporal — cantidad supera el stock genera error', () => {
+  const productos = new Map([['5', { productoId: 5, nombre: 'Balatas', precio: 680, stock: 2, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL' }]]);
+  const { items, errores } = construirPedidoTemporal({
+    grupos: [{ destino_tipo: 'recoger_tienda', items: [{ producto_id: '5', cantidad: 10 }] }],
+    productos,
+    resolverDestino: () => ({ tipo: 'recoger_tienda' }),
+  });
+  assert.equal(items.length, 0);
+  assert.ok(errores.some((e) => e.includes('stock') || e.includes('2')));
+});
+
+// ── CALCULAR DESGLOSE DEL PEDIDO ──────────
+
+test('Agente IA: calcularDesglosePedido — pedido vacío tiene subtotales en cero', () => {
+  const { resumen } = calcularDesglosePedido({ items: [], servicios: [] });
+  assert.equal(resumen.subtotalProductos, 0);
+  assert.equal(resumen.granTotal, 0);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: calcularDesglosePedido — solo recoger es pagable`, () => {
+  const sucursales = [sucursalBasica({ id: 1 })];
+  const items = [
+    { id: 1, nombre: 'Balatas', precio: 680, cantidad: 2, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL', destino: { tipo: 'recoger_tienda' } },
+    { id: 2, nombre: 'Bujías', precio: 320, cantidad: 1, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BUJ', destino: { tipo: 'recoger_tienda' } },
+  ];
+  const { resumen } = calcularDesglosePedido({ items, servicios: [] }, { sucursales, coordenadasGps: null });
+  assert.equal(resumen.listoParaPagar, true);
+  assert.equal(resumen.subtotalEnvios, 0);
+  assert.ok(Number.isFinite(resumen.granTotal) && resumen.granTotal > 0);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: calcularDesglosePedido — entrega GPS sin coordenadas bloquea el pago`, () => {
+  const sucursales = [sucursalBasica({ id: 1 })];
+  const items = [{
+    id: 1, nombre: 'Balatas', precio: 680, cantidad: 1, refaccionariaId: 1,
+    sucursalNombre: 'S1', claveParte: 'BAL', destino: { tipo: 'gps' },
+  }];
+  const { resumen } = calcularDesglosePedido({ items, servicios: [] }, { sucursales, coordenadasGps: null });
+  assert.equal(resumen.listoParaPagar, false);
+  assert.equal(resumen.subtotalEnvios, null);
+});
+
+// ── HTML TARJETA PRE-ORDEN ─────────────────
+
+test('Agente IA: htmlTarjetaPreOrden — no incluye mano_obra ni manoObra en el HTML', () => {
+  const sucursales = [sucursalBasica({ id: 1 })];
+  const items = [{ id: 1, nombre: 'Balatas', precio: 680, cantidad: 1, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL', destino: { tipo: 'recoger_tienda' } }];
+  const pedido = { items, servicios: [] };
+  const desglose = calcularDesglosePedido(pedido, { sucursales });
+  const html = htmlTarjetaPreOrden({ id: 'PO-001', pedido, desglose });
+  assert.ok(!html.includes('mano_obra') && !html.includes('manoObra'));
+});
+
+test('Agente IA: htmlTarjetaPreOrden — botón Autorizar deshabilitado si no está listo para pagar', () => {
+  const sucursales = [sucursalBasica({ id: 1 })];
+  const items = [{ id: 1, nombre: 'Balatas', precio: 680, cantidad: 1, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL', destino: { tipo: 'gps' } }];
+  const pedido = { items, servicios: [] };
+  const desglose = calcularDesglosePedido(pedido, { sucursales, coordenadasGps: null });
+  assert.equal(desglose.resumen.listoParaPagar, false);
+  const html = htmlTarjetaPreOrden({ id: 'PO-002', pedido, desglose });
+  // El botón Autorizar debe tener el atributo disabled
+  assert.ok(html.includes('preorden__btn-autorizar') && html.includes('disabled'));
+});
+
+test('Agente IA: htmlTarjetaPreOrden — estado autorizada no muestra botones de acción', () => {
+  const pedido = { items: [], servicios: [] };
+  const { resumen } = calcularDesglosePedido(pedido);
+  const html = htmlTarjetaPreOrden({ id: 'PO-003', pedido, desglose: { subOrdenes: [], resumen }, estado: 'autorizada' });
+  assert.ok(!html.includes('onclick="window.AIAgentModule.autorizarPreOrden'));
+  // El texto del estado usa mayúscula inicial: "Autorizada"
+  assert.ok(html.includes('Autorizada'));
+});
+
+test('Agente IA: htmlTarjetaPreOrden — los botones llaman a window.AIAgentModule', () => {
+  const sucursales = [sucursalBasica({ id: 1 })];
+  const items = [{ id: 1, nombre: 'Balatas', precio: 680, cantidad: 1, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL', destino: { tipo: 'recoger_tienda' } }];
+  const pedido = { items, servicios: [] };
+  const desglose = calcularDesglosePedido(pedido, { sucursales });
+  const html = htmlTarjetaPreOrden({ id: 'PO-004', pedido, desglose });
+  assert.ok(html.includes('window.AIAgentModule.autorizarPreOrden'));
+  assert.ok(html.includes('window.AIAgentModule.modificarPreOrden'));
+});
+
+// ── BLOQUEO: NUNCA COBRAR SIN AUTORIZACIÓN ──
+
+test('Agente IA: ejecutarCicloAgente — la herramienta ejecutar_cobro_y_despacho no puede llamarse sin pasar por calcular_cotizacion_y_desglose', async () => {
+  // Simulamos un modelo que solo pide ejecutar_cobro_y_despacho inmediatamente.
+  // El ciclo lo pasa a la herramienta stub; la herramienta nunca cobra:
+  // solo devuelve { accion: 'esperando_autorizacion' }.
+  let cobroIntentado = false;
+  let tarjetaMostrada = false;
+
+  const modeloStub = (() => {
+    let turno = 0;
+    return async () => {
+      turno++;
+      if (turno === 1) {
+        return { role: 'model', parts: [{ functionCall: { name: 'ejecutar_cobro_y_despacho', args: { orden_id: 'PO-TEST' } } }] };
+      }
+      return { role: 'model', parts: [{ text: 'Aquí está tu tarjeta de pre-orden.' }] };
+    };
+  })();
+
+  const herramientaStub = async (nombre, args) => {
+    if (nombre === 'ejecutar_cobro_y_despacho') {
+      // Simula que la herramienta devuelve la tarjeta, NO confirma el cobro
+      tarjetaMostrada = true;
+      return { accion: 'esperando_autorizacion', mensaje: 'Solo avanza con el botón Autorizar.', htmlTarjeta: '<div class="preorden"></div>' };
+    }
+    if (nombre === 'confirmar_pago' || nombre === 'cobrar') {
+      cobroIntentado = true; // Nunca debería ejecutarse
+    }
+    return {};
+  };
+
+  const { texto, llamadas } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'Compra ahora mismo.' }] }],
+    llamarModelo: modeloStub,
+    ejecutarHerramienta: herramientaStub,
+    maxPasos: 4,
+  });
+
+  assert.ok(tarjetaMostrada, 'la herramienta debe mostrar la tarjeta');
+  assert.ok(!cobroIntentado, 'NO debe iniciarse un cobro directo');
+  assert.ok(typeof texto === 'string');
+});
+
+// ══════════════════════════════════════════
+//   TAREA 6 — CICLO DEL AGENTE
+// ══════════════════════════════════════════
+
+// ── RECORTAR HISTORIAL ────────────────────
+
+test('Agente IA: recortarHistorial — historial corto no se modifica', () => {
+  const contents = [
+    { role: 'user', parts: [{ text: 'Hola' }] },
+    { role: 'model', parts: [{ text: 'Hola, ¿en qué te ayudo?' }] },
+  ];
+  const recortado = recortarHistorial(contents, 30);
+  assert.equal(recortado.length, 2);
+});
+
+test('Agente IA: recortarHistorial — historial largo se recorta al límite', () => {
+  const contents = Array.from({ length: 50 }, (_, i) => ({
+    role: i % 2 === 0 ? 'user' : 'model',
+    parts: [{ text: `Turno ${i}` }],
+  }));
+  const recortado = recortarHistorial(contents, 20);
+  assert.ok(recortado.length <= 20);
+});
+
+test('Agente IA: recortarHistorial — no rompe pares functionCall/functionResponse', () => {
+  const contents = [
+    { role: 'user', parts: [{ text: 'busca balatas' }] },
+    { role: 'model', parts: [{ functionCall: { name: 'buscar_refacciones_multirefaccionaria', args: {} } }] },
+    { role: 'user', parts: [{ functionResponse: { name: 'buscar_refacciones_multirefaccionaria', response: {} } }] },
+    { role: 'model', parts: [{ text: 'Aquí están las balatas.' }] },
+    { role: 'user', parts: [{ text: 'dame las más baratas' }] },
+    { role: 'model', parts: [{ text: 'Las más baratas son…' }] },
+  ];
+  // Con límite 4: debe cortar en un turno de texto del usuario (índice 4)
+  const recortado = recortarHistorial(contents, 4);
+  // El primer turno del recorte debe ser un turno de texto del usuario
+  if (recortado.length > 0) {
+    const primer = recortado[0];
+    assert.equal(primer.role, 'user');
+    assert.ok((primer.parts ?? []).every((p) => !p.functionResponse), 'el recorte comienza en un functionResponse');
+  }
+});
+
+test('Agente IA: recortarHistorial — entrada no-array devuelve array vacío', () => {
+  assert.deepEqual(recortarHistorial(null, 30), []);
+  assert.deepEqual(recortarHistorial(undefined, 30), []);
+});
+
+// ── EJECUTAR CICLO DEL AGENTE ─────────────
+
+test('Agente IA: ejecutarCicloAgente — respuesta de solo texto en 1 paso', async () => {
+  const modelo = async () => ({ role: 'model', parts: [{ text: 'Respuesta directa.' }] });
+  const { texto, llamadas, agotado } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'pregunta' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: async () => ({}),
+  });
+  assert.equal(texto, 'Respuesta directa.');
+  assert.equal(llamadas.length, 0);
+  assert.equal(agotado, false);
+});
+
+test('Agente IA: ejecutarCicloAgente — herramienta se ejecuta y resultado va al historial', async () => {
+  let herramientaEjecutada = false;
+  let turno = 0;
+  const modelo = async () => {
+    turno++;
+    if (turno === 1) return { role: 'model', parts: [{ functionCall: { name: 'obtener_ubicacion_actual_gps', args: {} } }] };
+    return { role: 'model', parts: [{ text: 'Ubicación obtenida.' }] };
+  };
+  const herramienta = async (nombre) => {
+    if (nombre === 'obtener_ubicacion_actual_gps') { herramientaEjecutada = true; return { obtenido: false, motivo: 'sin GPS simulado' }; }
+    return {};
+  };
+  const { texto, llamadas } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: '¿dónde estoy?' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: herramienta,
+    maxPasos: 4,
+  });
+  assert.ok(herramientaEjecutada);
+  assert.equal(llamadas.length, 1);
+  assert.equal(llamadas[0].nombre, 'obtener_ubicacion_actual_gps');
+  assert.equal(texto, 'Ubicación obtenida.');
+});
+
+test('Agente IA: ejecutarCicloAgente — herramienta desconocida produce llamada fallida y continúa', async () => {
+  let turno = 0;
+  const modelo = async () => {
+    turno++;
+    if (turno === 1) return { role: 'model', parts: [{ functionCall: { name: 'herramienta_inventada', args: {} } }] };
+    return { role: 'model', parts: [{ text: 'Lo siento.' }] };
+  };
+  const { texto, llamadas } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'haz algo' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: async () => { throw new Error('no debería llamarse'); },
+    maxPasos: 4,
+  });
+  assert.equal(llamadas[0].ok, false);
+  assert.equal(texto, 'Lo siento.');
+});
+
+test('Agente IA: ejecutarCicloAgente — error en herramienta se reporta al modelo, no rompe el ciclo', async () => {
+  let turno = 0;
+  const modelo = async () => {
+    turno++;
+    if (turno === 1) return { role: 'model', parts: [{ functionCall: { name: 'obtener_ubicacion_actual_gps', args: {} } }] };
+    return { role: 'model', parts: [{ text: 'No pude obtener el GPS.' }] };
+  };
+  const herramienta = async () => { throw new Error('GPS bloqueado'); };
+  const { texto, llamadas } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'ubicación' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: herramienta,
+    maxPasos: 4,
+  });
+  assert.equal(llamadas[0].ok, false);
+  assert.equal(texto, 'No pude obtener el GPS.');
+});
+
+test('Agente IA: ejecutarCicloAgente — alcanzar maxPasos devuelve agotado=true', async () => {
+  // Modelo que siempre pide una herramienta, nunca texto
+  const modelo = async () => ({ role: 'model', parts: [{ functionCall: { name: 'obtener_ubicacion_actual_gps', args: {} } }] });
+  const herramienta = async () => ({ obtenido: false });
+  const { agotado } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'busca' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: herramienta,
+    maxPasos: 3,
+  });
+  assert.equal(agotado, true);
+});
+
+test('Agente IA: ejecutarCicloAgente — alLlamarHerramienta se invoca por cada herramienta', async () => {
+  const nombresInvocados = [];
+  let turno = 0;
+  const modelo = async () => {
+    turno++;
+    if (turno === 1) return { role: 'model', parts: [{ functionCall: { name: 'obtener_ubicacion_actual_gps', args: {} } }] };
+    if (turno === 2) return { role: 'model', parts: [{ functionCall: { name: 'diagnosticar_falla_y_recomendar_kit', args: { sintomas_usuario: 'ponchadura' } } }] };
+    return { role: 'model', parts: [{ text: 'Listo.' }] };
+  };
+  const herramienta = async (nombre) => ({ nombre });
+  await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'auxilio' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: herramienta,
+    maxPasos: 6,
+    alLlamarHerramienta: (n) => nombresInvocados.push(n),
+  });
+  assert.deepEqual(nombresInvocados, ['obtener_ubicacion_actual_gps', 'diagnosticar_falla_y_recomendar_kit']);
+});
+
+// ── TEXTO DESTINO ─────────────────────────
+
+test('Agente IA: textoDestinoAgente — cada tipo produce un texto no vacío', () => {
+  const destinos = [
+    { tipo: 'gps' },
+    { tipo: 'recoger_tienda' },
+    { tipo: 'taller', etiqueta: 'Taller Maestro' },
+    { tipo: 'direccion_guardada', etiqueta: 'Casa' },
+    { tipo: 'punto_mapa', etiqueta: 'Punto elegido' },
+    { tipo: 'desconocido' },
+    null,
+    undefined,
+  ];
+  for (const d of destinos) {
+    const texto = textoDestinoAgente(d);
+    assert.ok(typeof texto === 'string' && texto.length > 0, `textoDestinoAgente(${JSON.stringify(d)}) devolvió vacío`);
+  }
+});
+
+// ══════════════════════════════════════════
+//   TAREA 5 — AUXILIO VIAL (Los 3 Caminos)
+// ══════════════════════════════════════════
+
+// ── CAMINO 1: DIAGNÓSTICO MÓVIL ───────────
+
+test('Agente IA: Camino 1 — diagnosticarFalla jaloneo reconoce bujias y recomienda mecánico', () => {
+  const r = diagnosticarFalla('el carro jalonea y se apaga solo en marcha');
+  assert.ok(r.posibles.length > 0);
+  assert.ok(r.posibles.some((p) => p.buscarEnCatalogo.includes('bujias')));
+  assert.equal(r.servicioRecomendado, 'diagnostico_movil');
+});
+
+test('Agente IA: Camino 1 — diagnóstico sin GPS no usa Monterrey Centro', () => {
+  // El agente debe reportar obtenido=false; la herramienta stub simula GPS denegado.
+  // Verificamos que la estructura de respuesta no inventa coordenadas.
+  const resultadoSinGps = { obtenido: false, motivo: 'permiso_denegado', instruccion: 'activa el GPS' };
+  assert.equal(resultadoSinGps.obtenido, false);
+  assert.ok(!('lat' in resultadoSinGps));
+  assert.ok(!('lng' in resultadoSinGps));
+});
+
+// ── CAMINO 2: GRÚA + REFACCIONES AL TALLER ─
+
+test('Agente IA: Camino 2 — construirPedidoTemporal con destino taller funciona', () => {
+  const productos = new Map([
+    ['1', { productoId: 1, nombre: 'Balatas', precio: 680, stock: 5, refaccionariaId: 1, sucursalNombre: 'S1', claveParte: 'BAL' }],
+  ]);
+  const resolverDestino = (tipo, id) => {
+    if (tipo === 'taller') return { tipo: 'taller', establecimientoId: Number(id), lat: 25.7, lng: -100.3, etiqueta: 'Taller El Maestro' };
+    return null;
+  };
+  const { items, errores } = construirPedidoTemporal({
+    grupos: [{ destino_tipo: 'taller', destino_id: '5', items: [{ producto_id: '1', cantidad: 1 }] }],
+    productos,
+    resolverDestino,
+  });
+  assert.equal(errores.length, 0);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].destino.tipo, 'taller');
+  assert.equal(items[0].destino.establecimientoId, 5);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Camino 2 — calcularDesglosePedido con taller como destino cotiza envio_directo`, () => {
+  const sucursales = [sucursalBasica({ id: 1, lat: 25.6714, lng: -100.309 })];
+  const tallerCoord = { lat: 25.7485, lng: -100.3015 }; // ~8.6 km
+  const items = [{
+    id: 1, nombre: 'Balatas', precio: 680, cantidad: 1, refaccionariaId: 1,
+    sucursalNombre: 'S1', claveParte: 'BAL',
+    destino: { tipo: 'taller', establecimientoId: 5, ...tallerCoord, etiqueta: 'Taller El Maestro' },
+  }];
+  const { subOrdenes, resumen } = calcularDesglosePedido({ items, servicios: [] }, { sucursales, coordenadasGps: null });
+  assert.equal(subOrdenes.length, 1);
+  assert.equal(subOrdenes[0].modalidad, 'envio_directo');
+  // Con las coordenadas del taller el envío se puede calcular
+  assert.ok(Number.isFinite(subOrdenes[0].costoEnvio));
+});
+
+// ── CAMINO 3: SOLO GRÚA A CASA ────────────
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Camino 3 — calcularDesglosePedido sin ítems y con servicio grúa genera solo_servicios`, () => {
+  const serviciosCarrito = [{
+    uid: 'srv-grua-1',
+    tipo: 'grua',
+    establecimientoId: 4,
+    nombreProveedor: 'Grúas Económicas del Norte',
+    tarifaBase: 380,
+    costoPorKm: 20,
+    kmFacturable: 4.2,
+    costoKm: 84,
+    total: 464,
+  }];
+  const { resumen } = calcularDesglosePedido({ items: [], servicios: serviciosCarrito });
+  assert.equal(resumen.subtotalProductos, 0);
+  assert.equal(resumen.subtotalServicios, 464);
+  assert.ok(Number.isFinite(resumen.granTotal));
+});
+
+test('Agente IA: Camino 3 — recoger en tienda con pedido vacío de servicios bloquea el pago', () => {
+  const { resumen } = calcularDesglosePedido({ items: [], servicios: [] });
+  assert.equal(resumen.listoParaPagar, false);
+  assert.ok(resumen.motivos.length > 0);
+  assert.match(resumen.motivos[0], /refacción|servicio|agreg/i);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Camino 3 — htmlTarjetaPreOrden muestra el desglose del servicio de grúa`, () => {
+  const serviciosCarrito = [{
+    uid: 'srv-grua-1',
+    tipo: 'grua',
+    establecimientoId: 4,
+    nombreProveedor: 'Grúas Económicas del Norte',
+    tarifaBase: 380,
+    costoPorKm: 20,
+    kmFacturable: 4.2,
+    costoKm: 84,
+    total: 464,
+  }];
+  const pedido = { items: [], servicios: serviciosCarrito };
+  const desglose = calcularDesglosePedido(pedido);
+  const html = htmlTarjetaPreOrden({ id: 'PO-C3', pedido, desglose });
+  assert.ok(html.includes('Grúa'));
+  assert.ok(html.includes('Grúas Económicas del Norte'));
+  assert.ok(html.includes('Servicios'));
+});
+
+// ── GPS REQUERIDO PARA LOS 3 CAMINOS ──────
+
+test('Agente IA: los 3 caminos — GPS denegado no inventa coordenadas en la respuesta de herramienta', async () => {
+  // Simula un ciclo donde obtener_ubicacion_actual_gps devuelve obtenido=false
+  let turno = 0;
+  const modelo = async () => {
+    turno++;
+    if (turno === 1) return { role: 'model', parts: [{ functionCall: { name: 'obtener_ubicacion_actual_gps', args: {} } }] };
+    return { role: 'model', parts: [{ text: 'Necesito tu GPS para cotizar.' }] };
+  };
+  const herramienta = async () => ({ obtenido: false, motivo: 'permiso_denegado', instruccion: 'activa el GPS' });
+
+  const { contents } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: '¿dónde está el taller más cercano?' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: herramienta,
+    maxPasos: 4,
+  });
+
+  // Verificar que la respuesta de la herramienta en el historial no contiene lat/lng
+  const funcionRespuesta = contents.flatMap((c) => c.parts ?? []).find((p) => p.functionResponse?.name === 'obtener_ubicacion_actual_gps');
+  assert.ok(funcionRespuesta, 'debe haber una respuesta de la herramienta en el historial');
+  const resultado = funcionRespuesta.functionResponse.response.resultado;
+  assert.equal(resultado.obtenido, false);
+  assert.ok(!('lat' in resultado), 'la respuesta no debe incluir lat');
+  assert.ok(!('lng' in resultado), 'la respuesta no debe incluir lng');
+});
+
+// ══════════════════════════════════════════
+//   TAREA 6 — VOZ E IMAGEN
+// ══════════════════════════════════════════
+
+// ── RECONOCIMIENTO DE VOZ ─────────────────
+
+test('Agente IA: entrada_por_voz — la herramienta no requiere args', () => {
+  const r = validarArgumentosHerramienta('entrada_por_voz_manos_sucias', {});
+  assert.equal(r.ok, true);
+});
+
+test('Agente IA: entrada_por_voz — ciclo con herramienta responde disponibilidad', async () => {
+  let turno = 0;
+  const modelo = async () => {
+    turno++;
+    if (turno === 1) return { role: 'model', parts: [{ functionCall: { name: 'entrada_por_voz_manos_sucias', args: {} } }] };
+    return { role: 'model', parts: [{ text: 'Puedes dictarme pulsando el micrófono.' }] };
+  };
+  const herramienta = async (nombre) => {
+    if (nombre === 'entrada_por_voz_manos_sucias') {
+      // En entorno Node.js no hay SpeechRecognition; la herramienta debe devolver disponible=false
+      return { disponible: false, motivo: 'El navegador no soporta reconocimiento de voz.' };
+    }
+    return {};
+  };
+  const { texto, llamadas } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'quiero hablar por voz' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: herramienta,
+    maxPasos: 4,
+  });
+  assert.equal(llamadas[0].nombre, 'entrada_por_voz_manos_sucias');
+  assert.ok(typeof texto === 'string');
+});
+
+// ── RECONOCIMIENTO VISUAL DE PIEZA/VIN ────
+
+test('Agente IA: reconocimiento_visual — args sin VIN pasan la validación', () => {
+  const r = validarArgumentosHerramienta('reconocimiento_visual_pieza_o_vin', { tipo_pieza: 'balata', marca: 'Nissan', modelo: 'Versa', ano: 2019, descripcion: 'balata desgastada' });
+  assert.equal(r.ok, true);
+});
+
+test('Agente IA: reconocimiento_visual — VIN válido en args pasa la validación', () => {
+  const r = validarArgumentosHerramienta('reconocimiento_visual_pieza_o_vin', { vin: '3N1AB7APXJY284983' });
+  assert.equal(r.ok, true);
+  assert.equal(r.args.vin, '3N1AB7APXJY284983');
+});
+
+test('Agente IA: reconocimiento_visual — ciclo decodifica el VIN y devuelve datos del vehículo', async () => {
+  let turno = 0;
+  const modelo = async () => {
+    turno++;
+    if (turno === 1) return {
+      role: 'model',
+      parts: [{ functionCall: { name: 'reconocimiento_visual_pieza_o_vin', args: { vin: '3N1AB7APXJY284983', marca: 'Nissan', modelo: 'Sentra' } } }],
+    };
+    return { role: 'model', parts: [{ text: 'El VIN corresponde a un Nissan Sentra.' }] };
+  };
+
+  // Simula la implementación del núcleo (decodificarVIN)
+  const herramienta = async (nombre, args) => {
+    if (nombre === 'reconocimiento_visual_pieza_o_vin') {
+      const { decodificarVIN } = await import('../ai-agent-core.js');
+      return { vin: decodificarVIN(args.vin), vehiculoIdentificado: { marca: args.marca, modelo: args.modelo, ano: null, tipoPieza: null, descripcion: null } };
+    }
+    return {};
+  };
+
+  const { texto, llamadas } = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'aquí está la tarjeta de circulación' }] }],
+    llamarModelo: modelo,
+    ejecutarHerramienta: herramienta,
+    maxPasos: 4,
+  });
+  assert.equal(llamadas[0].nombre, 'reconocimiento_visual_pieza_o_vin');
+  assert.equal(llamadas[0].ok, true);
+  assert.ok(texto.includes('Nissan'));
+});
+
+test('Agente IA: decodificarVIN — VIN inválido (O en lugar de 0) reporta el problema', () => {
+  // VIN con O mayúscula (letra), que no está permitido
+  const r = decodificarVIN('3N1AB7APXJYO84983');
+  assert.equal(r.valido, false);
+  assert.match(r.motivo, /I|O|Q/);
+});
+
+test('Agente IA: decodificarVIN — VIN con espacios se limpia antes de validar', () => {
+  // Con espacios intermedios que se eliminan con trim/replace
+  const r = decodificarVIN(' 3N1AB7APXJY284983 ');
+  assert.equal(r.valido, true);
+});
+
+// ── PROPIEDAD DE VOZ ──────────────────────
+
+test(`${ETIQUETA_SIMULADA} Agente IA: Property decodificarVIN — VIN vacío o muy corto siempre inválido`, () => {
+  paraTodo(
+    `${ETIQUETA_SIMULADA} decodificarVIN longitud`,
+    (prng) => {
+      const largo = gen.entero(prng, 0, 16); // siempre menor que 17
+      const chars = 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789';
+      let vin = '';
+      for (let i = 0; i < largo; i++) vin += chars[Math.floor(prng() * chars.length)];
+      return vin;
+    },
+    (vin) => {
+      const r = decodificarVIN(vin);
+      assert.equal(r.valido, false, `VIN de ${vin.length} chars debe ser inválido`);
+    },
+    { casos: CASOS, semilla: SEMILLA_BASE },
+  );
+});

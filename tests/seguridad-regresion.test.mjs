@@ -1,0 +1,77 @@
+/* ============================================
+   AUTOTECH PRO — tests/seguridad-regresion.test.mjs
+   Invariantes de seguridad del frontend y de las migraciones RLS.
+   ============================================
+   Cada prueba fija una corrección de la auditoría 2026-11-02 para que no
+   vuelva a colarse: secretos en el navegador, rol decidido por el cliente,
+   datos inventados presentados como reales y políticas RLS `true`.
+   ============================================ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const leer = (relativa) => fs.readFileSync(path.join(RAIZ, relativa), 'utf8');
+
+const MODULOS_NAVEGADOR = fs.readdirSync(RAIZ).filter((n) => n.endsWith('.js'));
+
+test('[seguridad] ningún archivo del navegador contiene claves de Google/Gemini ni service_role', () => {
+  const patrones = [
+    /AIza[0-9A-Za-z_-]{20,}/, // clave clásica de Google API
+    /AQ\.[0-9A-Za-z_-]{20,}/, // clave de Google AI Studio
+    /x-goog-api-key/i,
+    /service_role/,
+    /sb_secret_/,
+  ];
+  for (const archivo of [...MODULOS_NAVEGADOR, 'index.html']) {
+    const fuente = leer(archivo);
+    for (const patron of patrones) {
+      assert.doesNotMatch(fuente, patron, `${archivo} contiene ${patron}`);
+    }
+  }
+});
+
+test('[seguridad] el agente IA llama al modelo solo a través de la Edge Function asesor-ia', () => {
+  const agente = leer('ai-agent.js');
+  assert.doesNotMatch(agente, /generativelanguage\.googleapis\.com/);
+  assert.doesNotMatch(agente, /CONFIG_IA/);
+  assert.match(agente, /\/functions\/v1\/asesor-ia/);
+  assert.match(agente, /Authorization: `Bearer \$\{session\.access_token\}`/);
+});
+
+test('[autorización] el rol se lee de profiles, no de user_metadata, y no hay cambio de rol en el cliente', () => {
+  const auth = leer('auth.js');
+  assert.doesNotMatch(auth, /user_metadata\?*\.role/);
+  assert.doesNotMatch(auth, /cambiarRolTemporal/);
+  assert.match(auth, /from\('profiles'\)\s*\.select\('rol'\)/);
+  const html = leer('index.html');
+  assert.doesNotMatch(html, /cambiarRolTemporal/);
+  assert.doesNotMatch(html, /id="reg-role"/);
+});
+
+test('[dependencias] supabase-js está fijado a una versión exacta', () => {
+  const html = leer('index.html');
+  assert.doesNotMatch(html, /@supabase\/supabase-js@2"/);
+  assert.match(html, /@supabase\/supabase-js@\d+\.\d+\.\d+\//);
+});
+
+test('[producto] sin catálogo ficticio ni datos comerciales inventados', () => {
+  assert.doesNotMatch(leer('app.js'), /MOCK_PRODUCTS/);
+  const config = leer('config-publica.js');
+  // Los datos comerciales los valida el propietario; mientras tanto son null.
+  assert.match(config, /politicaGarantia:\s*null/);
+  assert.doesNotMatch(config, /1234 5678|AUT123456/);
+});
+
+test('[RLS] la migración de endurecimiento no deja políticas con true ni roles anon en datos privados', () => {
+  const sql = leer('supabase/migrations/20261102_endurecimiento_rls.sql');
+  assert.doesNotMatch(sql, /USING\s*\(\s*true\s*\)/i);
+  assert.doesNotMatch(sql, /WITH CHECK\s*\(\s*true\s*\)/i);
+  assert.doesNotMatch(sql, /propietario_id IS NULL/i);
+  assert.match(sql, /DROP POLICY IF EXISTS "Acceso a mensajes_chat"/);
+  assert.match(sql, /CREATE TRIGGER trg_proteger_rol_perfil/);
+  assert.match(sql, /REVOKE EXECUTE ON FUNCTION public\.reducir_stock_producto/);
+});

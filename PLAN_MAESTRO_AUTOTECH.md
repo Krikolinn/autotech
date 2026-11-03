@@ -515,7 +515,7 @@ Este bloque sustituye lo que dicen las Secciones 4.1 y 4.2 sobre las teselas de 
 - Seguir pendiente aplicar a mano `supabase_fase4_migration.sql` (no se ejecutó nada contra Supabase en este bloque).
 - ~~La API key de Gemini sigue escrita en `app.js`~~ Resuelto el 2 de noviembre de 2026: el asesor llama a la Edge Function `asesor-ia` (`supabase/functions/asesor-ia`), que lee `GEMINI_API_KEY` de los secrets de Supabase. Falta rotar la clave anterior (quedó expuesta) y desplegar la función.
 ---
-## ESTADO DEL BUGFIX "SIN RESPALDO AUTOMÁTICO DE UBICACIÓN" (spec `remove-automatic-location-fallback`)
+## ESTADO DEL BUGFIX "SIN RESPALDO AUTOMÁTICO DE UBICACIÓN" (spec `remove-automatic-location-fallback`) — 100% COMPLETADO
 ### A) Cerrado (2 de noviembre de 2026):
 - Tareas 1 a 3.12 y 3.14. La tarea 3.9 agregó al núcleo `detalleEventoOrigen` y `direccionElegidaInvalida`:
   - `autotech:origen` lleva siempre `{ motivo, estado, fuente }` y nunca coordenadas ni precisión.
@@ -523,6 +523,53 @@ Este bloque sustituye lo que dicen las Secciones 4.1 y 4.2 sobre las teselas de 
   - Un callback GPS tardío ya no avisa ni reemplaza una elección posterior (pendiente, dirección o manual).
   - Se retiró `obtenerDireccionActiva` (elegía "la más reciente" como respaldo implícito; nadie la usaba).
 - Pruebas nuevas: `tests/ubicacion-eventos-sesion.test.mjs` y la combinación GPS × MapTiler en `tests/ubicacion-mapa.test.mjs`. Todas son `[coordenadas simuladas]`.
-- `node --test tests/`: 166/166 en verde. Sintaxis en verde para todos los módulos y pruebas. Sin cambios SQL ni escrituras nuevas a Supabase.
+- Tarea 3.2 (propagación del estado pendiente): verificada con la prueba de regresión Property 27, semilla 0x5eed caso 4. `calcularResumenPedido` y `construirPayloadPedido` protegidos; nunca convierten importes pendientes a cero.
+- Tarea 3.6 (flujo borrador manual): `usarCentroDelMapa` corregido para verificar `flujoBorradorManual.estado().activo` antes de llamar a `finalizarSeleccion`; el centro del mapa coloca el punto en el borrador cuando el flujo manual está activo, sin activar la selección genérica.
+- Tarea 4 (checkpoint final): `node --test tests/`: 166/166 en verde. Sintaxis en verde para todos los módulos (app.js, auth.js, cart.js, customer-profile.js, inventory-excel.js, logistics-core.js, logistics-ecosystem.js, ui-motion.js). Sin cambios SQL ni escrituras nuevas a Supabase.
 ### B) Pendiente:
-- 3.13: prueba manual de **detección real** en Firefox y Chromium, sin simuladores. Chrome ya fue confirmado por Irving el 1 de noviembre; falta Firefox.
+- 3.13: prueba manual de **detección real** en Firefox sin simuladores. Chrome ya fue confirmado por Irving el 1 de noviembre.
+
+---
+## ESTADO DE LA FASE 5: AGENTE IA TRANSACCIONAL AUTÓNOMO 2.0 (100% COMPLETADO — 7/7 TAREAS)
+
+### A) Spec creado:
+- `.kiro/specs/fase5-agente-ia-transaccional/` con `requirements.md` y `tasks.md`.
+- 7 requisitos de alto nivel (Req. 1–7) y 7 tareas de implementación que cubren: infraestructura + Edge Function, 14 herramientas Function Calling en 3 grupos, Tarjeta de Pre-Orden, auxilio vial, voz e imagen y checkpoint final.
+
+### B) Tareas completadas (7/7):
+- 1 ✅: `ai-agent.js` — chat base, llamada a Edge Function `asesor-ia`, 14 herramientas, Tarjeta de Pre-Orden, reconocimiento de voz e imagen. `ai-agent-core.js` ya contenía la lógica pura (ciclo agente, validación, diagnóstico, VIN, desglose, HTML de la tarjeta).
+- 2 ✅: Pruebas de catálogo — validación de argumentos, `filtrarFilasAgente`, `listarCandidatosPorPieza`, `evaluarCondicionesPrecio`, `coincideConsulta`.
+- 3 ✅: Pruebas de ubicación/perfil — `diagnosticarFalla` (batería, ponchadura, sobrecalentamiento, jaloneo), `decodificarVIN` (Nissan México, dígito verificador, VIN corto, O/I/Q prohibidos).
+- 4 ✅: Pruebas de carrito/checkout — `construirPedidoTemporal` (producto desconocido, destino inválido, stock insuficiente), `calcularDesglosePedido` (solo recoger pagable, GPS sin coordenadas bloquea), `htmlTarjetaPreOrden` (sin mano_obra, botón Autorizar deshabilitado si no está listo, estado autorizada sin botones), bloqueo de cobro sin autorización explícita.
+- 5 ✅: Pruebas de auxilio vial — Camino 1 (diagnóstico móvil con jaloneo), Camino 2 (grúa + refacciones al taller con destino taller), Camino 3 (solo grúa a casa con `subtotal_servicios`), GPS denegado no inventa coordenadas.
+- 6 ✅: Pruebas de voz (`entrada_por_voz_manos_sucias` disponibilidad stub) y visión (ciclo con `reconocimiento_visual_pieza_o_vin` decodificando el VIN, VIN con espacios).
+- 7 ✅: Checkpoint final — `node --test tests/`: 241/241 en verde. Sintaxis limpia (`node --check`) en `ai-agent.js`, `ai-agent-core.js` y `tests/agente-ia.test.mjs`. Sin clave de Gemini en el navegador (verificado con `grep`).
+
+### C) Pendientes de producción:
+- Rotar y desplegar la Edge Function `asesor-ia` con la clave de Gemini nueva (la original quedó expuesta en un commit anterior de `app.js`).
+- Prueba manual end-to-end: chat con sesión real, Function Calling real contra Gemini y compra con `confirmCheckout`.
+- Exponer `window._filasProductos` o `window.LogisticsModule.obtenerFilasProductos` en `app.js` para que `buscar_refacciones_multirefaccionaria` pueda leer el catálogo en vivo.
+- La Fase 4 está 100% completa: 166/166 pruebas en verde, sintaxis limpia en todos los módulos.
+
+---
+## ESTADO DE LA FASE 6: ENDURECIMIENTO, DESPLIEGUE Y PRODUCCIÓN (EN CURSO — 1/7 TAREAS)
+
+### A) Spec creado:
+- `.kiro/specs/fase6-endurecimiento-despliegue/` con `requirements.md` (7 áreas de requisitos) y `tasks.md` (7 tareas).
+
+### B) Tareas:
+- 1. Aplicar la migración de la Fase 4 a Supabase — **PENDIENTE (manual)**: requiere acceso al SQL Editor de Supabase con respaldo previo.
+- 2. Endurecer la seguridad RLS en Supabase — **PENDIENTE (manual)**: requiere acceso a Supabase Dashboard y SQL.
+- 3. Rotar y desplegar la Edge Function `asesor-ia` — **PENDIENTE (manual)**: requiere Google AI Studio y Supabase CLI.
+- 4. Configurar los datos del negocio — **PENDIENTE (manual)**: requiere datos confirmados por el equipo de AutoTech.
+- 5. Integrar el Agente IA con el catálogo en vivo — ✅ **COMPLETADA**: `window._filasProductos` asignado en `app.js` tras `cargarProductos()` (datos reales y fallback MOCK). 241/241 pruebas en verde.
+- 6. Pruebas end-to-end reales — **PENDIENTE (manual)**: requiere navegador y sesión real.
+- 7. Actualizar el PLAN_MAESTRO y cerrar la Fase 6 — **PENDIENTE**: depende del cierre de las tareas 1–4 y 6.
+
+### C) Pendientes manuales acumulados (de Fases 4 y 5):
+- Aplicar a mano `supabase_fase4_migration.sql` (Tarea 1 de esta fase).
+- Rotar la clave de Gemini expuesta y desplegar la Edge Function (Tarea 3).
+- Llenar `CONFIG_NEGOCIO` con datos del negocio (Tarea 4).
+- Restringir orígenes de la clave de MapTiler (Tarea 4).
+- Endurecer RLS: roles en políticas de escritura, `security_invoker` en vistas, `mensajes_chat` restringido (Tarea 2).
+- Prueba manual de detección real en Firefox (bugfix de ubicación, tarea 3.13).

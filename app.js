@@ -29,8 +29,8 @@ import { animarContador } from './ui-motion.js';
 import { CONFIG_NEGOCIO } from './config-publica.js';
 
 // ── SUPABASE INIT ──────────────────────────
-const SUPABASE_URL      = 'https://uiizllxjrsstefjesmny.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpaXpsbHhqcnNzdGVmamVzbW55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQ5MDYsImV4cCI6MjEwNDY3MDkwNn0.NwIZf1pwpDUpEfdP7_Gb0D4rlC-EpmMKp14dsByAyqc';
+export const SUPABASE_URL = 'https://uiizllxjrsstefjesmny.supabase.co';
+export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpaXpsbHhqcnNzdGVmamVzbW55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQ5MDYsImV4cCI6MjEwNDY3MDkwNn0.NwIZf1pwpDUpEfdP7_Gb0D4rlC-EpmMKp14dsByAyqc';
 // La clave de Gemini NO vive en el navegador: el asesor llama a la Edge Function `asesor-ia`
 // (supabase/functions/asesor-ia), que la lee de los secrets de Supabase.
 
@@ -328,20 +328,9 @@ let catalogoCargado        = false;
 // llega tarde no debe revertir una selección más reciente (pendiente, dirección, otra sesión).
 const gestorOrigen         = crearGestorUltimaSolicitud();
 let categoriaSeleccionada   = 'todas';
+// Precio máximo exacto fijado por el Agente IA (controlar_interfaz_catalogo); null = sin tope.
+let precioMaximoAgente      = null;
 
-// ── MOCK DATA FALLBACK ─────────────────────
-const MOCK_PRODUCTS = [
-  { id: 1, nombre: 'Balatas Delanteras Cerámicas', numero_parte: 'BAL-001-CER', categoria_id: 1, marca_vehiculo: 'Nissan Versa', modelo_ano: '2015-2023', precio: 450.00, stock: 15, imagen_url: 'https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?w=600' },
-  { id: 2, nombre: 'Amortiguadores Traseros', numero_parte: 'AMO-002-TRS', categoria_id: 2, marca_vehiculo: 'Chevrolet Aveo', modelo_ano: '2016-2022', precio: 1200.00, stock: 8, imagen_url: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=600' },
-  { id: 3, nombre: 'Filtro de Aceite Premium', numero_parte: 'FIL-003-ACE', categoria_id: 3, marca_vehiculo: 'Volkswagen Jetta', modelo_ano: '2014-2023', precio: 180.00, stock: 35, imagen_url: 'https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=600' },
-  { id: 4, nombre: 'Batería 12V 45Ah', numero_parte: 'BAT-004-12V', categoria_id: 4, marca_vehiculo: 'Ford Focus', modelo_ano: '2015-2021', precio: 1500.00, stock: 12, imagen_url: 'https://images.unsplash.com/photo-1593941707874-ef25b8b4a92b?w=600' },
-  { id: 5, nombre: 'Bomba de Gasolina Eléctrica', numero_parte: 'BOM-005-GAS', categoria_id: 5, marca_vehiculo: 'Toyota Corolla', modelo_ano: '2016-2023', precio: 950.00, stock: 6, imagen_url: 'https://images.unsplash.com/photo-1449130015084-2feae4327f90?w=600' },
-  { id: 6, nombre: 'Kit de Embrague Completo', numero_parte: 'EMB-006-KIT', categoria_id: 3, marca_vehiculo: 'Nissan Versa', modelo_ano: '2015-2020', precio: 2200.00, stock: 5, imagen_url: 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?w=600' },
-  { id: 7, nombre: 'Alternador 90A', numero_parte: 'ALT-007-90A', categoria_id: 4, marca_vehiculo: 'Chevrolet Aveo', modelo_ano: '2015-2022', precio: 1800.00, stock: 7, imagen_url: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=600' },
-  { id: 8, nombre: 'Rotores de Freno Ventilados', numero_parte: 'ROT-008-VEN', categoria_id: 1, marca_vehiculo: 'Volkswagen Jetta', modelo_ano: '2015-2023', precio: 680.00, stock: 10, imagen_url: 'https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=600' },
-  { id: 9, nombre: 'Bujías Iridium (Set 4)', numero_parte: 'BUJ-009-IRI', categoria_id: 3, marca_vehiculo: 'Ford Focus', modelo_ano: '2014-2021', precio: 320.00, stock: 22, imagen_url: 'https://images.unsplash.com/photo-1449130015084-2feae4327f90?w=600' },
-  { id: 10, nombre: 'Sensor de Oxígeno', numero_parte: 'SEN-010-OXI', categoria_id: 5, marca_vehiculo: 'Toyota Corolla', modelo_ano: '2015-2023', precio: 750.00, stock: 9, imagen_url: 'https://images.unsplash.com/photo-1593941707874-ef25b8b4a92b?w=600' }
-];
 
 // ── HERO COUNTERS ──────────────────────────
 // Real catalog figures (Req. 4.5): distinct Clave_Parte and distinct vehicle brands.
@@ -470,6 +459,7 @@ async function cargarProductos(retryCount = 0) {
 
     const filas = data || [];
     filasProductos = filas;
+    window._filasProductos = filas;  // Fase 6: catálogo en vivo para el Agente IA (ai-agent.js).
     console.log(`[AutoTech] ✅ ${filas.length} productos cargados desde Supabase`);
 
     await prepararOfertas();
@@ -498,19 +488,17 @@ async function cargarProductos(retryCount = 0) {
       return cargarProductos(retryCount + 1);
     }
     
-    // All retries failed - use fallback
-    console.error('[AutoTech] ❌ Todos los intentos fallaron. Usando datos MOCK temporales.');
-    console.warn('[AutoTech] ⚠️  MODO DESARROLLO: Mostrando 10 productos de ejemplo.');
-    console.warn('[AutoTech] 📝 Para producción, resuelve el problema de conexión a Supabase.');
-    
-    filasProductos = MOCK_PRODUCTS;
+    // Sin datos reales no se inventa catálogo: el agente y los filtros ven un catálogo vacío.
+    console.error('[AutoTech] ❌ Todos los intentos de cargar el catálogo fallaron:', err);
+    filasProductos = [];
+    window._filasProductos = [];
     sucursalesCatalogo = [];
     origenCliente = null;
     catalogoCargado = true;
     renderMarcas();
     actualizarChipMarca();
     window.ejecutarFiltros();
-    actualizarContadoresCatalogo(MOCK_PRODUCTS);
+    actualizarContadoresCatalogo([]);
     
     loader.innerHTML = `
       <div class="flex flex-col items-center gap-4 p-6 my-16 rounded-2xl glass-card max-w-md mx-auto">
@@ -518,12 +506,9 @@ async function cargarProductos(retryCount = 0) {
           <i class="fa-solid fa-triangle-exclamation text-amber-400 text-2xl" aria-hidden="true"></i>
         </div>
         <div class="text-center">
-          <p class="text-amber-400 text-sm font-bold mb-2">Modo Desarrollo Activo</p>
-          <p class="text-zinc-400 text-xs leading-relaxed mb-3">
-            No se pudo conectar a Supabase. Mostrando datos de ejemplo.
-          </p>
-          <p class="text-zinc-600 text-xs leading-relaxed">
-            Error: ${escapeHTML(err?.message ?? err)}
+          <p class="text-amber-400 text-sm font-bold mb-2">No pudimos cargar el catálogo</p>
+          <p class="text-zinc-400 text-xs leading-relaxed">
+            Revisa tu conexión a internet e intenta de nuevo. Si el problema continúa, el servicio puede estar en mantenimiento.
           </p>
         </div>
         <button type="button" onclick="location.reload()" class="btn-primary text-white text-xs font-bold px-5 py-2.5 rounded-xl flex items-center gap-2">
@@ -535,7 +520,7 @@ async function cargarProductos(retryCount = 0) {
     loader.classList.remove('hidden');
     grid.classList.add('hidden');
     
-    showToast('Usando datos de ejemplo (modo desarrollo)', 'warning', 5000);
+    showToast('No se pudo cargar el catálogo.', 'error', 5000);
     
     return false;
   }
@@ -718,6 +703,7 @@ window.ejecutarFiltros = function() {
     if (precio === 'economico') coincidePrecio = ref.precio < 800;
     else if (precio === 'medio') coincidePrecio = ref.precio >= 800 && ref.precio <= 1500;
     else if (precio === 'premium') coincidePrecio = ref.precio > 1500;
+    if (precioMaximoAgente !== null && !(ref.precio <= precioMaximoAgente)) coincidePrecio = false;
 
     const coincideTexto = !texto ||
       ref.nombre.toLowerCase().includes(texto) ||
@@ -729,7 +715,79 @@ window.ejecutarFiltros = function() {
   });
 
   renderCatalogo(resultados);
+  actualizarChipPrecioAgente();
 };
+
+function actualizarChipPrecioAgente() {
+  const chip = document.getElementById('chip-filtro-precio-agente');
+  const valor = document.getElementById('chip-filtro-precio-agente-valor');
+  if (chip) chip.classList.toggle('hidden', precioMaximoAgente === null);
+  if (valor) valor.textContent = precioMaximoAgente === null ? '' : formatearMXN(precioMaximoAgente);
+}
+
+/**
+ * Acceso del Agente IA (ai-agent.js) al catálogo: lecturas en copia y control de los filtros visibles.
+ * No expone setters de datos: el agente solo mueve filtros como lo haría la persona.
+ */
+window.AutoTechCatalogo = Object.freeze({
+  filas: () => filasProductos.map((f) => ({ ...f })),
+  sucursales: () => sucursalesCatalogo.map((s) => ({ ...s })),
+  origen: () => (origenCliente ? { ...origenCliente } : null),
+  /** Aplica filtros en pantalla. Devuelve lo que aplicó y lo que no pudo aplicar. */
+  aplicarFiltrosAgente: async function({ busqueda, vehiculo, precio_max, categoria_id, filtro_orden, limpiar } = {}) {
+    const aplicado = {};
+    const noAplicado = [];
+    const buscador = document.getElementById('search-input');
+    const selAuto = document.getElementById('filtro-auto');
+    const selPrecio = document.getElementById('filtro-precio');
+    if (limpiar) {
+      if (buscador) buscador.value = '';
+      if (selAuto) selAuto.value = 'todos';
+      if (selPrecio) selPrecio.value = 'todos';
+      precioMaximoAgente = null;
+      filtroMarcaPieza = null;
+      if (filtroSucursalId !== null) window.limpiarFiltroSucursal();
+      categoriaSeleccionada = 'todas';
+      aplicado.limpiar = true;
+    }
+    if (typeof busqueda === 'string' && buscador) { buscador.value = busqueda; aplicado.busqueda = busqueda; }
+    if (typeof vehiculo === 'string' && selAuto) {
+      const objetivo = vehiculo.toLowerCase();
+      const opcion = [...selAuto.options].find((o) => o.value !== 'todos'
+        && (objetivo.includes(o.value.toLowerCase()) || o.textContent.toLowerCase().split(/\s+/).some((p) => p.length > 3 && objetivo.includes(p))));
+      if (opcion) { selAuto.value = opcion.value; aplicado.vehiculo = opcion.textContent.trim(); }
+      else noAplicado.push(`El filtro de vehículos no tiene "${vehiculo}"`);
+    }
+    if (Number.isFinite(precio_max) && precio_max > 0) {
+      precioMaximoAgente = precio_max;
+      if (selPrecio) selPrecio.value = 'todos';
+      aplicado.precio_max = precio_max;
+    }
+    if (Number.isInteger(categoria_id)) {
+      const existe = document.querySelector(`.cat-pill[data-cat="${categoria_id}"]`);
+      if (existe) { categoriaSeleccionada = categoria_id; aplicado.categoria_id = categoria_id; }
+      else noAplicado.push(`No existe la categoría ${categoria_id}`);
+    }
+    if (filtro_orden && ['barato', 'rapida', 'recoger'].includes(filtro_orden)) {
+      const sel = document.getElementById('filtro-optimizacion');
+      if (sel) sel.value = filtro_orden;
+      await window.cambiarEstrategiaCatalogo(filtro_orden);
+      aplicado.filtro_orden = filtro_orden;
+    }
+    if (aplicado.categoria_id !== undefined) window.seleccionarCategoria(aplicado.categoria_id);
+    else if (limpiar) window.seleccionarCategoria('todas');
+    else window.ejecutarFiltros();
+    renderMarcas();
+    actualizarChipMarca();
+    document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const visibles = document.getElementById('contador-productos')?.innerText ?? '';
+    return { aplicado, noAplicado, resultadosVisibles: visibles };
+  },
+  limpiarPrecioAgente() {
+    precioMaximoAgente = null;
+    window.ejecutarFiltros();
+  },
+});
 
 // ── SELECTOR DE OPTIMIZACIÓN Y ORIGEN ──────
 window.cambiarEstrategiaCatalogo = async function(valor) {
@@ -1038,7 +1096,7 @@ window.toggleChat = function() {
   // Read synchronously: ui-motion.js defers the actual hiding only to animate the exit.
   const abierto = !modal.classList.contains('hidden');
   document.getElementById('btn-asesor-ia')?.setAttribute('aria-expanded', String(abierto));
-  if (abierto) cargarMensajes();
+  if (abierto) (window.AIAgentModule?.alAbrirChat ?? cargarMensajes)();
 };
 
 async function cargarMensajes() {
@@ -1120,6 +1178,8 @@ Instrucciones:
 }
 
 window.enviarMensaje = async function() {
+  // Fase 5: el Agente IA (ai-agent.js) atiende el chat cuando está cargado.
+  if (window.AIAgentModule?.enviarMensajeAgente) return window.AIAgentModule.enviarMensajeAgente();
   const input = document.getElementById('chat-input');
   const btn   = document.getElementById('chat-send-btn');
   const msg   = input.value.trim();

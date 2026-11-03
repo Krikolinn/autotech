@@ -9,7 +9,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- Supabase SDK -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 
   <!-- Font Awesome -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -160,7 +160,7 @@
 
         <!-- Floating badges (#hero-badge-red: fallback text without a number until the ecosystem loads) -->
         <ul class="hero-badges" aria-label="Servicios de AutoTech Pro">
-          <li class="hero-badge"><span aria-hidden="true">⚡</span> <span class="hero-badge__texto">Entrega Auxilio Vial en 25 min</span></li>
+          <li class="hero-badge"><span aria-hidden="true">⚡</span> <span class="hero-badge__texto">Grúa y servicio móvil cotizados por distancia</span></li>
           <li id="hero-badge-red" class="hero-badge"><span aria-hidden="true">🏭</span> <span class="hero-badge__texto">Refaccionarias y Talleres en Vivo</span></li>
           <li class="hero-badge"><span aria-hidden="true">🤖</span> <span class="hero-badge__texto">Agente IA Autónomo</span></li>
         </ul>
@@ -251,6 +251,14 @@
             <i class="fa-solid fa-tag text-[10px]" aria-hidden="true"></i>
             <span>Marca: <span id="chip-filtro-marca-nombre"></span></span>
             <button type="button" onclick="window.limpiarFiltroMarca()" class="text-orange-300 hover:text-white" aria-label="Quitar filtro de marca">
+              <i class="fa-solid fa-xmark text-[10px]"></i>
+            </button>
+          </span>
+          <span id="chip-filtro-precio-agente" class="hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-bold text-orange-300"
+            style="background:rgba(249,115,22,0.1);border:1px solid rgba(249,115,22,0.3);">
+            <i class="fa-solid fa-robot text-[10px]" aria-hidden="true"></i>
+            <span>Hasta <span id="chip-filtro-precio-agente-valor"></span> (Agente IA)</span>
+            <button type="button" onclick="window.AutoTechCatalogo.limpiarPrecioAgente()" class="text-orange-300 hover:text-white" aria-label="Quitar el precio máximo del Agente IA">
               <i class="fa-solid fa-xmark text-[10px]"></i>
             </button>
           </span>
@@ -388,11 +396,6 @@
           class="btn-green flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
           <i class="fa-solid fa-plus"></i>
           Dar de Alta Nueva Refacción
-        </button>
-        <button onclick="window.AuthModule?.cambiarRolTemporal('empleado')"
-          class="btn-secondary flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-zinc-300">
-          <i class="fa-solid fa-user-gear"></i>
-          Cambiar Rol
         </button>
       </div>
     </div>
@@ -638,14 +641,7 @@
           <input type="password" id="reg-pass" placeholder="Contraseña (mín. 6 caracteres)"
             class="search-input w-full pl-10 pr-4 py-3 rounded-xl text-sm placeholder-zinc-600">
         </div>
-        <div class="input-wrapper">
-          <i class="fa-solid fa-id-badge input-icon"></i>
-          <select id="reg-role" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm cursor-pointer">
-            <option value="cliente"  class="bg-zinc-900">Cliente</option>
-            <option value="empleado" class="bg-zinc-900">Empleado</option>
-          </select>
-          <i class="fa-solid fa-chevron-down select-arrow"></i>
-        </div>
+        <p class="text-[11px] text-zinc-500 leading-snug">Las cuentas nuevas son de cliente. El acceso de personal o de negocio lo asigna un administrador de AutoTech.</p>
         <button id="reg-btn-submit" onclick="window.AuthModule.register()"
           class="btn-green w-full text-white font-bold py-3 rounded-xl text-sm mt-1 flex items-center justify-center gap-2">
           <i class="fa-solid fa-user-plus"></i>
@@ -1599,6 +1595,7 @@
       ['ProfileModule', './customer-profile.js'],
       ['ERPModule', './inventory-excel.js'],
       ['LogisticsModule', './logistics-ecosystem.js'],
+      ['AIAgentModule', './ai-agent.js'],
     ];
     const resultados = await Promise.allSettled(MODULOS.map(([, ruta]) => import(ruta)));
     resultados.forEach((resultado, i) => {
@@ -1615,7 +1612,6 @@
       toggleAuthModal: ['AuthModule', 'toggleAuthModal'],
       toggleAccountModal: ['AuthModule', 'toggleAccountModal'],
       logout: ['AuthModule', 'logout'],
-      cambiarRolTemporal: ['AuthModule', 'cambiarRolTemporal'],
       toggleCart: ['CartModule', 'toggleCart'],
       addToCart: ['CartModule', 'addToCart'],
       confirmCheckout: ['CartModule', 'confirmCheckout'],

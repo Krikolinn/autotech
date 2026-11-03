@@ -32,7 +32,7 @@ async function syncUserProfile(user) {
       id: user.id,
       email: user.email,
       full_name: user.user_metadata?.full_name || user.email.split('@')[0],
-      rol: user.user_metadata?.role || 'cliente',
+      // `rol` no se envía: lo asigna y protege la base (trigger trg_proteger_rol_perfil).
       updated_at: new Date().toISOString()
     };
     
@@ -111,7 +111,6 @@ export async function register() {
   const name     = document.getElementById('reg-name').value.trim();
   const email    = document.getElementById('reg-email').value.trim();
   const password = document.getElementById('reg-pass').value.trim();
-  const role     = document.getElementById('reg-role').value;
   const btn      = document.getElementById('reg-btn-submit');
 
   if (!name || !email || !password) { showToast('Completa todos los campos', 'warning'); return; }
@@ -123,7 +122,7 @@ export async function register() {
     const { data, error } = await supabaseClient.auth.signUp({
       email,
       password,
-      options: { data: { full_name: name, role } }
+      options: { data: { full_name: name } }
     });
     if (error) throw error;
 
@@ -156,11 +155,28 @@ export async function logout() {
 }
 
 // ── RESOLVE ROLE ───────────────────────────
+// Rol autorizado = public.profiles.rol (RLS + trigger impiden autoasignarlo).
+// user_metadata lo escribe el propio usuario al registrarse, así que NO es fuente de verdad.
+async function leerRolAutorizado(user) {
+  const { data, error } = await supabaseClient
+    .from('profiles')
+    .select('rol')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (error) {
+    console.error('[Auth] No se pudo leer el rol del perfil; se trata como cliente:', error);
+    return 'cliente';
+  }
+  return data?.rol || 'cliente';
+}
+
 export async function resolveUserRole(user) {
   currentUser = user;
-  // Role stored in user_metadata (set at registration)
-  const meta = user.user_metadata || {};
-  currentRole = meta.role || 'cliente';
+  currentRole = 'cliente';
+  const rol = await leerRolAutorizado(user);
+  // Otra sesión pudo empezar o terminar mientras se leía el perfil.
+  if (currentUser?.id !== user.id) return;
+  currentRole = rol;
   updateNavUI(user, currentRole);
   updateAdminPanel(currentRole);
   enableChat();
@@ -335,40 +351,5 @@ export function setButtonLoading(btn, loading, html) {
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>' + html;
   } else {
     btn.innerHTML = html;
-  }
-}
-
-// ── DEVELOPMENT TESTING: ROLE SWITCHING ────
-export function cambiarRolTemporal(nuevoRol) {
-  // Check if user is logged in
-  if (!currentUser) {
-    showToast('Debes iniciar sesión primero', 'warning');
-    console.warn('[Auth] 🧪 Role change attempted without logged in user');
-    return;
-  }
-
-  console.log(`[Auth] 🧪 Changing temporary role to: ${nuevoRol}`);
-  
-  // Update current role
-  currentRole = nuevoRol;
-  
-  // Update navigation UI with new role
-  updateNavUI(currentUser, nuevoRol);
-  
-  // Update admin panel visibility
-  updateAdminPanel(nuevoRol);
-  
-  // Show info toast
-  showToast(`Rol temporalmente cambiado a: ${nuevoRol}`, 'info');
-  
-  // If new role is empleado or admin_refaccionaria, reload ERP dashboard
-  if (nuevoRol === 'empleado' || nuevoRol === 'admin_refaccionaria') {
-    setTimeout(() => {
-      if (window.ERPModule) {
-        console.log('[Auth] 🧪 Reloading ERP dashboard for admin role');
-        window.ERPModule.loadDashboard();
-        window.ERPModule.loadInventoryTable();
-      }
-    }, 500);
   }
 }
