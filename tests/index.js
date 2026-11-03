@@ -22,6 +22,13 @@ if (archivosDePrueba.length === 0) {
   throw new Error(`[tests] No se encontró ningún *.test.mjs en ${directorio}`);
 }
 
+// Un archivo que no carga (p. ej. importa un export eliminado) debe contar como prueba fallida: sin
+// esto node --test lo reportaba como "actividad asíncrona" y el resumen seguía saliendo casi en verde.
+const { test } = await import('node:test');
 for (const nombre of archivosDePrueba) {
-  await import(pathToFileURL(join(directorio, nombre)).href);
+  try {
+    await import(pathToFileURL(join(directorio, nombre)).href);
+  } catch (err) {
+    test(`[carga] ${nombre} se importa sin errores`, () => { throw err; });
+  }
 }

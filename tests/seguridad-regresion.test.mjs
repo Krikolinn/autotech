@@ -75,3 +75,19 @@ test('[RLS] la migración de endurecimiento no deja políticas con true ni roles
   assert.match(sql, /CREATE TRIGGER trg_proteger_rol_perfil/);
   assert.match(sql, /REVOKE EXECUTE ON FUNCTION public\.reducir_stock_producto/);
 });
+
+test('[checkout] el navegador no escribe pedidos ni stock: solo llama a las RPC del servidor', () => {
+  const carrito = leer('cart.js');
+  assert.doesNotMatch(carrito, /\.insert\(|\.update\(|\.delete\(|\.upsert\(/, 'cart.js no debe escribir tablas');
+  assert.doesNotMatch(carrito, /from\('(pedidos|sub_ordenes_envio|pedido_items|movimientos_inventario)'\)/);
+  assert.match(carrito, /rpc\('checkout_crear_pedido'/);
+  assert.match(carrito, /rpc\('checkout_cotizar'/);
+  const nucleo = leer('logistics-core.js');
+  assert.doesNotMatch(nucleo, /export function (construirPayloadPedido|aPayloadBase|aPayloadConservador|recalcularPreciosDesdeBD)\b/);
+
+  const sql = leer('supabase/migrations/20261103_checkout_servidor.sql');
+  assert.match(sql, /ORDER BY p\.id FOR UPDATE/, 'bloqueo de productos en orden de id');
+  assert.match(sql, /REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public\.pedidos, public\.sub_ordenes_envio, public\.pedido_items FROM anon, authenticated/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.checkout_crear_pedido\(jsonb\) FROM PUBLIC, anon/);
+  assert.doesNotMatch(sql, /FOR (ALL|INSERT|UPDATE|DELETE) TO authenticated[\s\S]{0,40}ON public\.pedidos/);
+});

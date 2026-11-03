@@ -44,13 +44,22 @@ supabase functions deploy asesor-ia
 node --test tests/
 ```
 
-`tests/index.js` carga todos los `tests/*.test.mjs`. Las pruebas cubren el núcleo logístico (distancias, tarifas, ubicación, carrito multidestino), adaptadores DOM con dobles, contratos entre módulos, IDs del DOM, sintaxis de módulos e invariantes de seguridad (`tests/seguridad-regresion.test.mjs`).
+`tests/index.js` carga todos los `tests/*.test.mjs` (un archivo que no carga cuenta como prueba fallida). Las pruebas cubren el núcleo logístico (distancias, tarifas, ubicación, carrito multidestino), adaptadores DOM con dobles, contratos entre módulos, IDs del DOM, sintaxis de módulos e invariantes de seguridad (`tests/seguridad-regresion.test.mjs`).
+
+`tests/checkout-servidor.test.mjs` levanta un **PostgreSQL efímero** (initdb + pg_ctl en un directorio temporal, puerto libre de 127.0.0.1), aplica `tests/sql/esquema-base.sql` y las migraciones reales, y ejecuta las RPC de checkout como `anon` / `authenticated`, incluidas compras concurrentes. Necesita los binarios de PostgreSQL (`initdb`, `pg_ctl`, `psql`): los busca en `AUTOTECH_PG_BIN`, `/usr/lib/postgresql/<versión>/bin` o el `PATH`. Sin ellos esas pruebas aparecen como **omitidas**, nunca como aprobadas.
+
+```bash
+sudo apt install postgresql
+```
 
 ## Base de datos
 
 - `supabase_schema.sql`: esquema base.
 - `supabase_fase4_migration.sql`, `supabase_fase6_migration.sql`: migraciones históricas (aplicadas solo parcialmente en la base en vivo; ver auditoría).
 - `supabase/migrations/20261102_endurecimiento_rls.sql`: endurecimiento RLS vigente. Idempotente; no toca filas.
+- `supabase/migrations/20261103_checkout_servidor.sql`: checkout en servidor (`checkout_cotizar`, `checkout_crear_pedido`), pedidos de solo lectura para el navegador. Idempotente.
+
+Ambas están aplicadas en el proyecto `uiizllxjrsstefjesmny` y se prueban sobre `tests/sql/esquema-base.sql`, una réplica del esquema en vivo. No están probadas sobre `supabase_schema.sql` + las migraciones históricas: el esquema en vivo difiere de esos archivos (se aplicaron parcialmente a mano).
 
 ## Documentación
 

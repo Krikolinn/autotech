@@ -61,8 +61,25 @@ Relación clave: `producto → refaccionaria → ubicación → distancia/envío
 - RLS (`supabase/migrations/20261102_endurecimiento_rls.sql`): escritura de catálogo, costos, lotes y movimientos solo para personal (`privado.es_personal_autorizado()`); datos de usuario solo del dueño (`auth.uid()`); el trigger `trg_proteger_rol_perfil` impide autoasignarse rol.
 - La clave de Gemini solo existe en la Edge Function, que exige JWT de usuario.
 
+## Checkout (servidor autoritativo)
+
+```
+cart.js ──construirSolicitudCheckout()──▶ { partidas:[{producto_id,cantidad,destino}], servicios, total_esperado, clave_idempotencia }
+   │                                         (sin precios: el servidor rechaza cualquier campo de importe)
+   ├─ rpc('checkout_cotizar')       → resumen autoritativo que se muestra y habilita «Confirmar»
+   └─ rpc('checkout_crear_pedido')  → bloquea productos, revalida, crea pedido y descuenta stock (1 transacción)
+```
+
+- `supabase/migrations/20261103_checkout_servidor.sql`: `public.checkout_cotizar`, `public.checkout_crear_pedido` (SECURITY DEFINER, `search_path=''`) y helpers en el esquema `privado` (no expuesto por la API).
+- El resumen local de `logistics-core.js` (`agruparEnSubOrdenes`, `calcularResumenPedido`) solo explica destinos pendientes en la UI; **no** define lo que se cobra.
+- Las tarifas (`TARIFAS`, `kmFacturable`, `cotizarServicio`, `TASA_IVA`) existen en JS (estimaciones del catálogo y del mapa) y en SQL (`privado.tarifa_envio_centavos`, `privado.checkout_calcular`). `tests/checkout-servidor.test.mjs` compara ambos: si cambias una, cambia la otra.
+- Errores: `P0001` con `message` = código estable y `details` = JSON; `interpretarErrorCheckout()` los traduce a mensajes para la persona.
+- Un pedido nace `Pendiente` y sin `metodo_pago`: el cobro en línea no existe todavía.
+
 ## Dónde agregar cosas
 
 - Nueva regla de cálculo (tarifa, ranking, compatibilidad) → función pura en `logistics-core.js` + prueba en `tests/core-*.test.mjs`.
 - Nueva herramienta del agente → `HERRAMIENTAS_AGENTE` en `ai-agent-core.js` + implementación en `ejecutarHerramienta` de `ai-agent.js`.
 - Nueva tabla → migración en `supabase/migrations/` con RLS en el mismo archivo y una aserción en `tests/seguridad-regresion.test.mjs`.
+- Nueva regla de cobro (tarifa, impuesto, descuento) → `privado.checkout_calcular` en una migración nueva + escenario en `tests/checkout-servidor.test.mjs` (y su equivalente en `logistics-core.js` si la UI la estima).
+- Pagos → un paso posterior a `checkout_crear_pedido` que cambie `estado`/`metodo_pago` desde el servidor (Edge Function con el secreto del proveedor); el navegador nunca marca un pedido como pagado.

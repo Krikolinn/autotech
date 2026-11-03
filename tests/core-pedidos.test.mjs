@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import {
   TASA_IVA,
   MODALIDAD_POR_DESTINO,
-  COLUMNAS_MIGRACION,
   ESTRATEGIAS,
   resolverOrigen,
   resolverDestinoPredeterminado,
@@ -18,10 +17,9 @@ import {
   claveDestino,
   agruparEnSubOrdenes,
   calcularResumenPedido,
-  recalcularPreciosDesdeBD,
-  construirPayloadPedido,
-  aPayloadBase,
-  aPayloadConservador,
+  construirSolicitudCheckout,
+  interpretarErrorCheckout,
+  CANTIDAD_MAXIMA_CHECKOUT,
   calcularResumenCotizacion,
   generarTextoCotizacion,
   calcularTarifaEnvio,
@@ -283,49 +281,19 @@ test(`${FEATURE}, Property 25: Resumen, IVA y Gran Total exactos`, () => {
   );
 });
 
-// ── PROPERTY 26: recálculo de precios ──────
+// ── PROPERTY 27: solicitud de checkout sin importes ──
+// Desde la migración 20261103_checkout_servidor el navegador ya no construye filas de pedido: envía
+// la intención y el servidor recalcula. Estas propiedades fijan que la intención nunca lleve importes.
 
-// **Validates: Requirements 17.1, 17.2**
-test(`${FEATURE}, Property 26: Recálculo de precios desde la base`, () => {
-  paraTodo(
-    'Property 26: Recálculo de precios desde la base',
-    (prng) => {
-      const sucursales = gen.sucursales(prng);
-      const filas = gen.filasProducto(prng, sucursales);
-      const items = filas.length > 0
-        ? gen.barajar(prng, filas).slice(0, gen.entero(prng, 1, Math.min(6, filas.length))).map((fila) => ({
-          id: fila.id, nombre: fila.nombre, precio: gen.entero(prng, 5000, 600000) / 100, cantidad: gen.entero(prng, 1, 4),
-        }))
-        : [];
-      // ~30% de ítems con id inexistente.
-      for (const item of items) if (gen.booleano(prng, 0.3)) item.id = 900000 + item.id;
-      return { items, filas };
-    },
-    ({ items, filas }) => {
-      const resultado = recalcularPreciosDesdeBD(items, filas);
-      const porId = new Map(filas.map((fila) => [String(fila.id), fila]));
-      const noDispEsperado = [];
-      const cambiosEsperado = [];
-      for (const item of items) {
-        const fila = porId.get(String(item.id));
-        if (!fila) { noDispEsperado.push(item.id); continue; }
-        if (fila.activo === false || stockEfectivo(fila) <= 0) noDispEsperado.push(item.id);
-        if (aCent(precioEfectivo(fila)) !== aCent(item.precio > 0 ? item.precio : 0)) {
-          cambiosEsperado.push(item.id);
-        }
-      }
-      assert.deepEqual(resultado.noDisponibles, noDispEsperado);
-      assert.deepEqual(resultado.cambios.map((c) => c.id), cambiosEsperado);
-      for (const nuevo of resultado.items) {
-        const fila = porId.get(String(nuevo.id));
-        if (fila) assert.equal(nuevo.precio, precioEfectivo(fila));
-      }
-    },
-    { casos: CASOS },
-  );
-});
+const CAMPOS_IMPORTE = /precio|subtotal|total|envio|costo|iva|impuesto|resumen|user_id/i;
 
-// ── PROPERTY 27: payload consistente ───────
+function clavesProfundas(valor, acumulado = []) {
+  if (Array.isArray(valor)) { for (const v of valor) clavesProfundas(v, acumulado); return acumulado; }
+  if (valor && typeof valor === 'object') {
+    for (const [clave, v] of Object.entries(valor)) { acumulado.push(clave); clavesProfundas(v, acumulado); }
+  }
+  return acumulado;
+}
 
 function generarCasoPayloadPedido(prng) {
   const sucursales = gen.sucursales(prng);
@@ -335,115 +303,78 @@ function generarCasoPayloadPedido(prng) {
   return { items, sucursales, servicios, gps };
 }
 
-// **Validates: Requirements 2.2, 3.3, 3.4, 3.5, 17.3, 17.4, 17.5, 18.8**
-test(`${FEATURE}, Property 27: Payload de pedido consistente`, () => {
-  let casosPagables = 0;
-  let casosBloqueados = 0;
-  let casosConEnvioPendiente = 0;
-
+// **Validates: Requirements 2.2, 3.3, 3.4, 3.5, 17.3, 17.4**
+test(`${FEATURE}, Property 27: la solicitud de checkout lleva ids, cantidades y destinos, nunca importes`, () => {
+  let construidas = 0;
+  let rechazadas = 0;
   paraTodo(
-    'Property 27: Payload de pedido consistente',
+    'Property 27: solicitud de checkout sin importes',
     generarCasoPayloadPedido,
-    ({ items, sucursales, servicios, gps }) => {
-      const subOrdenes = agruparEnSubOrdenes(items, { sucursales, coordenadasGps: gps });
-      const resumen = calcularResumenPedido(subOrdenes, servicios);
-      const envioPendiente = subOrdenes.some((orden) => !Number.isFinite(orden.costoEnvio));
-
-      if (!resumen.listoParaPagar) {
-        casosBloqueados++;
-        assert.throws(
-          () => construirPayloadPedido({ userId: 'u-1', subOrdenes, servicios, resumen, referencias: 'ref' }),
-          /No se puede construir el payload pagable/,
-          'un resumen bloqueado no debe producir filas persistibles',
-        );
-
-        if (envioPendiente) {
-          casosConEnvioPendiente++;
-          assert.deepEqual(
-            [resumen.subtotalEnvios, resumen.baseGravable, resumen.iva, resumen.granTotal],
-            [null, null, null, null],
-            'el envío pendiente no debe convertirse a cero en el resumen',
-          );
-        } else {
-          const hayProductos = subOrdenes.some((orden) => orden.items.length > 0);
-          assert.equal(hayProductos || servicios.length > 0, false, 'el único bloqueo sin envío pendiente debe ser el pedido vacío');
-        }
+    ({ items, servicios, gps }) => {
+      const pagables = items
+        .filter((item) => item.destino && item.destino.tipo !== 'pendiente' && item.destino.invalido !== true)
+        .map((item, i) => ({ ...item, id: i + 1, cantidad: Math.min(Math.max(1, Math.floor(item.cantidad || 1)), CANTIDAD_MAXIMA_CHECKOUT) }));
+      let solicitud;
+      try {
+        solicitud = construirSolicitudCheckout({ items: pagables, servicios: [], coordenadasGps: gps });
+      } catch (err) {
+        rechazadas++;
+        assert.ok(err instanceof RangeError);
         return;
       }
-
-      casosPagables++;
-      assert.equal(envioPendiente, false);
-      for (const [campo, importe] of Object.entries({
-        subtotalProductos: resumen.subtotalProductos,
-        subtotalEnvios: resumen.subtotalEnvios,
-        subtotalServicios: resumen.subtotalServicios,
-        baseGravable: resumen.baseGravable,
-        iva: resumen.iva,
-        granTotal: resumen.granTotal,
-      })) {
-        assert.ok(Number.isFinite(importe) && importe >= 0, `${campo} debe ser finito y no negativo`);
-      }
-      assert.equal(
-        aCent(resumen.baseGravable),
-        aCent(resumen.subtotalProductos) + aCent(resumen.subtotalEnvios) + aCent(resumen.subtotalServicios),
-        'la base gravable no coincide con sus subtotales',
-      );
-      assert.equal(
-        aCent(resumen.granTotal),
-        aCent(resumen.baseGravable) + aCent(resumen.iva),
-        'el gran total no coincide con base + IVA',
-      );
-
-      const { pedido, grupos } = construirPayloadPedido({ userId: 'u-1', subOrdenes, servicios, resumen, referencias: 'ref' });
-      // El payload conserva todos los importes finitos del resumen pagable.
-      assert.equal(pedido.total, resumen.granTotal);
-      assert.equal(pedido.subtotal_productos, resumen.subtotalProductos);
-      assert.equal(pedido.subtotal_envios, resumen.subtotalEnvios);
-      assert.equal(pedido.subtotal_servicios, resumen.subtotalServicios);
-      assert.equal(pedido.impuestos, resumen.iva);
-      // Un grupo por sub-orden + uno por servicio.
-      assert.equal(grupos.length, subOrdenes.length + servicios.length);
-      const gruposRefacciones = grupos.filter((grupo) => grupo.subOrden.tipo_suborden === 'refacciones');
-      assert.equal(gruposRefacciones.length, subOrdenes.length);
-      for (let indice = 0; indice < subOrdenes.length; indice++) {
-        assert.equal(gruposRefacciones[indice].subOrden.costo_envio, subOrdenes[indice].costoEnvio);
-      }
-      // subtotal = cantidad × precio_unitario en cada partida; sin mano de obra.
-      for (const grupo of grupos) {
-        for (const item of grupo.items) {
-          assert.equal(aCent(item.subtotal), aCent(item.precio_unitario) * item.cantidad);
-        }
-      }
-      assert.ok(!('mano_obra' in pedido) && !JSON.stringify(pedido).includes('manoObra'));
-      // metodo_entrega = solo_servicios sin productos.
-      const hayProductos = subOrdenes.some((orden) => orden.items.length > 0);
-      if (!hayProductos) assert.equal(pedido.metodo_entrega, 'solo_servicios');
-      // aPayloadBase quita columnas de migración y conserva la identidad contable.
-      const base = aPayloadBase('pedidos', pedido);
-      for (const col of COLUMNAS_MIGRACION.pedidos) assert.ok(!(col in base), `${col} no se quitó`);
-      assert.equal(
-        aCent(base.subtotal_productos) + aCent(base.subtotal_envios) + aCent(base.impuestos),
-        aCent(base.total),
-        'subtotal_productos + subtotal_envios + impuestos ≠ total',
-      );
-      // aPayloadBase en sub_ordenes y pedido_items quita sus columnas nuevas.
-      for (const grupo of grupos) {
-        const so = aPayloadBase('sub_ordenes_envio', grupo.subOrden);
-        for (const col of COLUMNAS_MIGRACION.sub_ordenes_envio) assert.ok(!(col in so));
-        const pi = aPayloadBase('pedido_items', grupo.items[0]);
-        for (const col of COLUMNAS_MIGRACION.pedido_items) assert.ok(!(col in pi));
-        // aPayloadConservador normaliza destino_tipo y modalidad heredados.
-        const cons = aPayloadConservador('sub_ordenes_envio', grupo.subOrden);
-        assert.ok(['direccion_guardada', 'gps', 'recoger_tienda'].includes(cons.destino_tipo));
-        assert.ok(!String(cons.modalidad_entrega).startsWith('servicio_'));
+      construidas++;
+      assert.deepEqual(clavesProfundas(solicitud).filter((clave) => CAMPOS_IMPORTE.test(clave)), []);
+      assert.equal(solicitud.partidas.length, pagables.length);
+      solicitud.partidas.forEach((partida, i) => {
+        assert.equal(partida.producto_id, pagables[i].id);
+        assert.equal(partida.cantidad, pagables[i].cantidad);
+        assert.equal(partida.destino.tipo, pagables[i].destino.tipo);
+        if (partida.destino.tipo === 'gps') assert.deepEqual([partida.destino.lat, partida.destino.lng], [gps.lat, gps.lng]);
+      });
+      // Los servicios generados sin destino/origen completos nunca producen una solicitud a medias.
+      for (const servicio of servicios) {
+        try { construirSolicitudCheckout({ servicios: [servicio] }); } catch (err) { assert.ok(err instanceof RangeError); }
       }
     },
     { casos: CASOS },
   );
+  assert.ok(construidas > 0, 'debe cubrir carritos pagables');
+});
 
-  assert.ok(casosPagables > 0, 'Property 27 debe cubrir pedidos pagables');
-  assert.ok(casosBloqueados > 0, 'Property 27 debe cubrir pedidos bloqueados');
-  assert.ok(casosConEnvioPendiente > 0, 'Property 27 debe cubrir envíos pendientes');
+test('Pedidos: construirSolicitudCheckout rechaza destinos pendientes, ids y cantidades inválidas', () => {
+  const base = { id: 1, cantidad: 1, destino: { tipo: 'recoger_tienda' } };
+  assert.deepEqual(construirSolicitudCheckout({ items: [base] }).partidas, [{ producto_id: 1, cantidad: 1, destino: { tipo: 'recoger_tienda' } }]);
+  for (const destino of [{ tipo: 'pendiente' }, { tipo: 'gps' }, { tipo: 'gps', lat: null, lng: null }, { tipo: 'punto_mapa', lat: '', lng: '' },
+    { tipo: 'direccion_guardada', direccionId: 7, invalido: true }, { tipo: 'direccion_guardada' }, { tipo: 'taller' }, undefined]) {
+    assert.throws(() => construirSolicitudCheckout({ items: [{ ...base, destino }] }), RangeError, JSON.stringify(destino));
+  }
+  for (const cantidad of [0, -1, 1.5, CANTIDAD_MAXIMA_CHECKOUT + 1, null]) {
+    assert.throws(() => construirSolicitudCheckout({ items: [{ ...base, cantidad }] }), RangeError, String(cantidad));
+  }
+  for (const id of [null, 'abc', 0, 2.5]) {
+    assert.throws(() => construirSolicitudCheckout({ items: [{ ...base, id }] }), RangeError, String(id));
+  }
+  // Un precio manipulado en el carrito no viaja al servidor.
+  const solicitud = construirSolicitudCheckout({ items: [{ ...base, precio: 0.01, total: 0.01 }], referencias: '  Portón negro  ' });
+  assert.deepEqual(solicitud, { partidas: [{ producto_id: 1, cantidad: 1, destino: { tipo: 'recoger_tienda' } }], servicios: [], referencias: 'Portón negro' });
+});
+
+test('Pedidos: interpretarErrorCheckout traduce los códigos del servidor sin mostrar texto técnico', () => {
+  const stock = interpretarErrorCheckout({
+    code: 'P0001', message: 'stock_insuficiente',
+    details: JSON.stringify({ productos: [{ producto_id: 1, nombre: 'Balatas', solicitado: 6, disponible: 5 }] }),
+  });
+  assert.equal(stock.codigo, 'stock_insuficiente');
+  assert.match(stock.mensaje, /Balatas: pediste 6, hay 5/);
+  const precio = interpretarErrorCheckout({ code: 'P0001', message: 'precio_cambiado', details: JSON.stringify({ resumen: { total: 1160 } }) });
+  assert.equal(precio.codigo, 'precio_cambiado');
+  assert.ok(precio.mensaje.includes(formatearMXN(1160)));
+  assert.equal(interpretarErrorCheckout({ code: '42501', message: 'permission denied for function checkout_crear_pedido' }).codigo, 'permiso');
+  assert.equal(interpretarErrorCheckout(new TypeError('Failed to fetch')).codigo, 'red');
+  const raro = interpretarErrorCheckout({ code: 'XX000', message: 'relation "pedidos" does not exist' });
+  assert.equal(raro.codigo, 'inesperado');
+  assert.doesNotMatch(raro.mensaje, /relation|pedidos/);
+  assert.equal(interpretarErrorCheckout({ message: 'destino_invalido', details: 'no es json' }).detalle, null);
 });
 
 // **Validates: Requirements 2.2, 3.3, 3.4, 3.5**
@@ -469,15 +400,6 @@ test('[coordenadas simuladas] Property 27 regresión: semilla 0x5eed, caso 4, se
   assert.deepEqual(
     [resumen.subtotalEnvios, resumen.baseGravable, resumen.iva, resumen.granTotal],
     [null, null, null, null],
-  );
-  assert.throws(
-    () => construirPayloadPedido({
-      userId: 'u-regresion',
-      subOrdenes,
-      servicios: entradaCaso4.servicios,
-      resumen,
-    }),
-    /No se puede construir el payload pagable/,
   );
 });
 
@@ -567,7 +489,10 @@ test('Pedidos: pedido con 2 destinos, 2 sucursales y una grúa genera 3+ sub-ór
     { id: 12, nombre: 'Bujías', precio: 450, cantidad: 2, refaccionariaId: 1, sku: 'BUJ', destino: dir },
     { id: 13, nombre: 'Batería', precio: 2190, cantidad: 1, refaccionariaId: 2, sku: 'BAT', destino: dir },
   ];
-  const servicios = [{ tipo: 'grua', establecimientoId: 4, nombreProveedor: 'Titán 24/7', kmFacturable: 10.5, total: 681 }];
+  const servicios = [{
+    tipo: 'grua', establecimientoId: 4, nombreProveedor: 'Titán 24/7', kmFacturable: 10.5, total: 681,
+    origen: { lat: 25.66, lng: -100.30 }, destino: { tipo: 'taller', establecimientoId: 2, lat: 25.68, lng: -100.32 },
+  }];
 
   const subOrdenes = agruparEnSubOrdenes(items, { sucursales, coordenadasGps: gps });
   assert.equal(subOrdenes.length, 3, 'tres pares (destino, sucursal) distintos');
@@ -576,14 +501,16 @@ test('Pedidos: pedido con 2 destinos, 2 sucursales y una grúa genera 3+ sub-ór
   assert.equal(resumen.subtotalServicios, 681);
   assert.ok(resumen.listoParaPagar, 'con GPS no debe haber bloqueo');
 
-  const { pedido, grupos } = construirPayloadPedido({ userId: 'u-9', subOrdenes, servicios, resumen });
-  assert.equal(grupos.length, 4, '3 sub-órdenes + 1 servicio');
-  assert.equal(pedido.metodo_entrega, 'multi_destino');
-  assert.equal(pedido.total, resumen.granTotal);
-  // El grupo del servicio tiene costo_envio 0 y una partida con el total del servicio.
-  const grupoServicio = grupos.find((g) => g.subOrden.tipo_suborden === 'servicio');
-  assert.equal(grupoServicio.subOrden.costo_envio, 0);
-  assert.equal(grupoServicio.items[0].precio_unitario, 681);
+  // Al servidor viaja la intención: el GPS vigente, el id de la dirección y la ruta de la grúa, sin importes.
+  const solicitud = construirSolicitudCheckout({ items, servicios, coordenadasGps: gps });
+  assert.deepEqual(solicitud.partidas.map((p) => p.destino), [
+    { tipo: 'gps', lat: 25.66, lng: -100.30 },
+    { tipo: 'direccion_guardada', direccion_id: 7 },
+    { tipo: 'direccion_guardada', direccion_id: 7 },
+  ]);
+  assert.deepEqual(solicitud.servicios, [{
+    tipo: 'grua', establecimiento_id: 4, origen: { lat: 25.66, lng: -100.30 }, destino: { tipo: 'taller', establecimiento_id: 2 },
+  }]);
 });
 
 // **Validates: Requirements 2.2, 3.3, 3.4, 3.5**
@@ -726,11 +653,6 @@ test('Pedidos: entrega directa, auxilio, mixto y solo recogida distinguen pendie
         motivos: [orden.motivoBloqueo],
       },
     );
-    assert.throws(
-      () => construirPayloadPedido({ userId: 'u-bloqueado', subOrdenes: [orden], resumen: resumenPendiente }),
-      /No se puede construir el payload pagable/,
-      'una entrega pendiente no debe convertirse en un payload con envío cero',
-    );
   }
 
   const mixtas = agruparEnSubOrdenes([directa, recoger], { sucursales, coordenadasGps: null });
@@ -739,10 +661,6 @@ test('Pedidos: entrega directa, auxilio, mixto y solo recogida distinguen pendie
   assert.deepEqual(
     [resumenMixto.subtotalEnvios, resumenMixto.baseGravable, resumenMixto.iva, resumenMixto.granTotal],
     [null, null, null, null],
-  );
-  assert.throws(
-    () => construirPayloadPedido({ userId: 'u-mixto', subOrdenes: mixtas, resumen: resumenMixto }),
-    /No se puede construir el payload pagable/,
   );
 
   const [ordenRecoger] = agruparEnSubOrdenes([recoger], { sucursales, coordenadasGps: null });
@@ -764,13 +682,7 @@ test('Pedidos: entrega directa, auxilio, mixto y solo recogida distinguen pendie
       motivos: [],
     },
   );
-  const { pedido: pedidoRecoger, grupos: gruposRecoger } = construirPayloadPedido({
-    userId: 'u-recoger',
-    subOrdenes: [ordenRecoger],
-    resumen: resumenRecoger,
-  });
-  assert.equal(pedidoRecoger.metodo_entrega, 'tienda');
-  assert.equal(pedidoRecoger.subtotal_envios, 0);
-  assert.equal(pedidoRecoger.total, 116);
-  assert.equal(gruposRecoger[0].subOrden.costo_envio, 0);
+  assert.deepEqual(construirSolicitudCheckout({ items: [recoger] }).partidas, [{ producto_id: 3, cantidad: 1, destino: { tipo: 'recoger_tienda' } }]);
+  // El auxilio sin GPS no puede formar una solicitud: nunca se envía un destino sin coordenadas.
+  assert.throws(() => construirSolicitudCheckout({ items: [auxilio], coordenadasGps: null }), RangeError);
 });

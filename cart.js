@@ -14,10 +14,8 @@ import {
   aplicarModalidadEntregaCarrito,
   agruparEnSubOrdenes,
   calcularResumenPedido,
-  recalcularPreciosDesdeBD,
-  construirPayloadPedido,
-  aPayloadBase,
-  aPayloadConservador,
+  construirSolicitudCheckout,
+  interpretarErrorCheckout,
   calcularResumenCotizacion,
   generarTextoCotizacion,
   cotizarServicio,
@@ -48,6 +46,12 @@ const CART_TIMESTAMP_KEY = 'autotech_cart_timestamp';
 let cartItems = [];      // [{ id, nombre, precio, imagenUrl, cantidad, refaccionariaId?, sucursalNombre?, claveParte?, sku?, destino?, destinoPrevio? }]
 let cartServicios = [];  // Servicios_Adicionales [{ uid, tipo, establecimientoId, nombreProveedor, origen, destino, kmFacturable, tarifaBase, costoPorKm, costoKm, total }]
 let renderToken = 0;     // Descarta resultados viejos de actualizarResumenLogistico()
+let cotizacionToken = 0; // Descarta cotizaciones del servidor que llegan después de una más reciente
+// Última cotización del servidor para la solicitud vigente: lo único que el checkout muestra como total
+// a pagar y lo que se envía como total_esperado. { firma, datos } | null.
+let cotizacionServidor = null;
+// Clave de idempotencia por solicitud: un doble clic o reintento no crea dos pedidos. { firma, clave } | null.
+let intentoPedido = null;
 let modoMecanicoCableado = false;
 let cargaInicial = Promise.resolve();
 
@@ -381,7 +385,7 @@ export async function obtenerResumenCarrito() {
   const resumen = calcularResumenPedido(subOrdenes, cartServicios);
   const avisos = [];
   if (!coordenadasGps && necesitaGps) avisos.push('Activa tu GPS para cotizar el Auxilio Vial Express.');
-  return { subOrdenes, servicios: cartServicios, resumen, avisos };
+  return { subOrdenes, servicios: cartServicios, resumen, avisos, coordenadasGps };
 }
 
 // ── BADGE ──────────────────────────────────
@@ -722,61 +726,165 @@ export function closeCheckout() {
   delete modal.dataset.modo;
 }
 
+/** Modo del checkout abierto: 'servicios' paga solo los servicios; 'normal', todo el carrito. */
+function modoCheckout() {
+  return document.getElementById('checkout-modal')?.dataset.modo || 'normal';
+}
+
+/** Ítems que entran al pedido según el modo del checkout. */
+function itemsDelCheckout(modo = modoCheckout()) {
+  return modo === 'servicios' ? [] : cartItems;
+}
+
+/**
+ * Solicitud para el servidor con el carrito vigente: solo ids, cantidades y destinos.
+ * Devuelve null si algún destino todavía no es pagable (el resumen local ya explica por qué).
+ */
+function solicitudVigente(coordenadasGps, modo = modoCheckout()) {
+  try {
+    return construirSolicitudCheckout({
+      items: itemsDelCheckout(modo),
+      servicios: cartServicios,
+      coordenadasGps,
+      referencias: document.getElementById('addr-calle')?.value || '',
+    });
+  } catch (err) {
+    console.warn('[Cart] El carrito todavía no forma una solicitud pagable:', err.message);
+    return null;
+  }
+}
+
+/** Firma estable de una solicitud (sin referencias): identifica qué cotización corresponde a qué carrito. */
+function firmaSolicitud(solicitud) {
+  return JSON.stringify({ partidas: solicitud.partidas, servicios: solicitud.servicios });
+}
+
+function filaImporte(etiqueta, valor) {
+  return `<div class="flex justify-between text-[11px] text-zinc-400 py-0.5"><span>${escapeHTML(etiqueta)}</span><span>${escapeHTML(valor)}</span></div>`;
+}
+
+function mostrarAvisoCheckout(texto) {
+  const aviso = document.getElementById('checkout-aviso-pendiente');
+  if (!aviso) return;
+  aviso.textContent = texto || '';
+  aviso.classList.toggle('hidden', !texto);
+}
+
+function habilitarConfirmar(habilitado, motivo = '') {
+  const btn = document.getElementById('btn-confirm-checkout');
+  if (!btn) return;
+  btn.disabled = !habilitado;
+  btn.setAttribute('aria-disabled', String(!habilitado));
+  btn.title = habilitado ? '' : motivo;
+}
+
+/**
+ * Pinta el checkout. El resumen local solo sirve para explicar destinos pendientes; los importes que se
+ * muestran como definitivos y el botón de confirmar dependen de checkout_cotizar (servidor).
+ */
 async function renderCheckoutSummary() {
+  const token = ++cotizacionToken;
+  const modo = modoCheckout();
+  const items = itemsDelCheckout(modo);
+  const { subOrdenes: todas, resumen: resumenLocal, coordenadasGps } = await obtenerResumenCarrito();
+  if (token !== cotizacionToken) return;
+  const subOrdenes = modo === 'servicios' ? [] : todas;
   const list = document.getElementById('checkout-items-list');
   const total = document.getElementById('checkout-total');
-  const { subOrdenes, resumen } = await obtenerResumenCarrito();
+  const desglose = document.getElementById('checkout-desglose');
+  const subOrdersEl = document.getElementById('checkout-suborders');
 
-  if (list) {
-    const filasProd = cartItems.map(item => `
+  const pintarLineas = (precios) => {
+    if (!list) return;
+    const filasProd = items.map((item, i) => {
+      const precio = precios ? precios[i] : null;
+      return `
       <div class="flex justify-between items-center py-2 border-b border-white/5">
         <div class="flex-1 min-w-0">
           <p class="text-white text-xs font-semibold truncate">${escapeHTML(item.nombre || '')}</p>
           <p class="text-zinc-500 text-[10px]">x${item.cantidad} · ${escapeHTML(textoDestino(item.destino))}</p>
         </div>
-        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(formatearMXN(item.precio * item.cantidad))}</span>
-      </div>`);
-    const filasServ = cartServicios.map(s => `
+        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(precio === null ? 'Por confirmar' : formatearMXN(precio))}</span>
+      </div>`;
+    });
+    const filasServ = cartServicios.map((s, i) => `
       <div class="flex justify-between items-center py-2 border-b border-white/5">
         <div class="flex-1 min-w-0">
           <p class="text-white text-xs font-semibold truncate">${escapeHTML(etiquetaServicio(s.tipo))} — ${escapeHTML(s.nombreProveedor || '')}</p>
-          <p class="text-zinc-500 text-[10px]">${escapeHTML(textoDistanciaCalculada(s.kmFacturable))}</p>
+          <p class="text-zinc-500 text-[10px]">${escapeHTML(textoDistanciaCalculada(precios?.servicios?.[i]?.km ?? s.kmFacturable))}</p>
         </div>
-        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(formatearMXN(s.total))}</span>
+        <span class="text-xs font-black text-orange-400 ml-3">${escapeHTML(precios?.servicios ? formatearMXN(precios.servicios[i].total) : 'Por confirmar')}</span>
       </div>`);
     list.innerHTML = filasProd.join('') + filasServ.join('');
+  };
+
+  // 1) Destinos pendientes: se explica el motivo con el resumen local y no se consulta al servidor.
+  const solicitud = resumenLocal.listoParaPagar ? solicitudVigente(coordenadasGps, modo) : null;
+  if (!solicitud) {
+    cotizacionServidor = null;
+    pintarLineas(null);
+    if (subOrdersEl) {
+      subOrdersEl.innerHTML = subOrdenes.map((o) => `<div class="flex justify-between text-[10px] text-zinc-400 py-1">
+        <span class="truncate">${escapeHTML(`${o.sucursalNombre || 'Origen'} → ${textoDestino(o.destino)}`)}</span>
+        <span class="font-bold">${escapeHTML(Number.isFinite(o.costoEnvio) ? 'Por confirmar' : '⚠ Envío pendiente')}</span>
+      </div>`).join('');
+    }
+    if (desglose) desglose.innerHTML = filaImporte('Refacciones, envíos, servicios e IVA', 'Pendiente');
+    if (total) total.textContent = 'Pendiente';
+    const motivo = resumenLocal.motivos[0] || 'Ubicación pendiente: define los destinos de entrega antes de pagar.';
+    mostrarAvisoCheckout(motivo);
+    habilitarConfirmar(false, 'Define todos los destinos de entrega antes de pagar');
+    return;
   }
 
-  const subOrdersEl = document.getElementById('checkout-suborders');
+  // 2) Cotización autoritativa del servidor.
+  habilitarConfirmar(false, 'Confirmando precios con AutoTech…');
+  if (total) total.textContent = 'Calculando…';
+  const firma = firmaSolicitud(solicitud);
+  let respuesta;
+  try {
+    respuesta = await supabaseClient.rpc('checkout_cotizar', { p_solicitud: solicitud });
+  } catch (err) {
+    respuesta = { data: null, error: err };
+  }
+  if (token !== cotizacionToken) return; // llegó una cotización más reciente
+
+  if (respuesta.error || !respuesta.data?.resumen) {
+    const fallo = interpretarErrorCheckout(respuesta.error ?? new Error('inesperado'));
+    console.error('[Cart] checkout_cotizar falló:', respuesta.error);
+    cotizacionServidor = null;
+    pintarLineas(null);
+    if (subOrdersEl) subOrdersEl.innerHTML = '';
+    if (desglose) desglose.innerHTML = '';
+    if (total) total.textContent = 'No disponible';
+    mostrarAvisoCheckout(fallo.mensaje);
+    habilitarConfirmar(false, fallo.mensaje);
+    return;
+  }
+
+  const datos = respuesta.data;
+  cotizacionServidor = { firma, datos };
+  // Subtotal de cada partida en el mismo orden que la solicitud, y total/km de cada servicio.
+  const precios = Object.assign(datos.partidas.map((p) => Number(p.subtotal)), {
+    servicios: datos.servicios.map((sv) => ({ total: Number(sv.total), km: Number(sv.km_facturable) })),
+  });
+  pintarLineas(precios);
   if (subOrdersEl) {
-    subOrdersEl.innerHTML = subOrdenes.map((o) => `<div class="flex justify-between text-[10px] text-zinc-400 py-1">
-      <span class="truncate">${escapeHTML(`${o.sucursalNombre || 'Origen'} → ${textoDestino(o.destino)}`)}</span>
-      <span class="font-bold">${escapeHTML(Number.isFinite(o.costoEnvio) ? formatearMXN(o.costoEnvio) : '⚠ Envío pendiente')}</span>
+    subOrdersEl.innerHTML = datos.sub_ordenes.map((o) => `<div class="flex justify-between text-[10px] text-zinc-400 py-1">
+      <span class="truncate">${escapeHTML(`${o.sucursal_nombre || 'Origen'} → ${o.destino?.tipo === 'recoger_tienda' ? 'Recoger en mostrador' : (o.destino?.etiqueta || 'Destino')}`)}${o.km_facturable !== null ? escapeHTML(` · ${o.km_facturable} km`) : ''}</span>
+      <span class="font-bold">${escapeHTML(formatearMXN(Number(o.costo_envio)))}</span>
     </div>`).join('');
   }
-
-  const desglose = document.getElementById('checkout-desglose');
+  const r = datos.resumen;
   if (desglose) {
-    desglose.innerHTML = `
-      <div class="flex justify-between text-[11px] text-zinc-400 py-0.5"><span>Refacciones</span><span>${escapeHTML(formatearMXN(resumen.subtotalProductos))}</span></div>
-      <div class="flex justify-between text-[11px] text-zinc-400 py-0.5"><span>Envíos</span><span>${escapeHTML(textoImporteCalculado(resumen.subtotalEnvios))}</span></div>
-      <div class="flex justify-between text-[11px] text-zinc-400 py-0.5"><span>Servicios</span><span>${escapeHTML(formatearMXN(resumen.subtotalServicios))}</span></div>
-      <div class="flex justify-between text-[11px] text-zinc-400 py-0.5"><span>IVA (16%)</span><span>${escapeHTML(textoImporteCalculado(resumen.iva))}</span></div>`;
+    desglose.innerHTML = filaImporte('Refacciones', formatearMXN(Number(r.subtotal_productos)))
+      + filaImporte('Envíos', formatearMXN(Number(r.subtotal_envios)))
+      + filaImporte('Servicios', formatearMXN(Number(r.subtotal_servicios)))
+      + filaImporte('IVA (16%)', formatearMXN(Number(r.iva)));
   }
-
-  if (total) total.textContent = textoImporteCalculado(resumen.granTotal);
-
-  const avisoPendiente = document.getElementById('checkout-aviso-pendiente');
-  if (avisoPendiente) {
-    avisoPendiente.textContent = resumen.listoParaPagar ? '' : (resumen.motivos[0] || 'Ubicación pendiente: define los destinos de entrega antes de pagar.');
-    avisoPendiente.classList.toggle('hidden', resumen.listoParaPagar);
-  }
-  const btnConfirmar = document.getElementById('btn-confirm-checkout');
-  if (btnConfirmar) {
-    btnConfirmar.disabled = !resumen.listoParaPagar;
-    btnConfirmar.setAttribute('aria-disabled', String(!resumen.listoParaPagar));
-    btnConfirmar.title = resumen.listoParaPagar ? '' : 'Define todos los destinos de entrega antes de pagar';
-  }
+  if (total) total.textContent = formatearMXN(Number(r.total));
+  mostrarAvisoCheckout('');
+  habilitarConfirmar(true);
 }
 
 export function selectDeliveryMethod(method) {
@@ -794,138 +902,91 @@ export function selectDeliveryMethod(method) {
   renderCheckoutSummary();
 }
 
-/** INSERT con degradación: extendido → base (PGRST204/42703) → conservador (23514). */
-async function insertarConFallback(tabla, filas, { seleccionarId = false } = {}) {
-  const esArray = Array.isArray(filas);
-  const intentos = [
-    (f) => f,
-    (f) => (esArray ? f.map((x) => aPayloadBase(tabla, x)) : aPayloadBase(tabla, f)),
-    (f) => (esArray ? f.map((x) => aPayloadConservador(tabla, x)) : aPayloadConservador(tabla, f)),
-  ];
-  const codigosDegradar = { PGRST204: 1, '42703': 1, '23514': 2 };
-  let ultimoError = null;
-  for (let nivel = 0; nivel < intentos.length; nivel++) {
-    const payload = intentos[nivel](filas);
-    let q = supabaseClient.from(tabla).insert(esArray ? payload : [payload]);
-    if (seleccionarId) q = q.select('id').single();
-    const { data, error } = await q;
-    if (!error) return seleccionarId ? data : true;
-    ultimoError = error;
-    const salto = codigosDegradar[error.code];
-    if (salto && nivel < salto) { nivel = salto - 1; continue; }
-    if (salto && nivel >= salto) continue;
-    throw error;
+/** Aplica al carrito lo que el servidor reportó (stock, productos retirados) y avisa a la persona. */
+function aplicarCorreccionesDelServidor(fallo) {
+  const productos = Array.isArray(fallo.detalle?.productos) ? fallo.detalle.productos : [];
+  if (fallo.codigo === 'stock_insuficiente') {
+    for (const p of productos) {
+      const item = cartItems.find((i) => String(i.id) === String(p.producto_id));
+      if (!item) continue;
+      const disponible = Number(p.disponible);
+      if (Number.isInteger(disponible) && disponible > 0) item.cantidad = Math.min(item.cantidad, disponible);
+      else cartItems = cartItems.filter((i) => i !== item);
+    }
+  } else if (fallo.codigo === 'producto_no_disponible') {
+    const ids = new Set(productos.map((p) => String(p.producto_id)));
+    cartItems = cartItems.filter((i) => !ids.has(String(i.id)));
+  } else {
+    return false;
   }
-  throw ultimoError;
+  saveCartToStorage();
+  updateCartBadge();
+  renderCartItems();
+  return true;
 }
 
+/**
+ * Confirma el pedido con checkout_crear_pedido. El navegador solo envía la intención (ids, cantidades,
+ * destinos), el total que la persona vio y una clave de idempotencia; el servidor relee precios y stock,
+ * recalcula y crea pedido, sub-órdenes, partidas y descuento de stock en una sola transacción.
+ */
+let confirmando = false;
+
 export async function confirmCheckout() {
-  const modal  = document.getElementById('checkout-modal');
-  const modo   = modal.dataset.modo || 'normal';
-  const btn    = document.getElementById('btn-confirm-checkout');
+  // Un doble clic llega antes de que setButtonLoading deshabilite el botón (hay awaits previos):
+  // sin este cerrojo síncrono se enviaban dos solicitudes y se mostraban dos avisos de éxito.
+  if (confirmando) return;
+  confirmando = true;
+  try {
+    await confirmarPedido();
+  } finally {
+    confirmando = false;
+  }
+}
+
+async function confirmarPedido() {
+  const modal = document.getElementById('checkout-modal');
+  const modo = modoCheckout();
+  const btn = document.getElementById('btn-confirm-checkout');
 
   const { currentUser: liveUser } = window.AuthModule;
   if (!liveUser) { showToast('Inicia sesión para confirmar', 'warning'); return; }
 
-  const referencias = (document.getElementById('addr-calle')?.value || '').trim();
-
-  // Bloqueo temprano: una entrega pendiente no llega a revalidar precios ni a construir/escribir pedidos.
-  const estadoInicial = await obtenerResumenCarrito();
-  if (!estadoInicial.resumen.listoParaPagar) {
-    showToast(estadoInicial.resumen.motivos[0] || 'Ubicación pendiente: define los destinos antes de pagar.', 'warning', 6000);
+  // Bloqueo temprano: una entrega pendiente no llega al servidor.
+  const estado = await obtenerResumenCarrito();
+  if (!estado.resumen.listoParaPagar) {
+    showToast(estado.resumen.motivos[0] || 'Ubicación pendiente: define los destinos antes de pagar.', 'warning', 6000);
     await renderCheckoutSummary();
     return;
   }
+  const solicitud = solicitudVigente(estado.coordenadasGps, modo);
+  if (!solicitud) {
+    showToast('Revisa los destinos de entrega antes de confirmar.', 'warning', 6000);
+    await renderCheckoutSummary();
+    return;
+  }
+  const firma = firmaSolicitud(solicitud);
+  if (!cotizacionServidor || cotizacionServidor.firma !== firma) {
+    // El carrito cambió desde la última cotización: primero se muestra el total vigente.
+    await renderCheckoutSummary();
+    showToast('Actualizamos el total con los precios vigentes. Revísalo y confirma.', 'info', 5000);
+    return;
+  }
+  if (!intentoPedido || intentoPedido.firma !== firma) intentoPedido = { firma, clave: crypto.randomUUID() };
 
-  setButtonLoading(btn, true, 'Validando...');
+  setButtonLoading(btn, true, 'Procesando pedido...');
   try {
-    // 2) Revalidar stock de productos (ajuste automático).
-    if (modo !== 'servicios' && cartItems.length > 0) {
-      const stockIssues = [];
-      for (const item of cartItems) {
-        const stockCheck = await validateStock(item.id, item.cantidad);
-        if (!stockCheck.valid) stockIssues.push({ id: item.id, nombre: item.nombre, disponible: stockCheck.availableStock });
-      }
-      if (stockIssues.length > 0) {
-        for (const issue of stockIssues) {
-          const item = cartItems.find(i => i.id === issue.id);
-          if (item && issue.disponible > 0) item.cantidad = issue.disponible;
-          else if (item) cartItems = cartItems.filter(i => i.id !== item.id);
-        }
-        saveCartToStorage();
-        updateCartBadge();
-        renderCartItems();
-        showToast('Ajustamos las cantidades al stock disponible. Revisa y confirma de nuevo.', 'error', 6000);
-        return;
-      }
+    const { data, error } = await supabaseClient.rpc('checkout_crear_pedido', {
+      p_solicitud: {
+        ...solicitud,
+        total_esperado: Number(cotizacionServidor.datos.resumen.total),
+        clave_idempotencia: intentoPedido.clave,
+      },
+    });
+    if (error) throw error;
 
-      // 3) Relectura de precios desde BD.
-      const ids = cartItems.map(i => i.id);
-      const { data: filasBD } = await supabaseClient
-        .from('productos')
-        .select('id, nombre, sku, numero_parte, precio, precio_venta_publico, stock, stock_actual, activo, refaccionaria_id')
-        .in('id', ids);
-      const rec = recalcularPreciosDesdeBD(cartItems, filasBD || []);
-      if (rec.cambios.length > 0 || rec.noDisponibles.length > 0) {
-        cartItems = rec.items.filter((i) => !rec.noDisponibles.includes(i.id));
-        saveCartToStorage();
-        updateCartBadge();
-        renderCartItems();
-        renderCheckoutSummary();
-        showToast('Actualizamos precios o disponibilidad. Revisa el resumen y confirma de nuevo.', 'warning', 6000);
-        return;
-      }
-    }
-
-    // Relectura de tarifas de servicios.
-    if (cartServicios.length > 0) {
-      const idsServ = cartServicios.map(s => s.establecimientoId).filter(Boolean);
-      if (idsServ.length > 0) {
-        const { data: filasServ } = await supabaseClient.from('establecimientos_servicio').select('*').in('id', idsServ);
-        const porId = new Map((filasServ || []).map(f => [String(f.id), f]));
-        for (const s of cartServicios) {
-          const fila = porId.get(String(s.establecimientoId));
-          if (fila) {
-            const cot = cotizarServicio(fila, s.kmFacturable);
-            s.total = cot.total; s.tarifaBase = cot.banderazo; s.costoPorKm = cot.costoPorKm; s.costoKm = cot.costoKm;
-          }
-        }
-        saveCartToStorage();
-      }
-    }
-
-    // 4) Resumen y validación.
-    setButtonLoading(btn, true, 'Procesando pedido...');
-    const { subOrdenes, servicios, resumen } = await obtenerResumenCarrito();
-    if (!resumen.listoParaPagar) {
-      showToast(resumen.motivos[0] || 'Revisa los destinos antes de pagar.', 'warning', 6000);
-      setButtonLoading(btn, false, '<i class="fa-solid fa-check-circle mr-2"></i>Confirmar Pedido');
-      return;
-    }
-
-    // 5) Crear pedido.
-    const { pedido, grupos } = construirPayloadPedido({ userId: liveUser.id, subOrdenes, servicios, resumen, referencias });
-    let pedidoId = null;
-    const creado = await insertarConFallback('pedidos', pedido, { seleccionarId: true });
-    pedidoId = creado.id;
-
-    try {
-      // 6) Sub-órdenes y partidas.
-      for (const grupo of grupos) {
-        const so = await insertarConFallback('sub_ordenes_envio', { ...grupo.subOrden, pedido_id: pedidoId }, { seleccionarId: true });
-        const subOrdenId = so.id;
-        if (grupo.items.length > 0) {
-          await insertarConFallback('pedido_items', grupo.items.map(i => ({ ...i, pedido_id: pedidoId, sub_orden_id: subOrdenId })));
-        }
-      }
-    } catch (errGrupos) {
-      // 7) Compensación: borrar el pedido.
-      const { error: errDel } = await supabaseClient.from('pedidos').delete().eq('id', pedidoId);
-      if (errDel) showToast(`Pedido #${pedidoId} quedó incompleto. Contacta a soporte.`, 'error', 8000);
-      throw errGrupos;
-    }
-
-    // 8) Éxito.
+    intentoPedido = null;
+    cotizacionServidor = null;
     if (modo === 'servicios') {
       cartServicios = [];
     } else {
@@ -937,14 +998,19 @@ export async function confirmCheckout() {
     if (cartItems.length === 0 && cartServicios.length === 0) clearCartStorage();
     updateCartBadge();
     closeCheckout();
-    showToast(`¡Pedido #${pedidoId} confirmado! Gracias por tu compra.`, 'success');
+    // Aún no hay cobro en línea: el pedido queda registrado como Pendiente.
+    showToast(`Pedido #${data.pedido_id} registrado por ${formatearMXN(Number(data.resumen.total))}. Te avisaremos cuando la refaccionaria lo confirme.`, 'success', 7000);
   } catch (err) {
-    console.error('[Cart] ❌ Error al procesar pedido:', err);
-    showToast('Error al procesar pedido: ' + (err.message || err), 'error');
+    const fallo = interpretarErrorCheckout(err);
+    console.error('[Cart] checkout_crear_pedido falló:', err);
+    // Un error de negocio no consumió la clave (todo se revirtió); uno de red podría haber creado el
+    // pedido, así que se conserva la clave para que el reintento lo recupere sin duplicarlo.
+    if (fallo.codigo !== 'red' && fallo.codigo !== 'inesperado') intentoPedido = null;
+    aplicarCorreccionesDelServidor(fallo);
+    showToast(fallo.mensaje, fallo.codigo === 'precio_cambiado' ? 'warning' : 'error', 8000);
   } finally {
     setButtonLoading(btn, false, '<i class="fa-solid fa-check-circle mr-2"></i>Confirmar Pedido');
-    // setButtonLoading vuelve a habilitar el control; el resumen vigente restablece el bloqueo si
-    // el GPS expiró o algún destino quedó pendiente durante la validación.
+    // setButtonLoading rehabilita el botón; la nueva cotización decide si puede confirmarse.
     if (checkoutAbierto()) await renderCheckoutSummary();
   }
 }

@@ -1571,39 +1571,12 @@ export const MODALIDAD_POR_DESTINO = Object.freeze({
   recoger_tienda: 'recoger_tienda',
 });
 
-/**
- * Columnas que agrega la Migracion_Fase4 y que no existen hasta aplicarla. aPayloadBase las quita
- * para que el checkout funcione en modo degradado.
- */
-export const COLUMNAS_MIGRACION = Object.freeze({
-  pedidos: Object.freeze(['subtotal_servicios']),
-  sub_ordenes_envio: Object.freeze(['tipo_suborden', 'refaccionaria_id', 'establecimiento_id', 'origen_lat', 'origen_lng']),
-  pedido_items: Object.freeze(['tipo_item', 'establecimiento_id']),
-});
-
-/** Modalidad de entrega de cada tipo de Servicio_Adicional (sub-orden propia, costo_envio 0). */
-const MODALIDAD_POR_SERVICIO = Object.freeze({
-  grua: 'servicio_grua',
-  diagnostico_movil: 'servicio_diagnostico_movil',
-  vulcanizadora_movil: 'servicio_vulcanizadora_movil',
-});
-
-/** Prefijo del SKU sintético de cada tipo de servicio en pedido_items. */
-const PREFIJO_SKU_SERVICIO = Object.freeze({
-  grua: 'SRV-GRUA',
-  diagnostico_movil: 'SRV-DIAG',
-  vulcanizadora_movil: 'SRV-VULC',
-});
-
 /** Etiqueta legible de cada tipo de servicio para el nombre del pedido_item y la cotización. */
 const ETIQUETA_SERVICIO = Object.freeze({
   grua: 'Servicio de grúa',
   diagnostico_movil: 'Diagnóstico mecánico móvil',
   vulcanizadora_movil: 'Desponchado móvil',
 });
-
-/** Equivalencia de destino_tipo/modalidad hacia los valores heredados aceptados por los CHECK antiguos. */
-const DESTINO_TIPO_HEREDADO = Object.freeze({ taller: 'direccion_guardada', punto_mapa: 'gps' });
 
 // ── UTILIDADES DE PEDIDOS ──────────────────
 
@@ -1918,261 +1891,134 @@ export function calcularResumenPedido(subOrdenes, servicios, { tasaIva = TASA_IV
   };
 }
 
-// ── RECÁLCULO DE PRECIOS ───────────────────
+// ── SOLICITUD DE CHECKOUT (servidor autoritativo) ──
+
+/** Tipos de destino que acepta la RPC checkout_crear_pedido. */
+const TIPOS_DESTINO_SERVIDOR = Object.freeze(['recoger_tienda', 'direccion_guardada', 'taller', 'gps', 'punto_mapa']);
+
+/** Máximo de piezas por partida que acepta el servidor. */
+export const CANTIDAD_MAXIMA_CHECKOUT = 99;
 
 /**
- * Fija el precio de cada ítem en precioEfectivo de su fila de BD (Req. 17.1 y 17.2). cambios lista los
- * ítems cuyo precio difería (al centavo) con su precio anterior y nuevo; noDisponibles lista los ítems
- * sin fila, inactivos (activo === false) o sin stock efectivo (≤ 0).
- * @param {Array<object>} items Ítems del carrito.
- * @param {Array<object>} filasBD Filas de productos leídas de Supabase.
- * @returns {{ items: Array<object>, cambios: Array<{ id, antes, despues }>, noDisponibles: Array<*> }}
+ * Destino de una partida o servicio en el formato del servidor: solo identificadores y, para gps o
+ * punto_mapa, coordenadas. Las coordenadas de direcciones y talleres las resuelve el servidor.
+ * @returns {object} Destino del servidor.
+ * @throws {RangeError} Si el destino está pendiente, es inválido o carece de lo necesario.
  */
-export function recalcularPreciosDesdeBD(items, filasBD) {
-  const porId = new Map();
-  for (const fila of Array.isArray(filasBD) ? filasBD : []) {
-    if (fila && fila.id !== null && fila.id !== undefined) porId.set(claveId(fila.id), fila);
+function destinoParaServidor(destino, coordenadasGps) {
+  const d = destino && typeof destino === 'object' ? destino : { tipo: 'pendiente' };
+  if (d.invalido === true || !TIPOS_DESTINO_SERVIDOR.includes(d.tipo)) {
+    throw new RangeError(`construirSolicitudCheckout: destino no pagable (${describirValor(d.tipo)})`);
   }
+  switch (d.tipo) {
+    case 'recoger_tienda':
+      return { tipo: 'recoger_tienda' };
+    case 'direccion_guardada': {
+      const id = idDireccion(d.direccionId);
+      if (id === null) throw new RangeError('construirSolicitudCheckout: dirección guardada sin id');
+      return { tipo: 'direccion_guardada', direccion_id: Number(id) };
+    }
+    case 'taller': {
+      const id = aNumeroFinito(d.establecimientoId);
+      if (id === null) throw new RangeError('construirSolicitudCheckout: taller sin id');
+      return { tipo: 'taller', establecimiento_id: id };
+    }
+    default: {
+      // gps usa la posición GPS vigente cuando existe (igual que agruparEnSubOrdenes); punto_mapa, la suya.
+      const coordenadas = d.tipo === 'gps' ? (leerCoordenadas(coordenadasGps) ?? leerCoordenadas(d)) : leerCoordenadas(d);
+      if (!coordenadas) throw new RangeError(`construirSolicitudCheckout: destino ${d.tipo} sin coordenadas válidas`);
+      return { tipo: d.tipo, lat: coordenadas.lat, lng: coordenadas.lng };
+    }
+  }
+}
 
-  const cambios = [];
-  const noDisponibles = [];
-  const nuevos = (Array.isArray(items) ? items : []).map((item) => {
-    const fila = porId.get(claveId(item && item.id));
-    if (!fila) { noDisponibles.push(item.id); return { ...item }; }
-    if (fila.activo === false || stockEfectivo(fila) <= 0) noDisponibles.push(item.id);
-    const nuevoPrecio = precioEfectivo(fila);
-    const antes = precioItem(item);
-    if (aCentavos(nuevoPrecio) !== aCentavos(antes)) cambios.push({ id: item.id, antes, despues: nuevoPrecio });
-    return { ...item, precio: nuevoPrecio };
+/**
+ * Solicitud de compra para las RPC checkout_cotizar / checkout_crear_pedido. Contiene SOLO la
+ * intención: ids, cantidades y destinos. Nunca precios, subtotales, envíos ni totales: el servidor
+ * los relee y recalcula, y rechaza cualquier campo de importe.
+ * @param {{ items?: Array<object>, servicios?: Array<object>, coordenadasGps?: object|null, referencias?: string }} datos
+ * @returns {{ partidas: Array<object>, servicios: Array<object>, referencias?: string }}
+ * @throws {RangeError} Si una partida no tiene id, su cantidad no es válida o algún destino no es pagable.
+ */
+export function construirSolicitudCheckout({ items = [], servicios = [], coordenadasGps = null, referencias = '' } = {}) {
+  const partidas = (Array.isArray(items) ? items : []).map((item) => {
+    const productoId = aNumeroFinito(item && item.id);
+    if (productoId === null || !Number.isInteger(productoId) || productoId < 1) {
+      throw new RangeError(`construirSolicitudCheckout: producto sin id válido (${describirValor(item && item.id)})`);
+    }
+    const cantidad = aNumeroFinito(item.cantidad);
+    if (cantidad === null || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > CANTIDAD_MAXIMA_CHECKOUT) {
+      throw new RangeError(`construirSolicitudCheckout: cantidad inválida (${describirValor(item.cantidad)})`);
+    }
+    return { producto_id: productoId, cantidad, destino: destinoParaServidor(item.destino, coordenadasGps) };
   });
 
-  return { items: nuevos, cambios, noDisponibles };
-}
-
-// ── PAYLOAD DEL PEDIDO ─────────────────────
-
-/** destino_texto legible de una Sub_Orden de refacciones. */
-function textoDestinoSubOrden(subOrden) {
-  const etiqueta = subOrden.destino && subOrden.destino.etiqueta ? String(subOrden.destino.etiqueta) : '';
-  switch (subOrden.destino ? subOrden.destino.tipo : '') {
-    case 'recoger_tienda': return `[recoger] ${subOrden.sucursalNombre || 'Mostrador'}`.trim();
-    case 'gps': return '[gps] Mi ubicación GPS (Auxilio Vial Express)';
-    case 'taller': return `[taller] ${etiqueta || 'Taller seleccionado'}`;
-    case 'punto_mapa': return `[punto_mapa] ${etiqueta || 'Punto en el mapa'}`;
-    default: return `[direccion] ${etiqueta || 'Dirección guardada'}`;
-  }
-}
-
-/** metodo_entrega del pedido según sus sub-órdenes y servicios. */
-function metodoEntrega(subOrdenes, hayServicios) {
-  const hayProductos = subOrdenes.some((orden) => Array.isArray(orden.items) && orden.items.length > 0);
-  if (!hayProductos) return 'solo_servicios';
-  const todasRecoger = subOrdenes.every((orden) => !orden.items.length || orden.modalidad === MODALIDADES.RECOGER);
-  if (todasRecoger && !hayServicios) return 'tienda';
-  return 'multi_destino';
-}
-
-/** Resumen de destinos para la columna direccion del pedido (≤ 500 caracteres). */
-function resumenDestinos(subOrdenes, servicios) {
-  const partes = subOrdenes.map((orden) => textoDestinoSubOrden(orden));
-  for (const servicio of servicios) partes.push(`[servicio] ${ETIQUETA_SERVICIO[servicio.tipo] || 'Servicio'} — ${textoPlano(servicio.nombreProveedor)}`);
-  return partes.join(' · ').slice(0, 500);
-}
-
-const CAMPOS_MONETARIOS_RESUMEN = Object.freeze([
-  'subtotalProductos',
-  'subtotalEnvios',
-  'subtotalServicios',
-  'baseGravable',
-  'iva',
-  'granTotal',
-]);
-
-/**
- * Impide crear filas persistibles con un pedido bloqueado o un resumen contablemente inconsistente.
- * La comprobación ocurre antes de construir grupos para que un costo pendiente nunca se convierta en 0.
- */
-function validarResumenPagable(resumen, subOrdenes, servicios) {
-  if (!resumen || resumen.listoParaPagar !== true) {
-    throw new RangeError('No se puede construir el payload pagable: el resumen del pedido no está listo para pagar.');
-  }
-
-  const esperado = calcularResumenPedido(subOrdenes, servicios);
-  if (!esperado.listoParaPagar) {
-    throw new RangeError('No se puede construir el payload pagable: el pedido contiene envíos o destinos pendientes.');
-  }
-
-  for (const campo of CAMPOS_MONETARIOS_RESUMEN) {
-    const valor = resumen[campo];
-    if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0) {
-      throw new RangeError(`No se puede construir el payload pagable: ${campo} debe ser un importe finito y no negativo.`);
-    }
-    if (aCentavos(valor) !== aCentavos(esperado[campo])) {
-      throw new RangeError(`No se puede construir el payload pagable: ${campo} no coincide con el resumen calculado.`);
-    }
-  }
-
-  const centavosBase = aCentavos(resumen.subtotalProductos)
-    + aCentavos(resumen.subtotalEnvios)
-    + aCentavos(resumen.subtotalServicios);
-  if (aCentavos(resumen.baseGravable) !== centavosBase
-      || aCentavos(resumen.granTotal) !== centavosBase + aCentavos(resumen.iva)) {
-    throw new RangeError('No se puede construir el payload pagable: los importes del resumen no cuadran.');
-  }
-}
-
-/**
- * Construye las filas extendidas del pedido para Supabase (Req. 17.3 a 17.5): la fila de pedidos,
- * y un grupo { subOrden, items } por cada Sub_Orden de refacciones y uno por cada Servicio_Adicional.
- * Las columnas de la Migracion_Fase4 se incluyen aquí; aPayloadBase las retira si no está aplicada.
- * Solo acepta un resumen pagable, finito y consistente; nunca convierte importes pendientes en cero.
- * total = resumen.granTotal. La mano de obra del Modo_Mecanico nunca entra al pedido.
- * @param {{ userId: *, subOrdenes: Array<object>, servicios: Array<object>, resumen: object, referencias?: string }} datos
- * @returns {{ pedido: object, grupos: Array<{ subOrden: object, items: Array<object> }> }}
- * @throws {RangeError} Si el pedido está bloqueado o el resumen no es finito/consistente.
- */
-export function construirPayloadPedido({ userId, subOrdenes, servicios = [], resumen, referencias = '' }) {
-  const ordenes = Array.isArray(subOrdenes) ? subOrdenes : [];
-  const servs = Array.isArray(servicios) ? servicios : [];
-  validarResumenPagable(resumen, ordenes, servs);
-  const grupos = [];
-
-  for (const orden of ordenes) {
-    const destino = orden.destino || { tipo: 'gps' };
-    const subOrden = {
-      destino_tipo: destino.tipo,
-      destino_direccion_id: destino.direccionId ?? null,
-      destino_gps_lat: orden.destinoCoord ? orden.destinoCoord.lat : null,
-      destino_gps_lng: orden.destinoCoord ? orden.destinoCoord.lng : null,
-      destino_texto: textoDestinoSubOrden(orden),
-      modalidad_entrega: orden.modalidad,
-      costo_envio: orden.costoEnvio,
-      distancia_km: Number.isFinite(orden.kmFacturable) ? orden.kmFacturable : null,
-      estado: 'Pendiente',
-      tipo_suborden: 'refacciones',
-      refaccionaria_id: orden.refaccionariaId ?? null,
-      establecimiento_id: destino.tipo === 'taller' ? (destino.establecimientoId ?? null) : null,
-      origen_lat: orden.origen ? orden.origen.lat : null,
-      origen_lng: orden.origen ? orden.origen.lng : null,
+  const servs = (Array.isArray(servicios) ? servicios : []).map((servicio) => {
+    const establecimientoId = aNumeroFinito(servicio && servicio.establecimientoId);
+    if (establecimientoId === null) throw new RangeError('construirSolicitudCheckout: servicio sin establecimiento');
+    const solicitud = {
+      tipo: servicio.tipo,
+      establecimiento_id: establecimientoId,
+      // El destino de un servicio ya trae sus coordenadas desde la cotización (no se usa el GPS vigente).
+      destino: destinoParaServidor(servicio.destino, null),
     };
-    const items = orden.items.map((item) => {
-      const cantidad = cantidadItem(item);
-      const precioUnitario = precioItem(item);
-      return {
-        producto_id: item.id ?? null,
-        nombre_producto: textoPlano(item.nombre),
-        sku: item.sku ?? item.claveParte ?? null,
-        cantidad,
-        precio_unitario: precioUnitario,
-        subtotal: deCentavos(aCentavos(precioUnitario) * cantidad),
-        tipo_item: 'refaccion',
-        establecimiento_id: null,
-      };
-    });
-    grupos.push({ subOrden, items });
-  }
-
-  for (const servicio of servs) {
-    const total = totalServicio(servicio);
-    const km = Number.isFinite(servicio.kmFacturable) ? servicio.kmFacturable : 0;
-    const destino = servicio.destino || { tipo: 'gps' };
-    const etiqueta = ETIQUETA_SERVICIO[servicio.tipo] || 'Servicio';
-    const subOrden = {
-      destino_tipo: destino.tipo,
-      destino_direccion_id: destino.direccionId ?? null,
-      destino_gps_lat: leerCoordenadas(destino) ? destino.lat : null,
-      destino_gps_lng: leerCoordenadas(destino) ? destino.lng : null,
-      destino_texto: `[servicio] ${etiqueta} — ${textoPlano(servicio.nombreProveedor)}`,
-      modalidad_entrega: MODALIDAD_POR_SERVICIO[servicio.tipo] || 'servicio_grua',
-      costo_envio: 0,
-      distancia_km: km,
-      estado: 'Pendiente',
-      tipo_suborden: 'servicio',
-      refaccionaria_id: null,
-      establecimiento_id: servicio.establecimientoId ?? null,
-      origen_lat: servicio.origen ? servicio.origen.lat : null,
-      origen_lng: servicio.origen ? servicio.origen.lng : null,
-    };
-    const prefijo = PREFIJO_SKU_SERVICIO[servicio.tipo] || 'SRV';
-    const items = [{
-      producto_id: null,
-      nombre_producto: `${etiqueta} — ${textoPlano(servicio.nombreProveedor)} (${km} km)`,
-      sku: `${prefijo}-${claveId(servicio.establecimientoId)}`,
-      cantidad: 1,
-      precio_unitario: total,
-      subtotal: total,
-      tipo_item: 'servicio',
-      establecimiento_id: servicio.establecimientoId ?? null,
-    }];
-    grupos.push({ subOrden, items });
-  }
-
-  const hayServicios = servs.length > 0;
-  const pedido = {
-    user_id: userId ?? null,
-    estado: 'Confirmado',
-    metodo_entrega: metodoEntrega(ordenes, hayServicios),
-    direccion: resumenDestinos(ordenes, servs),
-    notas_cliente: textoPlano(referencias).slice(0, 500),
-    subtotal_productos: resumen.subtotalProductos,
-    subtotal_envios: resumen.subtotalEnvios,
-    subtotal_servicios: resumen.subtotalServicios,
-    impuestos: resumen.iva,
-    total: resumen.granTotal,
-    items: {
-      version: 'fase4-v1',
-      productos: ordenes.flatMap((orden) => orden.items.map((item) => ({
-        id: item.id ?? null, nombre: textoPlano(item.nombre), cantidad: cantidadItem(item), precio: precioItem(item),
-      }))),
-      servicios: servs.map((servicio) => ({
-        tipo: servicio.tipo, establecimientoId: servicio.establecimientoId ?? null,
-        nombreProveedor: textoPlano(servicio.nombreProveedor), total: totalServicio(servicio),
-      })),
-      subOrdenes: ordenes.map((orden) => ({
-        clave: orden.clave, modalidad: orden.modalidad, costoEnvio: orden.costoEnvio,
-        kmFacturable: orden.kmFacturable, sucursalNombre: orden.sucursalNombre,
-      })),
-      resumen,
-    },
-  };
-
-  return { pedido, grupos };
-}
-
-/**
- * Quita de una fila las columnas de la Migracion_Fase4 (Req. 17.5). En pedidos, subtotal_envios
- * absorbe subtotal_servicios para conservar subtotal_productos + subtotal_envios + impuestos = total.
- * @param {string} tabla 'pedidos' | 'sub_ordenes_envio' | 'pedido_items'.
- * @param {object} fila
- * @returns {object} Copia sin las columnas nuevas.
- */
-export function aPayloadBase(tabla, fila) {
-  const copia = { ...fila };
-  const columnas = COLUMNAS_MIGRACION[tabla] || [];
-  if (tabla === 'pedidos' && 'subtotal_servicios' in copia) {
-    copia.subtotal_envios = deCentavos(aCentavos(copia.subtotal_envios || 0) + aCentavos(copia.subtotal_servicios || 0));
-  }
-  for (const columna of columnas) delete copia[columna];
-  return copia;
-}
-
-/**
- * Payload base con valores heredados aceptados por los CHECK antiguos (Req. 17.5): destino_tipo
- * taller/punto_mapa → direccion_guardada/gps; modalidad_entrega servicio_* → envio_directo;
- * el valor real se antepone en destino_texto para no perderlo.
- * @param {string} tabla
- * @param {object} fila
- * @returns {object}
- */
-export function aPayloadConservador(tabla, fila) {
-  const copia = aPayloadBase(tabla, fila);
-  if (tabla === 'sub_ordenes_envio') {
-    if (DESTINO_TIPO_HEREDADO[copia.destino_tipo]) copia.destino_tipo = DESTINO_TIPO_HEREDADO[copia.destino_tipo];
-    if (typeof copia.modalidad_entrega === 'string' && copia.modalidad_entrega.startsWith('servicio_')) {
-      copia.modalidad_entrega = 'envio_directo';
+    if (servicio.tipo === 'grua') {
+      // La grúa sale de donde está el vehículo; los servicios móviles salen de la base del proveedor (servidor).
+      const origen = leerCoordenadas(servicio.origen);
+      if (!origen) throw new RangeError('construirSolicitudCheckout: grúa sin ubicación del vehículo');
+      solicitud.origen = origen;
     }
+    return solicitud;
+  });
+
+  const solicitud = { partidas, servicios: servs };
+  const texto = textoPlano(referencias).slice(0, 500);
+  if (texto) solicitud.referencias = texto;
+  return solicitud;
+}
+
+/** Mensajes para la persona de cada código de error de las RPC de checkout. */
+const MENSAJES_ERROR_CHECKOUT = Object.freeze({
+  no_autenticado: 'Tu sesión expiró. Inicia sesión de nuevo para confirmar el pedido.',
+  solicitud_invalida: 'No pudimos procesar tu carrito. Recarga la página e inténtalo de nuevo.',
+  cantidad_invalida: `Revisa las cantidades: cada pieza admite de 1 a ${CANTIDAD_MAXIMA_CHECKOUT} unidades.`,
+  producto_no_disponible: 'Una pieza de tu carrito ya no está disponible. La quitamos para que puedas continuar.',
+  stock_insuficiente: 'No hay stock suficiente para alguna pieza. Ajustamos las cantidades a lo disponible.',
+  destino_invalido: 'Un destino de entrega ya no es válido. Elige otro destino e inténtalo de nuevo.',
+  servicio_no_disponible: 'Un servicio de tu carrito ya no está disponible. Quítalo o vuelve a cotizarlo.',
+  precio_cambiado: 'El total cambió desde que lo viste. Revisa el nuevo total y confirma de nuevo.',
+  red: 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.',
+  permiso: 'Tu sesión no tiene permiso para esta operación. Vuelve a iniciar sesión.',
+  inesperado: 'No pudimos registrar tu pedido. Inténtalo de nuevo en unos momentos.',
+});
+
+/**
+ * Traduce el error de supabase.rpc('checkout_*') a { codigo, detalle, mensaje }. Las RPC lanzan el
+ * código estable en `message` y un JSON en `details`; cualquier otra forma se clasifica sin mostrar
+ * texto técnico a la persona.
+ * @param {unknown} error
+ * @returns {{ codigo: string, detalle: object|null, mensaje: string }}
+ */
+export function interpretarErrorCheckout(error) {
+  const mensajeTecnico = error && typeof error === 'object' ? String(error.message ?? '') : String(error ?? '');
+  let detalle = null;
+  if (error && typeof error === 'object' && typeof error.details === 'string' && error.details.trim().startsWith('{')) {
+    try { detalle = JSON.parse(error.details); } catch { detalle = null; }
   }
-  return copia;
+  let codigo;
+  if (Object.prototype.hasOwnProperty.call(MENSAJES_ERROR_CHECKOUT, mensajeTecnico)) codigo = mensajeTecnico;
+  else if (error && typeof error === 'object' && error.code === '42501') codigo = 'permiso';
+  else if (error instanceof TypeError || /failed to fetch|network|fetch/i.test(mensajeTecnico)) codigo = 'red';
+  else codigo = 'inesperado';
+
+  let mensaje = MENSAJES_ERROR_CHECKOUT[codigo];
+  if (codigo === 'stock_insuficiente' && Array.isArray(detalle?.productos) && detalle.productos.length > 0) {
+    const partes = detalle.productos.map((p) => `${textoPlano(p.nombre) || `Producto #${p.producto_id}`}: pediste ${p.solicitado}, hay ${p.disponible ?? 0}`);
+    mensaje = `Stock insuficiente — ${partes.join('; ')}. Ajustamos las cantidades.`;
+  } else if (codigo === 'precio_cambiado' && Number.isFinite(Number(detalle?.resumen?.total))) {
+    mensaje = `El total cambió a ${formatearMXN(Number(detalle.resumen.total))}. Revisa el resumen y confirma de nuevo.`;
+  }
+  return { codigo, detalle, mensaje };
 }
 
 // ── COTIZACIÓN DEL MODO MECÁNICO ───────────

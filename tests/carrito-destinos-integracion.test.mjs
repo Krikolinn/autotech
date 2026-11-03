@@ -64,8 +64,13 @@ async function conCarritoAislado({ items = [], origenInicial = null }, verificar
     writeFile(join(temporal, 'cart.mjs'), carritoMjs),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
     writeFile(join(temporal, 'app.mjs'), [
-      'export const observaciones = { supabase: 0, toasts: [] };',
-      "export const supabaseClient = { from() { observaciones.supabase += 1; throw new Error('Supabase no debe usarse en esta integración'); } };",
+      'export const observaciones = { supabase: 0, rpc: [], toasts: [] };',
+      // Escrituras directas a tablas están prohibidas; el checkout solo habla con las RPC del servidor.
+      "export const respuestasRpc = { checkout_cotizar: null, checkout_crear_pedido: null };",
+      "export const supabaseClient = {",
+      "  from() { observaciones.supabase += 1; throw new Error('El carrito no debe leer ni escribir tablas directamente'); },",
+      "  async rpc(nombre, argumentos) { observaciones.rpc.push({ nombre, argumentos: JSON.parse(JSON.stringify(argumentos)) }); return respuestasRpc[nombre] ?? { data: null, error: { message: 'inesperado' } }; },",
+      "};",
       'export function showToast(mensaje, tipo) { observaciones.toasts.push({ mensaje, tipo }); }',
       'export async function getProductById(id) { return { id, stock: 20 }; }',
     ].join('\n')),
@@ -227,35 +232,58 @@ test('[coordenadas simuladas] integración carrito: mixtos bloquean pago y recog
     assert.equal(elemento('checkout-modal').classList.contains('hidden'), false, 'checkout debe permitir cambiar a recoger');
     assert.equal(elemento('btn-confirm-checkout').disabled, true, 'una entrega pendiente debe bloquear confirmar');
     assert.equal(elemento('checkout-total').textContent, 'Pendiente');
-    assert.match(elemento('checkout-desglose').innerHTML, /Envíos[\s\S]*Pendiente/);
-    assert.match(elemento('checkout-desglose').innerHTML, /IVA \(16%\)[\s\S]*Pendiente/);
+    assert.match(elemento('checkout-desglose').innerHTML, /Pendiente/);
     assert.match(elemento('checkout-aviso-pendiente').textContent, /Ubicación pendiente/);
+    assert.equal(app.observaciones.rpc.length, 0, 'con destinos pendientes no se consulta al servidor');
     await modulo.confirmCheckout();
-    assert.equal(app.observaciones.supabase, 0, 'el bloqueo debe ocurrir antes de cualquier operación de pedido');
+    assert.equal(app.observaciones.rpc.length, 0, 'el bloqueo debe ocurrir antes de cualquier operación de pedido');
 
+    // El servidor cotiza la recogida (3 piezas × su precio de BD, sin envío) y ese es el total mostrado.
+    const resumenServidor = { subtotal_productos: 600, subtotal_envios: 0, subtotal_servicios: 0, base_gravable: 600, iva: 96, total: 696 };
+    app.respuestasRpc.checkout_cotizar = {
+      data: {
+        partidas: [21, 22, 23].map((id, i) => ({ producto_id: id, cantidad: 1, precio_unitario: (i + 1) * 100, subtotal: (i + 1) * 100 })),
+        sub_ordenes: [{ sucursal_nombre: 'Sucursal simulada', destino: { tipo: 'recoger_tienda' }, km_facturable: null, costo_envio: 0 }],
+        servicios: [],
+        resumen: resumenServidor,
+      },
+      error: null,
+    };
     modulo.selectDeliveryMethod('tienda');
+    await esperarRender();
     await esperarRender();
     assert.ok(leerItems().every((item) => item.destino.tipo === 'recoger_tienda'));
     const recogida = await modulo.obtenerResumenCarrito();
-    assert.ok(recogida.subOrdenes.every((orden) => orden.distanciaKm === null && orden.kmFacturable === null));
     assert.ok(recogida.subOrdenes.every((orden) => orden.costoEnvio === 0));
-    assert.equal(recogida.resumen.subtotalEnvios, 0);
     assert.equal(recogida.resumen.listoParaPagar, true);
     assert.equal(elemento('btn-confirm-checkout').disabled, false);
-    assert.notEqual(elemento('checkout-total').textContent, 'Pendiente');
+    assert.equal(elemento('checkout-total').textContent, nucleo.formatearMXN(696));
 
-    const { pedido } = nucleo.construirPayloadPedido({
-      userId: 'cliente-prueba',
-      subOrdenes: recogida.subOrdenes,
-      resumen: recogida.resumen,
-    });
-    assert.equal(pedido.metodo_entrega, 'tienda');
-    assert.equal(pedido.subtotal_envios, 0);
-    assert.ok(Number.isFinite(pedido.total));
-    assert.equal(app.observaciones.supabase, 0, 'la integración no debe escribir ni consultar Supabase');
+    const cotizacion = app.observaciones.rpc.at(-1);
+    assert.equal(cotizacion.nombre, 'checkout_cotizar');
+    assert.deepEqual(cotizacion.argumentos.p_solicitud.partidas, [21, 22, 23].map((id) => ({ producto_id: id, cantidad: 1, destino: { tipo: 'recoger_tienda' } })));
+    assert.doesNotMatch(JSON.stringify(cotizacion.argumentos), /precio|subtotal|"total"|user_id/, 'la solicitud nunca lleva importes');
 
     modulo.selectDeliveryMethod('domicilio');
     await esperarRender();
     assert.deepEqual(leerItems().map((item) => item.destino), items.map((item) => item.destino));
+
+    // Confirmar: total_esperado = total del servidor y una clave de idempotencia; nunca escribe tablas.
+    modulo.selectDeliveryMethod('tienda');
+    await esperarRender();
+    await esperarRender();
+    app.respuestasRpc.checkout_crear_pedido = { data: { pedido_id: 77, repetido: false, resumen: resumenServidor }, error: null };
+    // Doble clic: dos llamadas en el mismo tick deben producir una sola solicitud de creación.
+    await Promise.all([modulo.confirmCheckout(), modulo.confirmCheckout()]);
+    assert.equal(app.observaciones.rpc.filter((llamada) => llamada.nombre === 'checkout_crear_pedido').length, 1, 'un doble clic no debe enviar dos pedidos');
+    assert.equal(app.observaciones.toasts.filter((t) => /Pedido #77 registrado/.test(t.mensaje)).length, 1);
+    const creacion = app.observaciones.rpc.find((llamada) => llamada.nombre === 'checkout_crear_pedido');
+    assert.ok(creacion, 'confirmar debe llamar a checkout_crear_pedido');
+    assert.equal(creacion.argumentos.p_solicitud.total_esperado, 696);
+    assert.match(creacion.argumentos.p_solicitud.clave_idempotencia, /^[0-9a-f-]{36}$/);
+    assert.doesNotMatch(JSON.stringify(creacion.argumentos.p_solicitud.partidas), /precio|subtotal|total/);
+    assert.equal(app.observaciones.supabase, 0, 'el carrito no debe tocar tablas de pedidos');
+    assert.deepEqual(leerItems(), [], 'tras registrar el pedido el carrito queda vacío');
+    assert.ok(app.observaciones.toasts.some((t) => /Pedido #77 registrado/.test(t.mensaje)));
   });
 });
