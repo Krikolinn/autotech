@@ -65,7 +65,8 @@ CREATE INDEX disponibilidad_proveedor_reciente_idx
   ON public.disponibilidad_proveedor (establecimiento_id, declarada_en DESC, id DESC);
 
 -- Se reutiliza el registro administrativo y su RLS de solo lectura superadmin.
-ALTER TABLE public.auditoria_administrativa ADD COLUMN establecimiento_id bigint
+-- IF NOT EXISTS: la reversión SRV conserva esta columna (auditoría histórica) y la migración debe poder reaplicarse.
+ALTER TABLE public.auditoria_administrativa ADD COLUMN IF NOT EXISTS establecimiento_id bigint
   REFERENCES public.establecimientos_servicio(id) ON DELETE SET NULL;
 INSERT INTO public.configuracion_publica (clave, valor) VALUES
   ('disponibilidad_horas_max', '4'), ('piloto_servicios', '{"activo": false}')

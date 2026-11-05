@@ -69,8 +69,11 @@ export function validarSolicitud({ categoria, descripcion, enViaRapida, hayPelig
   } };
 }
 
-export function validarOferta({ precio, alcance, tiempo, condiciones } = {}) {
+export function validarOferta({ precio, trasladaIva, alcance, tiempo, condiciones } = {}) {
   const errores = [];
+  const traslada = trasladaIva === 'si' || trasladaIva === true ? true
+    : trasladaIva === 'no' || trasladaIva === false ? false : null;
+  if (traslada === null) errores.push('Indica si trasladas IVA en este servicio');
   // Acepta valores de formulario y números; evita coerciones de booleanos u objetos.
   const numero = v => typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN;
   const importe = numero(precio);
@@ -81,7 +84,7 @@ export function validarOferta({ precio, alcance, tiempo, condiciones } = {}) {
   if (minutos !== null && (!Number.isInteger(minutos) || minutos < 1 || minutos > 600)) errores.push('El tiempo estimado debe ser un entero entre 1 y 600 minutos o quedar vacío.');
   if (!opcionalValido(condiciones, 500)) errores.push('Las condiciones deben tener como máximo 500 caracteres.');
   return { ok: !errores.length, errores, oferta: errores.length ? null : {
-    precio: importe, alcance: alcance.trim(), tiempo_estimado_min: minutos, condiciones: condiciones ?? null,
+    precio: importe, traslada_iva: traslada, alcance: alcance.trim(), tiempo_estimado_min: minutos, condiciones: condiciones ?? null,
   } };
 }
 
@@ -109,11 +112,18 @@ const banderas = s => `${s.en_via_rapida ? '<span class="badge">Vía rápida</sp
 
 export function htmlOfertaCliente(oferta, { puedeResponder = false } = {}) {
   const e = oferta.establecimiento ?? {};
-  const precio = Number(oferta.precio);
+  const dinero = valor => escapeHTML(Number.isFinite(Number(valor)) ? Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'Sin precio');
+  // Solo presentar el desglose declarado por el servidor, sin calcular ni sumar IVA.
+  const importeFiscalValido = valor => (typeof valor === 'number' || (typeof valor === 'string' && valor.trim() !== ''))
+    && Number.isFinite(Number(valor)) && Number(valor) >= 0;
+  const desglose = oferta.traslada_iva === true && importeFiscalValido(oferta.iva) && importeFiscalValido(oferta.importe_neto)
+    ? `<p>Incluye IVA: $${dinero(oferta.iva)} (neto $${dinero(oferta.importe_neto)})</p>`
+    : oferta.traslada_iva === false ? '<p>El prestador declara que no traslada IVA</p>' : '';
   return `<div class="servicios-tarjeta">
     <h4 class="font-bold">${escapeHTML(e.nombre)} ${demo(e)} ${e.verificado === true && e.es_demo !== true ? '<span class="badge">Verificado</span>' : ''}</h4>
     <p>${escapeHTML(ETIQUETAS_ESTADO_OFERTA[oferta.estado] ?? oferta.estado)}</p>
-    <p>Precio declarado: ${escapeHTML(Number.isFinite(precio) ? precio.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'Sin precio')} MXN, cobrado directamente por el prestador</p>
+    <p class="font-bold"><strong>Total a pagar al prestador: $${dinero(oferta.precio)} MXN</strong></p>
+    ${desglose}<p>Importe cobrado directamente por el prestador</p>
     <p>Alcance: ${escapeHTML(oferta.alcance)}</p><p>Condiciones: ${escapeHTML(oferta.condiciones || 'Sin condiciones declaradas')}</p>
     <p>${oferta.tiempo_estimado_min != null ? `Tiempo estimado declarado por el prestador: ${escapeHTML(oferta.tiempo_estimado_min)} min` : 'El prestador no declaró tiempo estimado'}</p>
     <p>Vigencia: ${escapeHTML(fecha(oferta.expira_en))}</p>
@@ -146,7 +156,11 @@ export function htmlBandejaProveedor(bandeja = {}, { establecimientoId } = {}) {
     <h4 class="font-bold">${escapeHTML(s.categoria)} ${banderas(s)}</h4><p>${escapeHTML(s.descripcion)}</p>
     <p>≈ ${escapeHTML(s.distancia_aprox_km)} km del centro de tu cobertura</p><p>Vigencia: ${escapeHTML(fecha(s.expira_en))}</p>
     ${s.oferta?.estado === 'enviada' ? htmlOfertaCliente(s.oferta) + boton('retirar', s.oferta.id, 'Retirar') : disponible ? `<form data-formulario="oferta" data-id="${escapeHTML(s.id)}" data-establecimiento="${escapeHTML(establecimientoId)}" class="servicios-formulario">
-      ${campo('precio', 'Precio declarado (MXN)', 'type="number" min="0.01" max="100000" step="0.01" required')}
+      ${campo('precio', 'Total que pagará el cliente (MXN)', 'type="number" min="0.01" max="100000" step="0.01" required')}
+      <label>¿Trasladas IVA en este servicio? <select name="trasladaIva" class="search-input w-full px-3 py-2 rounded-xl" required>
+        <option value="">Selecciona una opción</option><option value="si">Sí: el total ya incluye IVA</option>
+        <option value="no">No traslado IVA (según mi régimen)</option></select></label>
+      <p>Lo declaras tú según tu régimen fiscal; AutoTech no lo determina.</p>
       ${area('alcance', 'Alcance del servicio', 500, true)}
       ${campo('tiempo', 'Tiempo estimado en minutos (opcional)', 'type="number" min="1" max="600" step="1"')}
       ${area('condiciones', 'Condiciones', 500)}<p>El cliente paga directamente al prestador. AutoTech no procesa pagos.</p>
@@ -154,11 +168,15 @@ export function htmlBandejaProveedor(bandeja = {}, { establecimientoId } = {}) {
   </article>`).join('');
   const asignadas = (bandeja.asignadas ?? []).map(s => {
     const transiciones = Array.isArray(s.transiciones) ? s.transiciones : [];
+    const activa = ['aceptada', 'en_camino', 'en_servicio'].includes(s.estado);
     const coordenadasValidas = Number.isFinite(s.latitud) && Number.isFinite(s.longitud) && Math.abs(s.latitud) <= 90 && Math.abs(s.longitud) <= 180;
-    const mapa = coordenadasValidas ? `https://www.openstreetmap.org/?mlat=${s.latitud}&mlon=${s.longitud}#map=17/${s.latitud}/${s.longitud}` : null;
+    const coordenadas = activa && coordenadasValidas ? `${s.latitud},${s.longitud}` : null;
     return `<article class="servicios-tarjeta"><h4 class="font-bold">${estadoSolicitud(s.estado)} · ${escapeHTML(s.categoria)} ${banderas(s)}</h4>
-      <p>${escapeHTML(s.descripcion)}</p><p>Referencia: ${escapeHTML(s.referencia_ubicacion || 'Sin referencia')}</p>
-      ${mapa ? `<a class="underline" href="${escapeHTML(mapa)}" target="_blank" rel="noopener noreferrer">Ver ubicación del cliente en el mapa</a>` : '<p>Ubicación no disponible</p>'}
+      <p>${escapeHTML(s.descripcion)}</p>
+      ${coordenadas ? `<p>Referencia: ${escapeHTML(s.referencia_ubicacion || 'Sin referencia')}</p>
+        <a class="underline" href="geo:${escapeHTML(coordenadas)}">Abrir en la app de mapas de tu dispositivo</a>
+        <button type="button" class="btn-secondary px-3 py-2 rounded-xl" data-accion="copiar-coordenadas" data-coordenadas="${escapeHTML(coordenadas)}">Copiar coordenadas</button>`
+        : `<p>${activa ? 'Ubicación no disponible' : 'La ubicación ya no está disponible'}</p>`}
       ${s.oferta ? htmlOfertaCliente(s.oferta) : ''}<div class="servicios-acciones">
       ${['en_camino', 'en_servicio'].filter(t => transiciones.includes(t)).map(t => boton(t, s.id, t === 'en_camino' ? 'Voy en camino' : 'Comenzar trabajo')).join('')}</div>
       ${transiciones.includes('cancelada_proveedor') ? `<form data-formulario="cancelar-proveedor" data-id="${escapeHTML(s.id)}" class="servicios-formulario">

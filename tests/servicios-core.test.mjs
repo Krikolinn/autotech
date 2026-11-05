@@ -8,7 +8,7 @@ const grua = { clave: 'grua', nombre: 'Grúa', activa: true, requiere_remolque: 
 const solicitud = cambios => ({ categoria: grua, descripcion: ' Necesito traslado ', enViaRapida: false,
   hayPeligro: false, consentimientoUbicacion: true, origen: { estado: 'confirmada', lat: 25.67, lng: -100.31, fuente: 'manual' },
   referencia: 'Junto al estacionamiento', ...cambios });
-const oferta = cambios => ({ precio: '1250.50', alcance: ' Traslado al taller ', tiempo: '', condiciones: '', ...cambios });
+const oferta = cambios => ({ precio: '1250.50', trasladaIva: 'si', alcance: ' Traslado al taller ', tiempo: '', condiciones: '', ...cambios });
 const malicioso = '<img src=x onerror="alert(1)"><script>robo()</script>\'&';
 const ofertaRPC = cambios => ({ id: 71, estado: 'enviada', precio: 1250.5, alcance: 'Traslado', condiciones: 'Hasta 10 km',
   tiempo_estimado_min: 30, expira_en: '2030-01-01T12:00:00Z', establecimiento: { nombre: 'Grúas Ejemplo', verificado: true }, ...cambios });
@@ -67,10 +67,26 @@ test('solicitud: límites de texto 3–1000 y referencia hasta 300, contando car
 });
 
 test('oferta: JSON exacto, números normalizados y opcionales nulos', () => {
-  assert.deepEqual(validarOferta(oferta()).oferta, { precio: 1250.5, alcance: 'Traslado al taller', tiempo_estimado_min: null, condiciones: '' });
+  assert.deepEqual(validarOferta(oferta()).oferta, { precio: 1250.5, traslada_iva: true, alcance: 'Traslado al taller', tiempo_estimado_min: null, condiciones: '' });
   assert.deepEqual(validarOferta(oferta({ precio: 0.01, tiempo: '600', condiciones: undefined })).oferta,
-    { precio: 0.01, alcance: 'Traslado al taller', tiempo_estimado_min: 600, condiciones: null });
+    { precio: 0.01, traslada_iva: true, alcance: 'Traslado al taller', tiempo_estimado_min: 600, condiciones: null });
   assert.equal(validarOferta(oferta({ precio: 100000, tiempo: 1 })).ok, true);
+});
+
+test('oferta: declaración de IVA obligatoria y booleana en el JSON, sin cambiar el total', () => {
+  for (const trasladaIva of [undefined, null, '', ' ', 'true', 'false', 0, 1, [], {}]) {
+    const resultado = validarOferta(oferta({ trasladaIva }));
+    assert.equal(resultado.ok, false);
+    assert.equal(resultado.oferta, null);
+    assert.ok(resultado.errores.includes('Indica si trasladas IVA en este servicio'));
+  }
+  for (const [trasladaIva, esperado] of [['si', true], ['no', false], [true, true], [false, false]]) {
+    const resultado = validarOferta(oferta({ precio: 464, trasladaIva }));
+    assert.equal(resultado.ok, true);
+    assert.equal(resultado.oferta.traslada_iva, esperado);
+    assert.equal(resultado.oferta.precio, 464);
+    assert.equal(Object.hasOwn(resultado.oferta, 'trasladaIva'), false);
+  }
 });
 
 test('oferta: precio positivo, hasta 100000 y máximo dos decimales sin coerciones peligrosas', () => {
@@ -137,6 +153,27 @@ test('oferta: precio, alcance, condiciones, tiempo y vigencia declarados sin pro
   assert.doesNotMatch(htmlOfertaCliente(ofertaRPC({ estado: 'aceptada' }), { puedeResponder: true }), /data-accion/);
 });
 
+test('tarjeta del cliente: total destacado con IVA incluido, nunca añadido al total', () => {
+  const html = htmlOfertaCliente(ofertaRPC({ precio: 464, traslada_iva: true, iva: 64, importe_neto: 400, tasa_iva: 0.16 }));
+  assert.match(html, /<strong>Total a pagar al prestador: \$464\.00 MXN<\/strong>/);
+  assert.match(html, /Incluye IVA: \$64\.00 \(neto \$400\.00\)/);
+  assert.match(html, /cobrado directamente por el prestador/);
+  assert.doesNotMatch(html, /538|528|no traslada IVA/);
+});
+
+test('tarjeta del cliente: declaración sin IVA y datos antiguos sin desglose inventado', () => {
+  const sinIva = htmlOfertaCliente(ofertaRPC({ precio: 464, traslada_iva: false, iva: 0, importe_neto: 464, tasa_iva: null }));
+  assert.match(sinIva, /Total a pagar al prestador: \$464\.00 MXN/);
+  assert.match(sinIva, /El prestador declara que no traslada IVA/);
+  assert.doesNotMatch(sinIva, /Incluye IVA|neto \$/);
+  for (const cambios of [{}, { traslada_iva: true }, { traslada_iva: true, iva: null, importe_neto: 400 },
+    { traslada_iva: true, iva: 64, importe_neto: '' }]) {
+    const html = htmlOfertaCliente(ofertaRPC({ precio: 464, ...cambios }));
+    assert.match(html, /Total a pagar al prestador: \$464\.00 MXN/);
+    assert.doesNotMatch(html, /Incluye IVA|neto \$|no traslada IVA/);
+  }
+});
+
 test('establecimientos: DEMO nunca Verificado, verificación solo con booleano true', () => {
   for (const verificado of [true, 'true', false, 1]) {
     const html = htmlOfertaCliente(ofertaRPC({ establecimiento: { es_demo: true, verificado } }));
@@ -184,14 +221,53 @@ test('bandeja: oferta vigente con Retirar y sin segundo formulario de oferta', (
   assert.doesNotMatch(html, /data-formulario="oferta"/);
 });
 
-test('bandeja asignada: ubicación OSM, referencia y botones solo según transiciones', () => {
+test('formulario de oferta: total y declaración fiscal obligatoria sin selección predeterminada', () => {
+  const html = htmlBandejaProveedor({ puede_ofertar: true, abiertas: [{ id: 9 }] });
+  assert.match(html, /Total que pagará el cliente \(MXN\)/);
+  assert.match(html, /¿Trasladas IVA en este servicio\?/);
+  assert.match(html, /<select name="trasladaIva"[^>]*required>/);
+  assert.match(html, /<option value="">/);
+  assert.match(html, /value="si">Sí: el total ya incluye IVA/);
+  assert.match(html, /value="no">No traslado IVA \(según mi régimen\)/);
+  assert.match(html, /Lo declaras tú según tu régimen fiscal; AutoTech no lo determina\./);
+});
+
+test('bandeja asignada: enlace geo privado, referencia y botones solo según transiciones', () => {
   const html = htmlBandejaProveedor({ asignadas: [{ id: 9, estado: 'aceptada', latitud: 25.12, longitud: -100.98,
     referencia_ubicacion: malicioso, transiciones: ['en_camino', 'cancelada_proveedor'] }] });
-  assert.match(html, /https:\/\/www.openstreetmap.org\/\?mlat=25\.12&amp;mlon=-100\.98#map=17\/25\.12\/-100\.98/);
+  assert.match(html, /href="geo:25\.12,-100\.98"/);
+  assert.match(html, /Abrir en la app de mapas de tu dispositivo/);
+  assert.match(html, /data-accion="copiar-coordenadas" data-coordenadas="25\.12,-100\.98">Copiar coordenadas/);
+  assert.doesNotMatch(html, /openstreetmap|https?:/);
   assert.match(html, /data-accion="en_camino"/);
   assert.doesNotMatch(html, /data-accion="en_servicio"|<img|<script/);
   assert.match(html, /Motivo de cancelación \(obligatorio\)/);
   assert.match(html, /name="motivo"[^>]*required/);
+});
+
+test('bandeja: ubicación y copia solo en estados activos con coordenadas válidas; finales omiten datos recibidos', () => {
+  const ubicacion = { latitud: 25.123456, longitud: -100.987654, referencia_ubicacion: 'REFERENCIA_SECRETA' };
+  for (const estado of [...Object.keys(ETIQUETAS_ESTADO_SOLICITUD), 'desconocido']) {
+    const html = htmlBandejaProveedor({ asignadas: [{ id: 9, estado, ...ubicacion }] });
+    const activa = ['aceptada', 'en_camino', 'en_servicio'].includes(estado);
+    assert.equal(html.includes('href="geo:'), activa, estado);
+    assert.equal(html.includes('Copiar coordenadas'), activa, estado);
+    assert.doesNotMatch(html, /openstreetmap/);
+    if (!activa) {
+      assert.match(html, /La ubicación ya no está disponible/);
+      assert.doesNotMatch(html, /25\.123456|-100\.987654|REFERENCIA_SECRETA|data-coordenadas/);
+    }
+  }
+  for (const coordenadas of [{}, { latitud: null, longitud: 0 }, { latitud: '25', longitud: -100 },
+    { latitud: NaN, longitud: 0 }, { latitud: 0, longitud: Infinity },
+    { latitud: 91, longitud: 0 }, { latitud: 0, longitud: -181 }]) {
+    const html = htmlBandejaProveedor({ asignadas: [{ estado: 'aceptada', referencia_ubicacion: 'REFERENCIA_SECRETA', ...coordenadas }] });
+    assert.doesNotMatch(html, /geo:|Copiar coordenadas|data-coordenadas|REFERENCIA_SECRETA/);
+    assert.match(html, /Ubicación no disponible/);
+  }
+  for (const [latitud, longitud] of [[0, 0], [-90, -180], [90, 180]]) {
+    assert.ok(htmlBandejaProveedor({ asignadas: [{ estado: 'aceptada', latitud, longitud }] }).includes(`href="geo:${latitud},${longitud}"`));
+  }
 });
 
 test('bandeja: cierre con código, reporte de pago directo opcional y aviso de AutoTech', () => {

@@ -337,6 +337,16 @@ export async function inicializarServicios() {
     if (!boton) return;
     ejecutar(async () => {
       const { accion, id } = boton.dataset;
+      if (accion === 'copiar-coordenadas') {
+        const version = versionSesion;
+        try {
+          await navigator.clipboard.writeText(boton.dataset.coordenadas);
+          if (version === versionSesion) ponerResultado('servicios-proveedor-resultado', 'Coordenadas copiadas.');
+        } catch {
+          if (version === versionSesion) ponerResultado('servicios-proveedor-resultado', 'No se pudieron copiar las coordenadas. Abre la ubicación en tu app de mapas.');
+        }
+        return;
+      }
       if (accion === 'retirar') await rpc('proveedor_retirar_oferta', { p_oferta_id: id });
       else if (['en_camino', 'en_servicio'].includes(accion)) await rpc('proveedor_actualizar_solicitud', { p_solicitud_id: id, p_estado: accion, p_motivo: null });
       else return;
@@ -349,15 +359,16 @@ export async function inicializarServicios() {
       cargarPersonal().catch(error => fallo(error, 'servicios-resultado'));
     }
   });
-  supabaseClient.auth.onAuthStateChange((_evento, sesion) => {
-    // Fuera del callback de auth para no bloquear operaciones de Supabase.
-    setTimeout(() => cambiarSesion(sesion?.user ?? null).catch(error => fallo(error, 'servicios-resultado')), 0);
-  });
   try {
     const version = versionSesion;
     const { data, error } = await supabaseClient.from('categorias_servicio').select('clave,nombre,activa,orden,apto_en_via,requiere_remolque').eq('activa', true).order('orden');
     if (error) throw error;
     categorias = data ?? [];
+    // Solo tras confirmar que SRV existe: sin migraciones, una única consulta de sondeo y nada más.
+    supabaseClient.auth.onAuthStateChange((_evento, sesion) => {
+      // Fuera del callback de auth para no bloquear operaciones de Supabase.
+      setTimeout(() => cambiarSesion(sesion?.user ?? null).catch(error => fallo(error, 'servicios-resultado')), 0);
+    });
     actualizarCategorias(); actualizarSeguridad();
     const respuesta = await supabaseClient.auth.getSession();
     if (respuesta.error) throw respuesta.error;

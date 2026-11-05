@@ -24,7 +24,17 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - Commits recientes: HOR-1 341cede; SRV-1a (ver git log). Suite 490/490.
 - Respaldo de producción: `respaldos/` (700/600, fuera de Git). Leaked password protection requiere plan Pro.
 - SRV-1b COMPLETO en local (2026-11-05): 20261111_solicitudes_servicio + servicios-core.js/servicios-solicitud.js. Suite 548/548.
-  NO aplicado en producción (requiere autorización; ver «Activación SRV» en SRV-1_DISENO_AUXILIO_VIAL.md).
+  NO aplicado en producción. SRV-1c listo; plan en `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md` (pendiente de autorización).
+
+## SRV-1c (2026-11-05) — preparación de activación (Codex implementó, Claude revisó/corrigió y probó)
+- a736697: IVA declarado por oferta (total congelado, neto/IVA sin sumar encima, comisión sobre neto), términos y asignación
+  inmutables, ubicación del prestador solo en estados activos, minimización a ~1 km a 30 días (provisional), barrido con SKIP
+  LOCKED y job `autotech_mantenimiento_servicios` (20261112) sin tocar reservas. 50 pruebas SRV.
+- UI: total destacado y desglose declarado; enlace `geo:` y copiar coordenadas (sin OpenStreetMap); un solo sondeo en
+  producción mientras SRV no exista. Reversión `supabase/operaciones/reversion_srv_20261110.sql` + 4 pruebas; 20261110 ahora
+  reaplicable (ADD COLUMN IF NOT EXISTS). Suite 567/567.
+- Plan: `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md`; privacidad: `.claude/tareas/SRV_AVISO_PRIVACIDAD_REQUISITOS.md`.
+- Bloqueos: autorización de activación; 3 cuentas de prueba creadas por el usuario; aviso de privacidad redactado por profesional.
 
 ## SRV-1b (2026-11-05) — Codex implementó, Claude revisó/corrigió y probó
 - Bloque 1+2 (247b790): solicitudes, ofertas declaradas, transiciones con historial, elegibilidad (capacidad, cobertura,
