@@ -12,6 +12,7 @@ const SRV = [
   'supabase/migrations/20261110_proveedores_auxilio.sql',
   'supabase/migrations/20261111_solicitudes_servicio.sql',
   'supabase/migrations/20261112_srv_mantenimiento_cron.sql',
+  'supabase/migrations/20261113_srv_privacidad_columnas.sql',
 ];
 const ARCHIVOS = [
   'tests/sql/supabase-shim.sql',
@@ -228,6 +229,8 @@ test('[reversión SRV] reejecución, reaplicación conservando auditoría y un s
   ejecutar(pg, leer(SRV[1]));
   ejecutar(pg, leer(SRV[2]));
   ejecutar(pg, leer(SRV[2])); // El programador reemplaza el mismo job.
+  ejecutar(pg, leer(SRV[3]));
+  ejecutar(pg, leer(SRV[3])); // Los privilegios de columna también son reaplicables.
   assert.equal(ejecutar(pg, `SELECT count(*) FROM unnest(ARRAY[${lista(TABLAS_SRV)}]) AS t(nombre)
     WHERE to_regclass(t.nombre) IS NOT NULL;`), String(TABLAS_SRV.length));
   assert.equal(Object.keys(funcionesSrv(pg)).length, FUNCIONES_SRV.length);

@@ -143,6 +143,7 @@ DROP FUNCTION IF EXISTS privado.minimizar_ubicaciones_servicio();
 DROP FUNCTION IF EXISTS privado.evento_oferta_servicio(bigint, bigint, text, text);
 DROP FUNCTION IF EXISTS privado.cambiar_estado_solicitud(bigint, text, text);
 DROP FUNCTION IF EXISTS privado.puede_ver_solicitud_servicio(bigint);
+DROP FUNCTION IF EXISTS privado.es_cliente_de_solicitud(bigint);
 DROP FUNCTION IF EXISTS privado.proveedor_elegible(bigint, bigint, boolean);
 DROP FUNCTION IF EXISTS privado.proveedor_elegible_punto(bigint, text, double precision, double precision, boolean, boolean);
 DROP FUNCTION IF EXISTS privado.configuracion_solicitud_servicio(text);

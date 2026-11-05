@@ -27,6 +27,7 @@ const ARCHIVOS = [
   'supabase/migrations/20261110_proveedores_auxilio.sql',
   'supabase/migrations/20261111_solicitudes_servicio.sql',
   'supabase/migrations/20261112_srv_mantenimiento_cron.sql',
+  'supabase/migrations/20261113_srv_privacidad_columnas.sql',
 ].map(p => path.join(RAIZ, p));
 const usuarios = Object.fromEntries([
   'cliente', 'clienteB', 'proveedor', 'proveedorB', 'demo', 'sinVerificar', 'lejos',
@@ -458,6 +459,68 @@ prueba('RLS directa: dueño y asignado; otra oferta no da acceso a ubicación ni
   assert.ok(Number(sql('SELECT count(*) FROM public.historial_solicitud_servicio;', 'personal')) > 0);
   assert.equal(sql('SELECT count(*) FROM public.solicitudes_servicio;', 'superadmin'), '1');
   assert.equal(sql('SELECT count(*) FROM public.ofertas_servicio;', 'superadmin'), '2');
+});
+
+prueba('UX-1: asignado lee ubicación activa sin cliente_id; SELECT * no se usa en la UI', () => {
+  const { id } = asignada();
+  assert.deepEqual(json(`SELECT row_to_json(s) FROM (
+    SELECT id, estado, latitud, longitud FROM public.solicitudes_servicio WHERE id = ${id}
+  ) s;`, 'proveedor'), { id, estado: 'aceptada', latitud: 0, longitud: 0.012 });
+  for (const nombre of ['proveedor', 'cliente', 'personal', 'superadmin']) {
+    rechaza(`SELECT cliente_id FROM public.solicitudes_servicio WHERE id = ${id};`, nombre, '42501');
+    // SELECT * pide también cliente_id: falla para authenticated; la UI usa RPC.
+    rechaza(`SELECT * FROM public.solicitudes_servicio WHERE id = ${id};`, nombre, '42501');
+  }
+});
+
+prueba('UX-1: cliente_mis_solicitudes conserva la solicitud completa y el UUID propio', () => {
+  const { id } = asignada();
+  const completa = json(`SELECT to_jsonb(s) FROM public.solicitudes_servicio s WHERE id = ${id};`);
+  const propia = mis().find(s => s.id === id);
+  assert.equal(propia.cliente_id, usuarios.cliente);
+  for (const [columna, valor] of Object.entries(completa)) assert.deepEqual(propia[columna], valor, columna);
+  assert.deepEqual(mis('clienteB'), []);
+});
+
+prueba('UX-1: proyección completa permitida, sin actor_id ni creada_por para authenticated', () => {
+  const { id } = asignada();
+  for (const [tabla, privada, filtro] of [
+    ['solicitudes_servicio', 'cliente_id', `id = ${id}`],
+    ['historial_solicitud_servicio', 'actor_id', `solicitud_id = ${id}`],
+    ['ofertas_servicio', 'creada_por', `solicitud_id = ${id}`],
+  ]) {
+    const completas = json(`SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.${tabla} t WHERE ${filtro};`);
+    const columnas = Object.keys(completas[0]).filter(c => c !== privada).join(', ');
+    const esperadas = completas.map(({ [privada]: omitida, ...permitida }) => permitida);
+    for (const nombre of ['proveedor', 'cliente']) {
+      rechaza(`SELECT ${privada} FROM public.${tabla} WHERE ${filtro};`, nombre, '42501');
+      rechaza(`SELECT * FROM public.${tabla} WHERE ${filtro};`, nombre, '42501');
+      assert.deepEqual(json(`SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM (
+        SELECT ${columnas} FROM public.${tabla} WHERE ${filtro}
+      ) t;`, nombre), esperadas, `${tabla}: ${nombre}`);
+    }
+    rechaza(`SELECT ${columnas} FROM public.${tabla} WHERE ${filtro};`, 'anon', '42501');
+  }
+});
+
+prueba('UX-1: migración de privilegios reaplicable, con todas las columnas públicas y sin acceso anon', () => {
+  const migracion = readFileSync(path.join(RAIZ, 'supabase/migrations/20261113_srv_privacidad_columnas.sql'), 'utf8');
+  for (let i = 0; i < 2; i++) {
+    sql(migracion);
+    for (const [tabla, privada] of [['solicitudes_servicio', 'cliente_id'],
+      ['historial_solicitud_servicio', 'actor_id'], ['ofertas_servicio', 'creada_por']]) {
+      assert.equal(sql(`SELECT has_table_privilege('authenticated', 'public.${tabla}', 'SELECT');`), 'f');
+      const permisos = json(`SELECT jsonb_agg(jsonb_build_object('columna', attname,
+        'authenticated', has_column_privilege('authenticated', attrelid, attnum, 'SELECT'),
+        'anon', has_column_privilege('anon', attrelid, attnum, 'SELECT')) ORDER BY attnum)
+        FROM pg_attribute WHERE attrelid = 'public.${tabla}'::regclass AND attnum > 0 AND NOT attisdropped;`);
+      assert.ok(permisos.some(p => p.columna === privada));
+      for (const p of permisos) {
+        assert.equal(p.authenticated, p.columna !== privada, `${tabla}.${p.columna}`);
+        assert.equal(p.anon, false, `anon: ${tabla}.${p.columna}`);
+      }
+    }
+  }
 });
 
 prueba('sin escrituras directas ni secuencias, incluso superadmin; helpers internos cerrados', () => {
@@ -1132,7 +1195,7 @@ prueba('1c: retención desde última transición real; minimización idempotente
     rechaza('SELECT privado.minimizar_ubicaciones_servicio();', nombre);
 });
 
-const migracionMantenimiento = () => readFileSync(ARCHIVOS.at(-1), 'utf8');
+const migracionMantenimiento = () => readFileSync(ARCHIVOS.find(p => p.endsWith('20261112_srv_mantenimiento_cron.sql')), 'utf8');
 prueba('1c: cron idempotente, reservas intactas y mantenimiento restringido', () => {
   const indiceShim = ARCHIVOS.findIndex(p => p.endsWith('pg-cron-shim.sql'));
   assert.ok(indiceShim >= 0 && indiceShim < ARCHIVOS.length - 1);
