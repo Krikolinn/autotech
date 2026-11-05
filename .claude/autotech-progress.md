@@ -19,8 +19,8 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- PRODUCCIÓN: Fase A aplicada y verificada (2026-11-05). Fase B (pg_cron + 20261106×2 + 20261107 + 20261108 + 20261109)
-  LISTA y pendiente de autorización: `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md` (incluye ensayo con ROLLBACK).
+- PRODUCCIÓN: Fase A (2026-11-05) y Fase B (2026-11-05 05:08–05:45 UTC) aplicadas y verificadas con pedidos reales DEMO
+  (pruebas A–L, pg_cron real). Resultado: `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md`. Regla de comisión DEMO id 1 desactivada.
 - Commits recientes: HOR-1 341cede; SRV-1a (ver git log). Suite 490/490.
 - Respaldo de producción: `respaldos/` (700/600, fuera de Git). Leaked password protection requiere plan Pro.
 - Siguiente: SRV-1b (solicitudes, ofertas, estados, cierre con código, comisión de servicios) — local.

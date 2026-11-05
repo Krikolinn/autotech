@@ -18,6 +18,27 @@
 - Navegador (sesión del propietario): chip «Superadmin», selector con las 3 refaccionarias DEMO, dashboard e inventario
   aislados por negocio (1: 10 piezas; 2: 1 pieza), Pedidos con «Toda la plataforma», Personal con la auditoría de arranque.
 
+## Resultado de la Fase B — EJECUTADA 2026-11-05 05:08–05:45 UTC (autorizada por el usuario)
+- Respaldo: `respaldos/produccion_pre_fase_b_20261105T0508Z.json` (700/600, fuera de Git) con checksums y stocks.
+- Ensayo con ROLLBACK: estructural (DDL sobre tablas reales, nombres de restricciones y dependencias), no con todos los
+  cuerpos de función. Sin diferencias. Mitigación: cada `apply_migration` es atómica y después se verificó la huella de los
+  25 cuerpos de función contra el repositorio (md5 d43e7d7d…, idénticos).
+- Migraciones: comisiones_20261106, reservas_y_estados_20261106, vencimientos_y_limites_20261107,
+  datos_fiscales_y_conciliacion_20261108, horarios_negocio_20261109 y, al final, pg_cron_vencimientos_20261110
+  (`supabase/migrations/20261110_pg_cron_vencimientos.sql`). pg_cron se instaló después para que el job no se programara
+  antes de verificar. Un solo job `autotech_liberar_reservas` (*/5, postgres); corridas 05:30 y 05:35 `succeeded`.
+- Pruebas reales con la sesión del propietario en la tienda DEMO 2 (pedidos #6–#9, notas «PRUEBA FASE B — …»):
+  A–H pedido completo (reserva 15→13/2, bandeja aislada por tienda y sin código, Confirmada → Lista → Entregada con código;
+  código erróneo resta intentos; reutilización rechazada; una sola `salida_venta` de 2; ledger `devengada` 68.00 = 5 % de
+  1360 con regla DEMO temporal id 1, ya desactivada). I: cancelar 3 devuelve exactamente 3; segunda cancelación rechazada.
+  J: sub-orden con plazo vencido (forzado como dato de prueba) → pg_cron 05:35 la pasó a Expirada y liberó 2 unidades.
+  K: dos pedidos simultáneos de 7 con 13 disponibles → uno OK, el otro `stock_insuficiente`. L: empleado sintético asignado
+  solo a la tienda 1 (transacción revertida) → bandeja, aceptar, rechazar y entregar en la tienda 2 denegados; 0 filas visibles.
+- Estado final: producto 11 con 13 disponibles / 0 reservados (las 2 vendidas en la prueba G quedan registradas como venta
+  DEMO); demás stocks idénticos al respaldo. Checksums: productos_costos, establecimientos_servicio y refaccionarias (sin la
+  columna nueva `zona_horaria`, vacía) idénticos; profiles solo cambió `updated_at` del propietario. Sin horarios capturados
+  para las 3 DEMO (no se inventaron). Suite local 490/490. Advisors: solo los WARN intencionales + leaked password (plan Pro).
+
 ---
 
 
@@ -84,7 +105,7 @@ habría que volver también el frontend al commit `f3047d5` o reintentar la acti
 
 ---
 
-# Fase B (separada; NO autorizada todavía): RES-1/2/3/5 + COM-1/2 + HOR-1
+# Fase B (EJECUTADA 2026-11-05, ver resultado arriba): RES-1/2/3/5 + COM-1/2 + HOR-1
 
 Estado de preparación (2026-11-05): LISTA para solicitar autorización. Compatibilidad verificada en solo lectura: producción no
 tiene ninguna tabla, columna ni RPC de la Fase B; 0 pedidos; `configuracion_publica` (clave, valor jsonb) solo con
