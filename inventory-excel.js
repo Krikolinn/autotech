@@ -8,6 +8,7 @@ import { supabaseClient, showToast, getProductById } from './app.js';
 import { currentUser, currentRole } from './auth.js';
 import { escapeHTML, argumentoInline } from './logistics-core.js';
 import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste } from './erp-negocio-core.js';
+import { estadoDesdeConfig, configDesdeEstado, validarConfigHorario, htmlEditorHorario, fechaEnZona } from './erp-horario-core.js';
 import { htmlBandejaPedidos, htmlListaPersonal, htmlAuditoria, correoValido } from './erp-administracion-core.js';
 
 // ── STATE MANAGEMENT ───────────────────────
@@ -19,6 +20,9 @@ let negociosDisponibles = [];
 let usuarioNegocios = null;
 let pestañaActivaERP = 'dashboard';
 let escriturasERP = 0;
+let estadoHorarioERP = null;
+let consultaHorarioERP = 0;
+let horarioDisponibleERP = false;
 let usuarioPersonalElegido = null;
 let consultaPedidosERP = 0;
 let consultaPersonalERP = 0;
@@ -26,6 +30,9 @@ let busquedaPersonalERP = 0;
 const AVISO_NEGOCIO_ERP = 'Tu cuenta no está asignada a ninguna refaccionaria. Pide a AutoTech que te asigne.';
 
 function limpiarDatosNegocioERP() {
+  consultaHorarioERP++;
+  estadoHorarioERP = null;
+  horarioDisponibleERP = false;
   consultaPedidosERP++;
   consultaPersonalERP++;
   busquedaPersonalERP++;
@@ -33,7 +40,7 @@ function limpiarDatosNegocioERP() {
   dashboardData = null;
   currentProducts = [];
   previewData = [];
-  for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview', 'erp-pedidos-lista', 'erp-personal-lista', 'erp-personal-auditoria', 'erp-personal-resultado']) {
+  for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview', 'erp-pedidos-lista', 'erp-personal-lista', 'erp-personal-auditoria', 'erp-personal-resultado', 'erp-horario-editor']) {
     const elemento = document.getElementById(id);
     if (elemento) elemento.innerHTML = '';
   }
@@ -44,6 +51,8 @@ function limpiarDatosNegocioERP() {
 
 function mostrarNegocioERP() {
   const superadmin = currentRole === 'superadmin';
+  document.getElementById('erp-tab-btn-horario')?.classList.toggle('hidden', !puedeEditarHorarioERP());
+  if (!puedeEditarHorarioERP()) document.getElementById('erp-tab-horario')?.classList.add('hidden');
   document.getElementById('erp-tab-btn-personal')?.classList.toggle('hidden', !superadmin);
   document.getElementById('erp-pedidos-plataforma-control')?.classList.toggle('hidden', !superadmin);
   if (!superadmin) {
@@ -177,12 +186,16 @@ function restaurarBotonGuardarEdicion() {
 // ── PUBLIC API ─────────────────────────────
 // Tab Management
 export async function switchERPTab(tabName, cargar = true) {
+  if (tabName === 'horario') {
+    await cargarNegociosERP();
+    if (!puedeEditarHorarioERP()) return;
+  }
   if (tabName === 'personal' && currentRole !== 'superadmin') return;
   pestañaActivaERP = tabName;
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
-  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'personal'];
+  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'personal', 'horario'];
   tabContents.forEach(tab => {
     const content = document.getElementById(`erp-tab-${tab}`);
     if (content) {
@@ -191,7 +204,7 @@ export async function switchERPTab(tabName, cargar = true) {
   });
   
   // Remove active class from all tab buttons
-  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'personal'];
+  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'personal', 'horario'];
   tabButtons.forEach(tab => {
     const btn = document.getElementById(`erp-tab-btn-${tab}`);
     if (btn) {
@@ -220,6 +233,7 @@ export async function switchERPTab(tabName, cargar = true) {
   // Las dos vistas cargan los negocios antes de consultar sus productos.
   if (tabName === 'inventory') await loadInventoryTable();
   else if (tabName === 'dashboard') await loadDashboard();
+  else if (tabName === 'horario') await cargarHorarioERP();
   else if (tabName === 'pedidos') {
     await cargarNegociosERP();
     await cargarBandejaPedidosERP();
@@ -230,6 +244,126 @@ export async function switchERPTab(tabName, cargar = true) {
   else await cargarNegociosERP();
   
   console.log(`[ERP] ✅ Switched to ${tabName} tab`);
+}
+
+function puedeEditarHorarioERP() {
+  return Boolean(currentUser?.id && usuarioNegocios === currentUser.id && negocioActivo !== null &&
+    (currentRole === 'superadmin' || negociosDisponibles.some(n => n.refaccionariaId === negocioActivo && n.rolNegocio === 'admin')));
+}
+
+const rpcHorarioAusente = error => ['PGRST202', '42883'].includes(error?.code);
+
+export async function cargarHorarioERP() {
+  const editor = document.getElementById('erp-horario-editor');
+  if (!editor || !puedeEditarHorarioERP()) return;
+  const negocioId = negocioActivo, usuarioId = currentUser.id, rol = currentRole;
+  const consulta = ++consultaHorarioERP;
+  const vigente = () => consulta === consultaHorarioERP && negocioId === negocioActivo &&
+    usuarioId === currentUser?.id && rol === currentRole && puedeEditarHorarioERP();
+  horarioDisponibleERP = false;
+  estadoHorarioERP = null;
+  editor.textContent = 'Cargando horario…';
+  try {
+    const resultados = await Promise.all([
+      supabaseClient.rpc('negocio_ver_horario', { p_refaccionaria_id: negocioId }),
+      supabaseClient.rpc('negocio_simular_vencimientos', { p_refaccionaria_id: negocioId }),
+    ]);
+    if (!vigente()) return;
+    const errores = resultados.map(r => r.error).filter(Boolean);
+    if (errores.some(rpcHorarioAusente)) {
+      editor.textContent = 'Disponible cuando se active la Fase B';
+      return;
+    }
+    if (errores.length) throw errores[0];
+    estadoHorarioERP = estadoDesdeConfig(resultados[0].data, resultados[1].data);
+    horarioDisponibleERP = true;
+    editor.innerHTML = htmlEditorHorario(estadoHorarioERP);
+  } catch (error) {
+    if (!vigente()) return;
+    editor.textContent = 'No se pudo cargar el horario.';
+    showToast(error.message, 'error');
+  }
+}
+
+function leerFormularioHorarioERP() {
+  const editor = document.getElementById('erp-horario-editor');
+  if (!editor || !estadoHorarioERP) return null;
+  const valor = (fila, campo) => fila.querySelector(`[data-campo="${campo}"]`)?.value ?? '';
+  return {
+    ...estadoHorarioERP,
+    zona_horaria: valor(editor, 'zona_horaria') || null,
+    abierto_24h: editor.querySelector('[data-campo="abierto_24h"]').checked,
+    dias: [...editor.querySelectorAll('[data-dia]')].map(d => ({ dia_semana: Number(d.dataset.dia),
+      tramos: [...d.querySelectorAll('[data-tramo]')].map(t => ({ abre: valor(t, 'abre'), cierra: valor(t, 'cierra') })),
+    })),
+    especiales: [...editor.querySelectorAll('[data-especial]')].map(e => {
+      const cerrado = e.querySelector('[data-campo="cerrado"]').checked;
+      return { fecha: valor(e, 'fecha'), cerrado, abre: cerrado ? null : valor(e, 'abre'),
+        cierra: cerrado ? null : valor(e, 'cierra'), motivo: valor(e, 'motivo') };
+    }),
+  };
+}
+
+function editarHorarioERP(cambiar) {
+  if (!puedeEditarHorarioERP() || !horarioDisponibleERP || escriturasERP > 0) return;
+  const estado = leerFormularioHorarioERP();
+  if (!estado) return;
+  cambiar(estado);
+  estadoHorarioERP = estado;
+  document.getElementById('erp-horario-editor').innerHTML = htmlEditorHorario(estado);
+}
+export function agregarTramoHorarioERP(dia) {
+  editarHorarioERP(e => { const d = e.dias.find(d => d.dia_semana === dia);
+    if (d && d.tramos.length < 2) d.tramos.push({ abre: '', cierra: '' }); });
+}
+export function quitarTramoHorarioERP(dia, indice) {
+  editarHorarioERP(e => e.dias.find(d => d.dia_semana === dia)?.tramos.splice(indice, 1));
+}
+export function agregarEspecialHorarioERP() {
+  editarHorarioERP(e => { if (e.especiales.length < 60) e.especiales.push({
+    fecha: fechaEnZona(new Date(), e.zona_horaria ?? e.zona_efectiva), cerrado: true, abre: null, cierra: null, motivo: '',
+  }); });
+}
+export function quitarEspecialHorarioERP(indice) {
+  editarHorarioERP(e => e.especiales.splice(indice, 1));
+}
+export function actualizarEspecialHorarioERP() { editarHorarioERP(() => {}); }
+
+export async function guardarHorarioERP() {
+  if (!puedeEditarHorarioERP() || !horarioDisponibleERP || escriturasERP > 0) return;
+  const estado = leerFormularioHorarioERP();
+  if (!estado) return;
+  const config = configDesdeEstado(estado);
+  const errores = validarConfigHorario(config, { zonaEfectiva: estado.zona_efectiva });
+  if (errores.length) { showToast(errores.join('. '), 'warning'); return; }
+  const negocioId = negocioActivo, usuarioId = currentUser.id;
+  escriturasERP++;
+  const editor = document.getElementById('erp-horario-editor');
+  editor.querySelectorAll('input, select, button').forEach(el => { el.disabled = true; });
+  try {
+    const { error } = await supabaseClient.rpc('negocio_guardar_horario', { p_refaccionaria_id: negocioId, p_config: config });
+    if (usuarioId !== currentUser?.id || negocioId !== negocioActivo) return;
+    if (rpcHorarioAusente(error)) {
+      horarioDisponibleERP = false;
+      estadoHorarioERP = null;
+      editor.textContent = 'Disponible cuando se active la Fase B';
+      return;
+    }
+    if (error) throw error;
+    showToast('Horario guardado', 'success');
+    await cargarHorarioERP();
+  } catch (error) {
+    if (usuarioId === currentUser?.id && negocioId === negocioActivo) showToast(error.message, 'error');
+  } finally {
+    escriturasERP--;
+    // Conserva los límites de agregar tramos/especiales al restaurar los controles.
+    if (estadoHorarioERP && usuarioId === currentUser?.id && negocioId === negocioActivo) {
+      if (horarioDisponibleERP && editor.querySelector('input:disabled')) {
+        estadoHorarioERP = estado;
+        editor.innerHTML = htmlEditorHorario(estado);
+      }
+    }
+  }
 }
 
 export async function cargarBandejaPedidosERP() {

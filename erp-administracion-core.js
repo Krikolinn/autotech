@@ -44,6 +44,7 @@ export function htmlBandejaPedidos(entradas, { mostrarNegocio = false } = {}) {
       ${entrada.estado_sub_orden === 'Pendiente' && entrada.expira_en ? `<p>Responder antes de ${escapeHTML(fechaLegible(entrada.expira_en))}</p>` : ''}
       ${['Confirmada', 'Lista para recoger'].includes(entrada.estado_sub_orden) && entrada.expira_en ? `<p>Recoger antes de ${escapeHTML(fechaLegible(entrada.expira_en))}</p>` : ''}
       ${entrada.entregada_en ? `<p>Entregada ${escapeHTML(fechaLegible(entrada.entregada_en))} · cobro reportado: ${entrada.cobro_reportado ? 'sí' : 'no'}</p>` : ''}
+      ${entrada.sin_horario ? '<p class="text-amber-400">Sin horario configurado: los plazos corren en tiempo continuo.</p>' : ''}
       <p>Modalidad: ${escapeHTML(modalidades[entrada.modalidad_entrega] ?? entrada.modalidad_entrega)}</p>
       <p>Destino: ${escapeHTML(entrada.destino_texto)} ${mapa}</p>
       <p>Notas del cliente: ${escapeHTML(entrada.notas_cliente)}</p>

@@ -210,3 +210,8 @@ test('RES-5: rechazo conserva motivo y otras transiciones no establecen recogida
   await accion.ejecutar(42, 'En ruta');
   assert.equal(accion.llamadas.length, 0);
 });
+
+test('HOR-1: aviso corto solo cuando la bandeja indica sin horario', () => {
+  assert.match(htmlBandejaPedidos([{ ...entrada, sin_horario: true }]), /Sin horario configurado: los plazos corren en tiempo continuo/);
+  assert.doesNotMatch(htmlBandejaPedidos([{ ...entrada, sin_horario: false }]), /Sin horario configurado/);
+});

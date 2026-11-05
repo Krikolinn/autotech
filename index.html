@@ -1395,7 +1395,7 @@
             <p class="text-zinc-500 text-xs">Gestión de Inventario AutoTech Pro</p>
             <div id="erp-negocio" class="hidden mt-3">
               <label for="erp-negocio-select" class="text-zinc-500 text-xs">Refaccionaria</label>
-              <select id="erp-negocio-select" class="input-field text-sm rounded-xl px-3 py-2" onchange="window.ERPModule?.cambiarNegocioERP(this.value)"></select>
+              <select id="erp-negocio-select" class="search-input text-sm rounded-xl px-3 py-2" onchange="window.ERPModule?.cambiarNegocioERP(this.value)"></select>
               <span id="erp-negocio-nombre" class="hidden text-zinc-400 text-sm"></span>
             </div>
             <p id="erp-negocio-aviso" class="hidden" role="status"></p>
@@ -1417,6 +1417,7 @@
           <i class="fa-solid fa-boxes-stacked mr-2"></i>Gestión de Productos
         </button>
         <button id="erp-tab-btn-pedidos" class="erp-tab" onclick="window.ERPModule?.switchERPTab('pedidos')">Pedidos</button>
+        <button id="erp-tab-btn-horario" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('horario')">Horario</button>
         <button id="erp-tab-btn-personal" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
       </div>
 
@@ -1431,18 +1432,23 @@
         <div id="erp-pedidos-lista" aria-live="polite"></div>
       </div>
 
+      <div id="erp-tab-horario" class="erp-tab-content hidden">
+        <h3 class="font-bold mb-3">Horario de operación</h3>
+        <div id="erp-horario-editor" aria-live="polite"></div>
+      </div>
+
       <div id="erp-tab-personal" class="erp-tab-content hidden">
         <div class="flex gap-3 flex-wrap items-end mb-4">
           <div><label for="erp-personal-correo" class="block text-sm">Correo del usuario</label>
-            <input id="erp-personal-correo" type="email" class="input-field px-3 py-2 rounded-xl" autocomplete="off"></div>
+            <input id="erp-personal-correo" type="email" class="search-input px-3 py-2 rounded-xl" autocomplete="off"></div>
           <button type="button" class="btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.buscarUsuarioERP()">Buscar</button>
         </div>
         <div id="erp-personal-resultado" class="mb-4" aria-live="polite"></div>
         <div class="flex gap-3 flex-wrap items-end mb-6">
           <div><label for="erp-personal-negocio" class="block text-sm">Refaccionaria</label>
-            <select id="erp-personal-negocio" class="input-field px-3 py-2 rounded-xl"></select></div>
+            <select id="erp-personal-negocio" class="search-input px-3 py-2 rounded-xl"></select></div>
           <div><label for="erp-personal-rol" class="block text-sm">Rol de negocio</label>
-            <select id="erp-personal-rol" class="input-field px-3 py-2 rounded-xl"><option value="empleado">Empleado</option><option value="admin">Admin</option></select></div>
+            <select id="erp-personal-rol" class="search-input px-3 py-2 rounded-xl"><option value="empleado">Empleado</option><option value="admin">Admin</option></select></div>
           <button type="button" class="btn-primary px-4 py-2 rounded-xl" onclick="window.ERPModule?.asignarPersonalERP()">Asignar</button>
         </div>
         <h3 class="font-bold mb-3">Personal</h3>
