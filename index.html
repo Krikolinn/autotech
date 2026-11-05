@@ -153,21 +153,21 @@
             <span class="animate-ping absolute inline-flex w-full h-full rounded-full bg-orange-400 opacity-75"></span>
             <span class="relative inline-flex w-1.5 h-1.5 bg-orange-400 rounded-full"></span>
           </span>
-          Sistema de Inventario en Tiempo Real
+          Catálogo de refacciones
         </div>
         <h1 class="text-4xl md:text-6xl font-black text-white tracking-tight leading-none mb-4">
           Catálogo de<br>
           <span class="text-shine">Autopartes Pro</span>
         </h1>
         <p class="text-zinc-400 text-base md:text-lg font-medium max-w-xl mx-auto leading-relaxed">
-          Encuentra la refacción exacta para tu vehículo. Precios directos de almacén, stock en tiempo real.
+          Encuentra la refacción exacta para tu vehículo. Precios y existencias publicados por cada refaccionaria.
         </p>
 
         <!-- Floating badges (#hero-badge-red: fallback text without a number until the ecosystem loads) -->
         <ul class="hero-badges" aria-label="Servicios de AutoTech Pro">
           <li class="hero-badge"><span aria-hidden="true">⚡</span> <span class="hero-badge__texto">Grúa y servicio móvil cotizados por distancia</span></li>
-          <li id="hero-badge-red" class="hero-badge"><span aria-hidden="true">🏭</span> <span class="hero-badge__texto">Refaccionarias y Talleres en Vivo</span></li>
-          <li class="hero-badge"><span aria-hidden="true">🤖</span> <span class="hero-badge__texto">Agente IA Autónomo</span></li>
+          <li id="hero-badge-red" class="hero-badge"><span aria-hidden="true">🏭</span> <span class="hero-badge__texto">Negocios en el mapa</span></li>
+          <li class="hero-badge"><span aria-hidden="true">🤖</span> <span class="hero-badge__texto">Asesor IA orientativo</span></li>
         </ul>
       </div>
 
@@ -317,8 +317,8 @@
         </div>
         <div class="stat-card rounded-2xl p-4 text-center">
           <div id="stat-red" class="stat-valor text-2xl font-black gradient-text-green" aria-hidden="true"><i class="fa-solid fa-tower-broadcast stat-indicador"></i></div>
-          <span id="stat-red-sr" class="sr-only">Red de refaccionarias y talleres en vivo.</span>
-          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Puntos en Vivo</div>
+          <span id="stat-red-sr" class="sr-only">Negocios en el mapa.</span>
+          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Puntos en el mapa</div>
         </div>
       </div>
     </div>
@@ -329,9 +329,9 @@
     <div class="max-w-7xl mx-auto">
       <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
         <div>
-          <span class="badge badge-orange mb-3 inline-flex items-center gap-2"><span class="w-1.5 h-1.5 bg-orange-400 rounded-full animate-ping"></span> Auxilio Vial 24/7</span>
+          <span class="badge badge-orange mb-3 inline-flex items-center gap-2"><span class="w-1.5 h-1.5 bg-orange-400 rounded-full animate-ping"></span> Auxilio Vial</span>
           <h2 id="auxilio-vial-titulo" tabindex="-1" class="text-2xl md:text-3xl font-black text-white">¿Se te quedó el carro? Elige tu camino</h2>
-          <p class="text-zinc-400 text-sm mt-1">Cotiza al instante desde tu ubicación. Nadie se queda varado por no saber qué pieza ocupa.</p>
+          <p class="text-zinc-400 text-sm mt-1">Pide cotizaciones a prestadores cercanos: cada uno declara su precio, alcance y tiempo estimado.</p>
           <p id="auxilio-ubicacion-texto" class="text-[11px] font-semibold text-zinc-400 mt-2" aria-live="polite"></p>
         </div>
         <button type="button" onclick="window.LogisticsModule.abrirMapaEcosistema()" class="btn-secondary px-4 py-2.5 rounded-xl text-xs font-bold text-zinc-200 flex items-center gap-2 self-start">
@@ -472,9 +472,9 @@
       <div>
         <h2 class="text-2xl font-black text-white flex items-center gap-3">
           <span class="w-1 h-7 rounded-full" style="background:linear-gradient(180deg,#f97316,#ea580c);"></span>
-          Inventario en Vivo
+          Inventario publicado
         </h2>
-        <p class="text-zinc-500 text-xs font-medium mt-1 ml-4">Actualizado en tiempo real desde Supabase</p>
+        <p class="text-zinc-500 text-xs font-medium mt-1 ml-4">Existencias publicadas por cada refaccionaria</p>
       </div>
       <div class="flex items-center gap-2">
         <span class="relative flex w-2 h-2" aria-hidden="true">
@@ -632,14 +632,14 @@
 
   <!-- ── MODAL: COMPROBANTE DE PEDIDO (no es factura) ── -->
   <div id="comprobante-modal" role="dialog" aria-modal="true" aria-label="Comprobante de pedido"
-    class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+    class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-[60] overflow-y-auto">
     <div class="modal-panel rounded-3xl w-full max-w-lg relative shadow-2xl p-6 my-8">
       <div id="comprobante-contenido" class="comprobante"></div>
       <div class="no-imprimir flex gap-2 mt-4">
         <button type="button" onclick="window.print()" class="btn-primary flex-1 text-white font-bold py-2.5 rounded-xl text-xs">
           <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir o guardar PDF
         </button>
-        <button type="button" onclick="window.AuthModule.cerrarComprobante()" class="btn-secondary flex-1 text-zinc-200 font-bold py-2.5 rounded-xl text-xs">Cerrar</button>
+        <button id="comprobante-cerrar" type="button" onclick="window.AuthModule.cerrarComprobante()" class="btn-secondary flex-1 text-zinc-200 font-bold py-2.5 rounded-xl text-xs">Cerrar</button>
       </div>
     </div>
   </div>

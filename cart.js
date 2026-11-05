@@ -1009,7 +1009,7 @@ async function confirmarPedido() {
     updateCartBadge();
     closeCheckout();
     // Aún no hay cobro en línea: el pedido queda registrado como Pendiente.
-    showToast(`Pedido #${data.pedido_id} registrado por ${formatearMXN(Number(data.resumen.total))}. Te avisaremos cuando la refaccionaria lo confirme.`, 'success', 7000);
+    showToast(`Pedido #${data.pedido_id} registrado por ${formatearMXN(Number(data.resumen.total))}. Consulta su estado en Mi cuenta → Pedidos.`, 'success', 7000);
   } catch (err) {
     const fallo = interpretarErrorCheckout(err);
     console.error('[Cart] checkout_crear_pedido falló:', err);

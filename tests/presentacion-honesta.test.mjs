@@ -10,9 +10,51 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { precioConIva, imagenDeProducto, IMAGEN_SIN_FOTO, TARIFAS, TASA_IVA } from '../logistics-core.js';
+import { analizarFuenteJS } from './helpers/generadores.mjs';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (relativa) => fs.readFileSync(path.join(RAIZ, relativa), 'utf8');
+
+test('[presentación] sin promesas de disponibilidad, inmediatez, notificaciones o autonomía', () => {
+  for (const archivo of ['index.html', 'cart.js', 'app.js']) {
+    const fuente = leer(archivo);
+    const contenido = archivo.endsWith('.html') ? fuente.replace(/<!--[\s\S]*?-->/g, '')
+      : analizarFuenteJS(fuente).codigo;
+    assert.doesNotMatch(contenido, /tiempo real|24\/7|al instante|Te avisaremos|Autónomo/i, archivo);
+  }
+});
+
+test('[presentación] catálogo, auxilio y pedido describen lo disponible', () => {
+  const html = leer('index.html');
+  for (const texto of ['Catálogo de refacciones', 'Precios y existencias publicados por cada refaccionaria.',
+    'Asesor IA orientativo', 'Auxilio Vial', 'Inventario publicado',
+    'Existencias publicadas por cada refaccionaria', 'Negocios en el mapa', 'Puntos en el mapa',
+    'Pide cotizaciones a prestadores cercanos: cada uno declara su precio, alcance y tiempo estimado.']) {
+    assert.ok(html.includes(texto), texto);
+  }
+  assert.match(leer('cart.js'), /Pedido #\$\{data\.pedido_id\} registrado por \$\{formatearMXN\(Number\(data\.resumen\.total\)\)\}\. Consulta su estado en Mi cuenta → Pedidos\./);
+});
+
+test('[presentación] insignia usa el conteo sin prometer actividad y tiene respaldo sin número', async () => {
+  const fuente = leer('app.js').match(/async function actualizarInsigniaRed\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fuente);
+  for (const n of [0, 7, null, undefined, NaN, -1]) {
+    const texto = { textContent: '' };
+    const animados = [];
+    const ejecutar = new Function('window', 'document', 'animarContador', `${fuente}; return actualizarInsigniaRed();`);
+    await ejecutar({ LogisticsModule: { contarRedEnVivo: async () => n } }, {
+      getElementById: id => id === 'hero-badge-red' ? { querySelector: () => texto } : {},
+    }, (_elemento, valor) => animados.push(valor));
+    const valido = Number.isInteger(n) && n >= 0;
+    assert.equal(texto.textContent, valido ? `${n} negocios en el mapa` : 'Negocios en el mapa');
+    assert.deepEqual(animados, valido ? [n] : []);
+  }
+  const texto = { textContent: '' };
+  await new Function('window', 'document', `${fuente}; return actualizarInsigniaRed();`)({
+    LogisticsModule: { contarRedEnVivo: async () => { throw new Error('sin conteo'); } },
+  }, { getElementById: () => ({ querySelector: () => texto }) });
+  assert.equal(texto.textContent, 'Negocios en el mapa');
+});
 
 test('[precio] precioConIva redondea al centavo y coincide con el total del checkout de una pieza', () => {
   assert.equal(precioConIva(450), 522);

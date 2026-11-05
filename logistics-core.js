@@ -352,6 +352,8 @@ export const MAX_EDAD_GPS_MS = 5 * 60 * 1000;
  * @property {boolean} cascada La fila más cercana no tiene stock y la Oferta sale de otra Sucursal.
  * @property {Array<{ id: number | string, nombre: string }>} sucursalesSinStock Sucursales más
  *   cercanas que la elegida y sin stock de la pieza, de la más cercana a la más lejana.
+ * @property {number} otrasSucursalesConStock Otras refaccionarias distintas del mismo grupo con stock > 0.
+ * @property {number | null} precioMinimoOtras Menor Precio_Efectivo entre ellas; null si no hay otras.
  * @property {boolean} degradado Calculada sin Sucursales (Req. 9.7).
  * @property {object} fila Fila original de productos.
  */
@@ -532,14 +534,16 @@ function compararPorCercania(a, b) {
 
 /**
  * Orden de una Estrategia, con desempates fijos que terminan en el id de producto:
- * rapida (km, total, id); barato (total, km, id); recoger (precio, km, id).
+ * rapida (km, total, precio, id); barato (total, precio, km, id); recoger (precio, km, id).
+ * Total y distancia desconocidos cuentan como Infinity; el precio desempata sin priorizarse sobre un total distinto.
  */
 function compararPorEstrategia(a, b, estrategia) {
   const porKm = compararValores(claveKm(a), claveKm(b));
   const porId = compararIds(a.productoId, b.productoId);
-  if (estrategia === ESTRATEGIAS.RAPIDA) return porKm || compararValores(claveTotal(a), claveTotal(b)) || porId;
-  if (estrategia === ESTRATEGIAS.RECOGER) return compararValores(clavePrecio(a), clavePrecio(b)) || porKm || porId;
-  return compararValores(claveTotal(a), claveTotal(b)) || porKm || porId;
+  const porPrecio = compararValores(clavePrecio(a), clavePrecio(b));
+  if (estrategia === ESTRATEGIAS.RAPIDA) return porKm || compararValores(claveTotal(a), claveTotal(b)) || porPrecio || porId;
+  if (estrategia === ESTRATEGIAS.RECOGER) return porPrecio || porKm || porId;
+  return compararValores(claveTotal(a), claveTotal(b)) || porPrecio || porKm || porId;
 }
 
 /** Orden del catálogo: Ofertas con stock según la Estrategia; agotadas al final por km e id. */
@@ -591,7 +595,17 @@ function evaluarFila(cruzada, coordenadasOrigen, modalidad) {
  * Oferta pública a partir de una fila evaluada, sin campos internos.
  * @returns {Oferta}
  */
-function aOferta(evaluada, { agotada, cascada, sucursalesSinStock, degradado }) {
+function aOferta(evaluada, { agotada, cascada, sucursalesSinStock, degradado }, filasDeUnaParte) {
+  const otrasSucursales = new Set();
+  let precioMinimoOtras = null;
+  for (const candidata of filasDeUnaParte) {
+    const id = claveId(candidata.refaccionariaId);
+    if (!id || id === claveId(evaluada.refaccionariaId) || !(candidata.stock > 0)) continue;
+    otrasSucursales.add(id);
+    if (Number.isFinite(candidata.precio)) {
+      precioMinimoOtras = precioMinimoOtras === null ? candidata.precio : Math.min(precioMinimoOtras, candidata.precio);
+    }
+  }
   return {
     productoId: evaluada.productoId,
     claveParte: evaluada.claveParte,
@@ -609,6 +623,8 @@ function aOferta(evaluada, { agotada, cascada, sucursalesSinStock, degradado }) 
     agotada,
     cascada,
     sucursalesSinStock,
+    otrasSucursalesConStock: otrasSucursales.size,
+    precioMinimoOtras,
     degradado,
     fila: evaluada.fila,
   };
@@ -646,6 +662,7 @@ function resolverOfertaDegradada(filasDeUnaParte, estrategia) {
       fila: elegida.fila,
     },
     { agotada: !(elegida.stock > 0), cascada: false, sucursalesSinStock: [], degradado: true },
+    filasDeUnaParte,
   );
 }
 
@@ -966,7 +983,7 @@ export function cruzarProductosConSucursales(filas, sucursales) {
 /**
  * Resuelve la Oferta de una Clave_Parte con enrutamiento en cascada (Req. 9.2, 9.4, 9.5 y 10.2 a 10.4).
  * Para una entrega, solo calcula distancia, tarifa, ETA y total cuando recibe un Origen_Cliente
- * confirmado. Con origen pendiente conserva una candidata en stock elegida de forma determinista
+ * confirmado. Con origen pendiente elige la candidata en stock de menor precio y desempata
  * por id, sin afirmar cercanía ni menor total entregado. Recoger no calcula distancia, cuesta cero
  * y conserva un total igual al precio del producto.
  * @param {FilaCruzada[]} filasDeUnaParte Filas cruzadas (cruzarProductosConSucursales) de una misma Clave_Parte.
@@ -1004,12 +1021,12 @@ export function resolverOfertaEnCascada(filasDeUnaParte, origen, estrategia) {
     idsListados.add(id);
     sucursalesSinStock.push({ id: evaluada.refaccionariaId, nombre: evaluada.sucursalNombre });
   }
-  return aOferta(elegida, { agotada, cascada, sucursalesSinStock, degradado: false });
+  return aOferta(elegida, { agotada, cascada, sucursalesSinStock, degradado: false }, evaluadas);
 }
 
 /**
  * Copia ordenada de las Ofertas (no muta la entrada). Primero las que tienen stock, según la
- * Estrategia: rapida (Km_Facturable, total, id de producto), barato (total, Km_Facturable, id) o
+ * Estrategia: rapida (Km_Facturable, total, precio, id de producto), barato (total, precio, Km_Facturable, id) o
  * recoger (precio, Km_Facturable, id); al final las agotadas, por Km_Facturable e id de producto.
  * Una distancia o un total desconocidos ordenan como Infinity (Req. 9.4 y 10.6).
  * @param {Oferta[]} ofertas

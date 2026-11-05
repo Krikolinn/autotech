@@ -27,7 +27,13 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   con 3 cuentas reales separadas (batería completa con código, 1 comisión sin_tarifa, cancelación, rechazo, retiro,
   disponibilidad vencida, vencimientos por pg_cron real, sin cobertura). Solo DEMO: sin proveedores reales ni regla de
   comisión de servicios. Detalle y observaciones abiertas en `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md`. Suite 567/567.
-- Siguiente (sin iniciar): revisión con el usuario de la experiencia cliente/tienda/prestador para preparar piloto real.
+- UX-1/2/3 (2026-11-05, revisión real en navegador móvil): 20261113_srv_privacidad_columnas (SOLO LOCAL; pendiente de
+  autorización para producción) oculta cliente_id/actor_id/creada_por en lectura directa; comprobante sobre «Mi cuenta»
+  (P0), banner bajo los modales, Escape/foco del comprobante, nombres accesibles, casillas táctiles, textos sin promesas
+  («tiempo real», «24/7», «Te avisaremos»…), claves internas ocultas, «Más barato» elige la pieza más barata sin
+  ubicación y avisa de otras refaccionarias. Suite 588/588. Pendientes: recorrido de refaccionaria (requiere asignar
+  personal DEMO; el permiso fue denegado al agente), diálogos nativos solo verificables en un navegador normal,
+  contacto cliente↔prestador, vista de cobertura/especialidades/comisiones para el prestador.
 - SRV-1b COMPLETO en local (2026-11-05): 20261111_solicitudes_servicio + servicios-core.js/servicios-solicitud.js. Suite 548/548.
   NO aplicado en producción. SRV-1c listo; plan en `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md` (pendiente de autorización).
 

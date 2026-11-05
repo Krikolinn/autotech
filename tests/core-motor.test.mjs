@@ -105,8 +105,8 @@ function clavePrincipal(elegible, origen, estrategia) {
 const kmDeOferta = (oferta) => (Number.isFinite(oferta.kmFacturable) ? oferta.kmFacturable : Infinity);
 const totalDeOferta = (oferta) => (Number.isFinite(oferta.totalEstimado) ? oferta.totalEstimado : Infinity);
 const TUPLA_DE_ORDEN = {
-  rapida: (oferta) => [kmDeOferta(oferta), totalDeOferta(oferta), oferta.productoId],
-  barato: (oferta) => [totalDeOferta(oferta), kmDeOferta(oferta), oferta.productoId],
+  rapida: (oferta) => [kmDeOferta(oferta), totalDeOferta(oferta), oferta.precio, oferta.productoId],
+  barato: (oferta) => [totalDeOferta(oferta), oferta.precio, kmDeOferta(oferta), oferta.productoId],
   recoger: (oferta) => [oferta.precio, kmDeOferta(oferta), oferta.productoId],
 };
 
@@ -626,6 +626,78 @@ const origenGpsEjemplo = () => resolverOrigen({
 
 // ── EJEMPLOS ───────────────────────────────
 
+test('[UX-3] sin origen, barato y rapida eligen BAL-001-CER por precio antes que por id', () => {
+  const filas = FILAS_REFERENCIA.filter((fila) => fila.numero_parte === 'BAL-001-CER');
+  for (const origen of [null, resolverOrigen({ modo: 'pendiente' })]) {
+    for (const estrategia of ['barato', 'rapida']) {
+      for (const entrada of [filas, [...filas].reverse()]) {
+        const [oferta] = construirCatalogoOfertas(entrada, SUCURSALES_REFERENCIA, origen, estrategia);
+        assert.equal(oferta.productoId, ID.BAL_S2);
+        assert.equal(oferta.precio, 680);
+        assert.equal(oferta.totalEstimado, null);
+        assert.equal(oferta.kmFacturable, null);
+        assert.equal(oferta.otrasSucursalesConStock, 1);
+        assert.equal(oferta.precioMinimoOtras, 720);
+      }
+    }
+  }
+});
+
+test('[UX-3] con totales conocidos, barato conserva el total como prioridad y rapida conserva los km', () => {
+  const filas = FILAS_REFERENCIA.filter((fila) => fila.numero_parte === 'BAL-001-CER')
+    .map((fila) => fila.refaccionaria_id === 1 ? { ...fila, precio: 700, precio_venta_publico: 700 } : fila);
+  const origen = origenGpsEjemplo();
+  const [barato] = construirCatalogoOfertas(filas, SUCURSALES_REFERENCIA, origen, 'barato');
+  assert.equal(barato.productoId, ID.BAL_S1);
+  assert.equal(barato.totalEstimado, 780);
+  assert.equal(barato.precioMinimoOtras, 680);
+  const [rapida] = construirCatalogoOfertas(FILAS_REFERENCIA, SUCURSALES_REFERENCIA, origen, 'rapida');
+  assert.equal(rapida.refaccionariaId, 1);
+  assert.equal(rapida.kmFacturable, 0);
+  const [recoger] = construirCatalogoOfertas(filas, SUCURSALES_REFERENCIA, origen, 'recoger');
+  assert.equal(recoger.productoId, ID.BAL_S2);
+  assert.equal(recoger.totalEstimado, 680);
+});
+
+test('[UX-3] otras sucursales cuentan negocios distintos con stock, también en modo degradado', () => {
+  const sucursales = [1, 2, 3, 4].map((id) => ({ id, nombre: `Refaccionaria ${id}` }));
+  const fila = (id, refaccionaria_id, precio, stock, extra = {}) => ({
+    id, refaccionaria_id, numero_parte: 'BAL-001-CER', precio, stock, ...extra,
+  });
+  const filas = [
+    fila(1, 1, 680, 5),
+    fila(2, '1', 690, 2), // Otro producto en la elegida: no cuenta como otra refaccionaria.
+    fila(3, 2, 750, 3),
+    fila(4, '2', 720, 4), // La misma refaccionaria cuenta una sola vez, con su menor precio.
+    fila(5, 3, 700, 1),
+    fila(6, 4, 50, 0),
+    fila(7, 4, 40, -1),
+    fila(8, 4, 30, 10, { activo: false }),
+    fila(9, 4, 20, 10, { numero_parte: 'OTRA-PIEZA' }),
+  ];
+  for (const lista of [sucursales, []]) {
+    for (const estrategia of LISTA_ESTRATEGIAS) {
+      const ofertas = construirCatalogoOfertas(filas, lista, null, estrategia);
+      const oferta = ofertas.find((entrada) => entrada.claveParte === 'BAL-001-CER');
+      assert.equal(oferta.productoId, 1);
+      assert.equal(oferta.degradado, lista.length === 0);
+      assert.equal(oferta.otrasSucursalesConStock, 2);
+      assert.equal(oferta.precioMinimoOtras, 700);
+      const otra = ofertas.find((entrada) => entrada.claveParte === 'OTRA-PIEZA');
+      assert.equal(otra.otrasSucursalesConStock, 0);
+      assert.equal(otra.precioMinimoOtras, null);
+
+      for (const entrada of [filas.filter((fila) => fila.id === 1 || fila.stock <= 0),
+        filas.map((fila) => ({ ...fila, stock: 0 }))]) {
+        for (const unica of construirCatalogoOfertas(entrada, lista, null, estrategia)) {
+          assert.equal(unica.otrasSucursalesConStock, 0);
+          assert.equal(unica.precioMinimoOtras, null);
+        }
+      }
+    }
+  }
+});
+
 test('Motor logístico: ejemplo de design.md por Estrategia con GPS explícito', () => {
   const origen = origenGpsEjemplo();
   assert.equal(origen.estado, 'confirmada');
@@ -815,9 +887,9 @@ test('[coordenadas simuladas] Motor logístico: entrega directa, auxilio y recog
 
   for (const estrategia of [ESTRATEGIAS.BARATO, ESTRATEGIAS.RAPIDA]) {
     const oferta = resolverOfertaEnCascada(cruzadas, pendiente, estrategia);
-    assert.equal(oferta.productoId, 20, 'sin distancia ni total debe ganar el id determinista con stock');
-    assert.equal(oferta.stock, 2);
-    assert.equal(oferta.precio, 900, 'no debe afirmar que eligió el menor total entregado');
+    assert.equal(oferta.productoId, 30, 'sin distancia ni total debe ganar el menor precio con stock');
+    assert.equal(oferta.stock, 5);
+    assert.equal(oferta.precio, 600, 'el precio de la pieza no implica un total entregado conocido');
     assert.deepEqual(
       [oferta.distanciaKm, oferta.kmFacturable, oferta.costoEnvio, oferta.etaMin, oferta.etaMax, oferta.totalEstimado],
       [null, null, null, null, null, null],

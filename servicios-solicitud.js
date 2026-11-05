@@ -27,6 +27,7 @@ const establecimientoId = () => el('servicios-establecimiento').value;
 const rolSesion = () => currentUser?.id === usuario?.id ? currentRole : null;
 const modal = () => el('servicios-proveedor-modal');
 const ponerResultado = (id, texto) => { el(id).textContent = texto; };
+const nombresCategoria = () => Object.fromEntries(categorias.map(c => [c.clave, c.nombre]));
 
 function cerrarPanel() {
   modal().classList.add('hidden');
@@ -105,7 +106,7 @@ function avisoCategoria() {
       ? 'Esta categoría no es apta para trabajar en vía. Si estás en carretera, solicita grúa o traslado a taller.' : '');
 }
 function pintarSolicitudes() {
-  el('servicios-mis-solicitudes').innerHTML = htmlMisSolicitudes(solicitudes, { codigos });
+  el('servicios-mis-solicitudes').innerHTML = htmlMisSolicitudes(solicitudes, { codigos, nombresCategoria: nombresCategoria() });
 }
 export async function actualizarMisSolicitudes() {
   if (!usuario || noActivado) return;
@@ -158,7 +159,7 @@ async function actualizarBandeja() {
   const consulta = ++consultaBandeja;
   const datos = await rpc('proveedor_bandeja_solicitudes', { p_establecimiento_id: id });
   if (consulta !== consultaBandeja || id !== establecimientoId() || noActivado) return;
-  el('servicios-bandeja').innerHTML = htmlBandejaProveedor(datos ?? {}, { establecimientoId: id });
+  el('servicios-bandeja').innerHTML = htmlBandejaProveedor(datos ?? {}, { establecimientoId: id, nombresCategoria: nombresCategoria() });
 }
 async function cambiarSesion(nuevoUsuario, forzar = false) {
   if (!forzar && usuario?.id === nuevoUsuario?.id) return;
@@ -252,7 +253,8 @@ async function formularioProveedor(formulario) {
       return;
     }
   } else return;
-  ponerResultado('servicios-proveedor-resultado', tipo === 'completar' ? 'Servicio completado.' : 'Cambio registrado.');
+  ponerResultado('servicios-proveedor-resultado', tipo === 'oferta' ? 'Oferta enviada.'
+    : tipo === 'completar' ? 'Servicio completado.' : 'Cambio registrado.');
   await actualizarBandeja();
 }
 
@@ -350,6 +352,7 @@ export async function inicializarServicios() {
       if (accion === 'retirar') await rpc('proveedor_retirar_oferta', { p_oferta_id: id });
       else if (['en_camino', 'en_servicio'].includes(accion)) await rpc('proveedor_actualizar_solicitud', { p_solicitud_id: id, p_estado: accion, p_motivo: null });
       else return;
+      ponerResultado('servicios-proveedor-resultado', accion === 'retirar' ? 'Oferta retirada.' : 'Estado actualizado.');
       await actualizarBandeja();
     }, 'servicios-proveedor-resultado', boton);
   });

@@ -10,6 +10,11 @@ export const LONGITUD_MINIMA_CONTRASENA = 8;
 /** Expresión de correo deliberadamente simple: la validación real la hace Supabase Auth. */
 const PATRON_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Quita la clave interna de entrega solo al presentar la dirección del pedido. */
+export function direccionPedidoVisible(direccion) {
+  return String(direccion ?? '').replace(/^\[[a-z_]+\]\s*/, '');
+}
+
 /**
  * Lee el fragmento (#…) con el que Supabase Auth regresa a la app tras un enlace de correo.
  * Debe leerse ANTES de crear el cliente de Supabase, que consume y limpia el fragmento.

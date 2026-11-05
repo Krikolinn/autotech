@@ -238,9 +238,19 @@ class Refaccion {
       ? `
           <p class="origen-pieza__cascada">${escapeHTML(`Sin stock en ${oferta.sucursalesSinStock[0].nombre}; surtimos desde ${vendedor.nombre ?? `la refaccionaria #${vendedor.id}`}`)}</p>`
       : '';
+    let avisoOtrasSucursales = '';
+    if (oferta?.otrasSucursalesConStock > 0) {
+      const cantidad = oferta.otrasSucursalesConStock;
+      const unidad = cantidad === 1 ? 'refaccionaria' : 'refaccionarias';
+      const mensaje = Number.isFinite(oferta.precioMinimoOtras) && oferta.precioMinimoOtras >= 0
+        ? `También en ${cantidad} ${unidad} · desde ${formatearMXN(precioConIva(oferta.precioMinimoOtras))} (IVA incluido)`
+        : `También disponible en ${cantidad} ${unidad}`;
+      avisoOtrasSucursales = `
+          <p class="origen-pieza__nota">${escapeHTML(mensaje)}</p>`;
+    }
 
     return `
-        <div class="origen-pieza">${vendedorHTML}${logisticaHTML}${avisoCascada}${accionHTML}
+        <div class="origen-pieza">${vendedorHTML}${logisticaHTML}${avisoCascada}${avisoOtrasSucursales}${accionHTML}
         </div>`;
   }
 
@@ -670,18 +680,19 @@ function actualizarUbicacionOrigenTexto() {
   }
 }
 
-/** Anima #stat-red y el texto de #hero-badge-red con la red en vivo. */
+/** Anima #stat-red y el texto de #hero-badge-red con los negocios del mapa. */
 async function actualizarInsigniaRed() {
   if (!window.LogisticsModule) return;
   const badge = document.getElementById('hero-badge-red');
   const badgeTexto = badge ? badge.querySelector('.hero-badge__texto') : null;
   try {
     const n = await window.LogisticsModule.contarRedEnVivo();
+    const tieneConteo = Number.isInteger(n) && n >= 0;
     const statRed = document.getElementById('stat-red');
-    if (statRed) animarContador(statRed, n);
-    if (badgeTexto) badgeTexto.textContent = `+${n} Refaccionarias y Talleres en Vivo`;
+    if (statRed && tieneConteo) animarContador(statRed, n);
+    if (badgeTexto) badgeTexto.textContent = tieneConteo ? `${n} negocios en el mapa` : 'Negocios en el mapa';
   } catch (err) {
-    if (badgeTexto) badgeTexto.textContent = 'Refaccionarias y Talleres en Vivo';
+    if (badgeTexto) badgeTexto.textContent = 'Negocios en el mapa';
   }
 }
 

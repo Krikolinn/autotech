@@ -153,6 +153,42 @@ test('oferta: precio, alcance, condiciones, tiempo y vigencia declarados sin pro
   assert.doesNotMatch(htmlOfertaCliente(ofertaRPC({ estado: 'aceptada' }), { puedeResponder: true }), /data-accion/);
 });
 
+test('oferta: aceptar y rechazar incluyen el nombre escapado del prestador', () => {
+  const html = htmlOfertaCliente(ofertaRPC(), { puedeResponder: true });
+  assert.match(html, /aria-label="Aceptar oferta de Grúas Ejemplo"/);
+  assert.match(html, /aria-label="Rechazar oferta de Grúas Ejemplo"/);
+  const peligroso = htmlOfertaCliente(ofertaRPC({ establecimiento: { nombre: malicioso } }), { puedeResponder: true });
+  assert.doesNotMatch(peligroso, /<img|<script|aria-label="[^"]*"alert/);
+  for (const accion of ['Aceptar', 'Rechazar']) {
+    assert.ok(peligroso.includes(`aria-label="${accion} oferta de &lt;img src=x onerror=&quot;alert(1)&quot;&gt;`));
+  }
+});
+
+test('categorías: nombre publicado en solicitudes del cliente y bandejas abiertas y asignadas', () => {
+  const s = { id: 1, categoria: 'bateria', estado: 'aceptada' };
+  const nombresCategoria = { bateria: 'Batería y paso de corriente' };
+  const cliente = htmlMisSolicitudes([s], { nombresCategoria });
+  const proveedor = htmlBandejaProveedor({ abiertas: [s], asignadas: [s] }, { nombresCategoria });
+  assert.match(cliente, /Categoría: Batería y paso de corriente/);
+  assert.equal(proveedor.split('Batería y paso de corriente').length - 1, 2);
+  for (const html of [cliente, proveedor]) assert.doesNotMatch(html, /bateria/);
+});
+
+test('categorías: sin nombre se respalda en la clave; nombres y claves se escapan', () => {
+  for (const renderizar of [
+    (s, opciones) => htmlMisSolicitudes([s], opciones),
+    (s, opciones) => htmlBandejaProveedor({ abiertas: [s], asignadas: [s] }, opciones),
+  ]) {
+    assert.match(renderizar({ categoria: 'bateria' }), /bateria/);
+    assert.match(renderizar({ categoria: 'bateria' }, { nombresCategoria: { grua: 'Grúa' } }), /bateria/);
+    for (const [categoria, nombresCategoria] of [['bateria', { bateria: malicioso }], [malicioso, {}]]) {
+      const html = renderizar({ categoria }, { nombresCategoria });
+      assert.doesNotMatch(html, /<img|<script/);
+      assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+    }
+  }
+});
+
 test('tarjeta del cliente: total destacado con IVA incluido, nunca añadido al total', () => {
   const html = htmlOfertaCliente(ofertaRPC({ precio: 464, traslada_iva: true, iva: 64, importe_neto: 400, tasa_iva: 0.16 }));
   assert.match(html, /<strong>Total a pagar al prestador: \$464\.00 MXN<\/strong>/);
@@ -279,4 +315,37 @@ test('bandeja: cierre con código, reporte de pago directo opcional y aviso de A
   assert.match(html, /AutoTech no procesa pagos/);
   assert.doesNotMatch(html, /<img|<script|onclick=/);
   assert.doesNotMatch(htmlBandejaProveedor({ asignadas: [{ estado: 'completada' }] }), /data-formulario="completar"/);
+});
+
+test('bandeja: nombres accesibles explícitos en campos, áreas, declaración de IVA y cobro', () => {
+  const html = htmlBandejaProveedor({ puede_ofertar: true, abiertas: [{ id: 8 }],
+    asignadas: [{ id: 9, estado: 'en_servicio', transiciones: ['cancelada_proveedor'] }] });
+  for (const [nombre, etiqueta] of [
+    ['precio', 'Total que pagará el cliente (MXN)'],
+    ['tiempo', 'Tiempo estimado en minutos (opcional)'],
+    ['alcance', 'Alcance del servicio'], ['condiciones', 'Condiciones'],
+    ['motivo', 'Motivo de cancelación (obligatorio)'], ['codigo', 'Código del cliente'],
+    ['trasladaIva', '¿Trasladas IVA en este servicio?'],
+    ['cobro_reportado', 'Recibí el pago directamente del cliente'],
+  ]) {
+    const control = [...html.matchAll(/<(?:input|textarea|select)\b[^>]*>/g)]
+      .map(m => m[0]).find(tag => tag.includes(`name="${nombre}"`));
+    assert.ok(control, nombre);
+    assert.ok(control.includes(`aria-label="${etiqueta}"`), control);
+  }
+});
+
+test('bandeja: ayuda del código asociada por solicitud, con identificadores escapados', () => {
+  const id = '9"&<>\'';
+  const escapado = '9&quot;&amp;&lt;&gt;&#39;';
+  const html = htmlBandejaProveedor({ asignadas: [9, 10, id].map(id => ({ id, estado: 'en_servicio' })) });
+  for (const sufijo of ['9', '10', escapado]) {
+    const ayuda = `servicios-codigo-ayuda-${sufijo}`;
+    assert.ok(html.includes(`aria-describedby="${ayuda}"`));
+    assert.ok(html.includes(`<p id="${ayuda}">6 dígitos que te dicta el cliente al terminar el trabajo</p>`));
+    assert.equal(html.split(`id="${ayuda}"`).length - 1, 1);
+  }
+  assert.equal([...html.matchAll(/name="codigo"[^>]*aria-describedby=/g)].length, 3);
+  assert.ok(!html.includes(`aria-describedby="servicios-codigo-ayuda-${id}"`));
+  assert.ok(!html.includes(`id="servicios-codigo-ayuda-${id}"`));
 });

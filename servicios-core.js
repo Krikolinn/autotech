@@ -105,7 +105,7 @@ const fecha = valor => {
   const d = new Date(valor ?? '');
   return Number.isFinite(d.getTime()) ? d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : 'Sin fecha';
 };
-const boton = (accion, id, texto) => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" data-accion="${escapeHTML(accion)}" data-id="${escapeHTML(id)}">${escapeHTML(texto)}</button>`;
+const boton = (accion, id, texto, etiqueta = texto) => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" data-accion="${escapeHTML(accion)}" data-id="${escapeHTML(id)}" aria-label="${escapeHTML(etiqueta)}">${escapeHTML(texto)}</button>`;
 const demo = dato => dato.es_demo === true ? '<span class="badge badge-orange">DEMO · ficticio</span>' : '';
 const estadoSolicitud = estado => escapeHTML(ETIQUETAS_ESTADO_SOLICITUD[estado] ?? estado);
 const banderas = s => `${s.en_via_rapida ? '<span class="badge">Vía rápida</span>' : ''} ${s.hay_peligro ? '<span class="badge">Peligro reportado</span>' : ''} ${demo(s)}`;
@@ -127,16 +127,16 @@ export function htmlOfertaCliente(oferta, { puedeResponder = false } = {}) {
     <p>Alcance: ${escapeHTML(oferta.alcance)}</p><p>Condiciones: ${escapeHTML(oferta.condiciones || 'Sin condiciones declaradas')}</p>
     <p>${oferta.tiempo_estimado_min != null ? `Tiempo estimado declarado por el prestador: ${escapeHTML(oferta.tiempo_estimado_min)} min` : 'El prestador no declaró tiempo estimado'}</p>
     <p>Vigencia: ${escapeHTML(fecha(oferta.expira_en))}</p>
-    ${puedeResponder && oferta.estado === 'enviada' ? `<div class="servicios-acciones">${boton('aceptar', oferta.id, 'Aceptar oferta')}${boton('rechazar', oferta.id, 'Rechazar oferta')}</div>` : ''}
+    ${puedeResponder && oferta.estado === 'enviada' ? `<div class="servicios-acciones">${boton('aceptar', oferta.id, 'Aceptar oferta', `Aceptar oferta de ${e.nombre ?? 'prestador'}`)}${boton('rechazar', oferta.id, 'Rechazar oferta', `Rechazar oferta de ${e.nombre ?? 'prestador'}`)}</div>` : ''}
   </div>`;
 }
-export function htmlMisSolicitudes(solicitudes = [], { codigos = {} } = {}) {
+export function htmlMisSolicitudes(solicitudes = [], { codigos = {}, nombresCategoria = {} } = {}) {
   if (!solicitudes.length) return '<p>Aún no tienes solicitudes.</p>';
   return solicitudes.map(s => {
     const acciones = accionesCliente(s);
     const codigo = acciones.verCodigo ? codigos[s.id] : null;
     return `<article class="servicios-tarjeta"><h3 class="font-bold">${estadoSolicitud(s.estado)} ${demo(s)}</h3>
-      <p>Categoría: ${escapeHTML(s.categoria)} · ${escapeHTML(fecha(s.creada_en))}</p><p>${escapeHTML(s.descripcion)}</p>
+      <p>Categoría: ${escapeHTML(nombresCategoria[s.categoria] ?? s.categoria)} · ${escapeHTML(fecha(s.creada_en))}</p><p>${escapeHTML(s.descripcion)}</p>
       ${s.estado === 'sin_cobertura' ? `<p>${escapeHTML(s.motivo_estado === 'fuera_de_zona' ? 'La ubicación está fuera de la zona de cobertura.' : 'No hay prestadores disponibles para esta categoría y ubicación.')}</p>` : ''}
       ${(s.ofertas ?? []).map(o => htmlOfertaCliente(o, { puedeResponder: acciones.ofertas.some(a => a.id === o.id) })).join('')}
       <div class="servicios-acciones">${acciones.cancelar ? boton('cancelar', s.id, 'Cancelar solicitud') : ''}
@@ -147,17 +147,17 @@ export function htmlMisSolicitudes(solicitudes = [], { codigos = {} } = {}) {
   }).join('');
 }
 
-const campo = (nombre, etiqueta, atributos = '') => `<label>${escapeHTML(etiqueta)} <input name="${escapeHTML(nombre)}" class="search-input w-full px-3 py-2 rounded-xl" ${atributos}></label>`;
-const area = (nombre, etiqueta, max, requerido = false, min = 3) => `<label>${escapeHTML(etiqueta)} <textarea name="${escapeHTML(nombre)}" class="search-input w-full px-3 py-2 rounded-xl" maxlength="${escapeHTML(max)}"${requerido ? ` required minlength="${escapeHTML(min)}"` : ''}></textarea></label>`;
-export function htmlBandejaProveedor(bandeja = {}, { establecimientoId } = {}) {
+const campo = (nombre, etiqueta, atributos = '') => `<label>${escapeHTML(etiqueta)} <input name="${escapeHTML(nombre)}" aria-label="${escapeHTML(etiqueta)}" class="search-input w-full px-3 py-2 rounded-xl" ${atributos}></label>`;
+const area = (nombre, etiqueta, max, requerido = false, min = 3) => `<label>${escapeHTML(etiqueta)} <textarea name="${escapeHTML(nombre)}" aria-label="${escapeHTML(etiqueta)}" class="search-input w-full px-3 py-2 rounded-xl" maxlength="${escapeHTML(max)}"${requerido ? ` required minlength="${escapeHTML(min)}"` : ''}></textarea></label>`;
+export function htmlBandejaProveedor(bandeja = {}, { establecimientoId, nombresCategoria = {} } = {}) {
   const disponible = bandeja.puede_ofertar === true;
   // Proyección explícita: nunca serializar abiertas, su referencia ni sus coordenadas.
   const abiertas = (bandeja.abiertas ?? []).map(s => `<article class="servicios-tarjeta">
-    <h4 class="font-bold">${escapeHTML(s.categoria)} ${banderas(s)}</h4><p>${escapeHTML(s.descripcion)}</p>
+    <h4 class="font-bold">${escapeHTML(nombresCategoria[s.categoria] ?? s.categoria)} ${banderas(s)}</h4><p>${escapeHTML(s.descripcion)}</p>
     <p>≈ ${escapeHTML(s.distancia_aprox_km)} km del centro de tu cobertura</p><p>Vigencia: ${escapeHTML(fecha(s.expira_en))}</p>
     ${s.oferta?.estado === 'enviada' ? htmlOfertaCliente(s.oferta) + boton('retirar', s.oferta.id, 'Retirar') : disponible ? `<form data-formulario="oferta" data-id="${escapeHTML(s.id)}" data-establecimiento="${escapeHTML(establecimientoId)}" class="servicios-formulario">
       ${campo('precio', 'Total que pagará el cliente (MXN)', 'type="number" min="0.01" max="100000" step="0.01" required')}
-      <label>¿Trasladas IVA en este servicio? <select name="trasladaIva" class="search-input w-full px-3 py-2 rounded-xl" required>
+      <label>¿Trasladas IVA en este servicio? <select name="trasladaIva" aria-label="¿Trasladas IVA en este servicio?" class="search-input w-full px-3 py-2 rounded-xl" required>
         <option value="">Selecciona una opción</option><option value="si">Sí: el total ya incluye IVA</option>
         <option value="no">No traslado IVA (según mi régimen)</option></select></label>
       <p>Lo declaras tú según tu régimen fiscal; AutoTech no lo determina.</p>
@@ -171,7 +171,7 @@ export function htmlBandejaProveedor(bandeja = {}, { establecimientoId } = {}) {
     const activa = ['aceptada', 'en_camino', 'en_servicio'].includes(s.estado);
     const coordenadasValidas = Number.isFinite(s.latitud) && Number.isFinite(s.longitud) && Math.abs(s.latitud) <= 90 && Math.abs(s.longitud) <= 180;
     const coordenadas = activa && coordenadasValidas ? `${s.latitud},${s.longitud}` : null;
-    return `<article class="servicios-tarjeta"><h4 class="font-bold">${estadoSolicitud(s.estado)} · ${escapeHTML(s.categoria)} ${banderas(s)}</h4>
+    return `<article class="servicios-tarjeta"><h4 class="font-bold">${estadoSolicitud(s.estado)} · ${escapeHTML(nombresCategoria[s.categoria] ?? s.categoria)} ${banderas(s)}</h4>
       <p>${escapeHTML(s.descripcion)}</p>
       ${coordenadas ? `<p>Referencia: ${escapeHTML(s.referencia_ubicacion || 'Sin referencia')}</p>
         <a class="underline" href="geo:${escapeHTML(coordenadas)}">Abrir en la app de mapas de tu dispositivo</a>
@@ -182,8 +182,9 @@ export function htmlBandejaProveedor(bandeja = {}, { establecimientoId } = {}) {
       ${transiciones.includes('cancelada_proveedor') ? `<form data-formulario="cancelar-proveedor" data-id="${escapeHTML(s.id)}" class="servicios-formulario">
       ${area('motivo', 'Motivo de cancelación (obligatorio)', 1000, true, 1)}<button type="submit" class="btn-secondary px-3 py-2 rounded-xl">Cancelar atención</button></form>` : ''}
       ${s.estado === 'en_servicio' ? `<form data-formulario="completar" data-id="${escapeHTML(s.id)}" class="servicios-formulario">
-      ${campo('codigo', 'Código del cliente', 'type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required')}
-      <label><input name="cobro_reportado" type="checkbox"> Recibí el pago directamente del cliente</label>
+      ${campo('codigo', 'Código del cliente', `type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required aria-describedby="servicios-codigo-ayuda-${escapeHTML(s.id)}"`)}
+      <p id="servicios-codigo-ayuda-${escapeHTML(s.id)}">6 dígitos que te dicta el cliente al terminar el trabajo</p>
+      <label><input name="cobro_reportado" type="checkbox" aria-label="Recibí el pago directamente del cliente"> Recibí el pago directamente del cliente</label>
       <p>AutoTech no procesa pagos. La casilla reporta si recibiste el pago; el código confirma el fin del trabajo.</p>
       <button type="submit" class="btn-primary px-3 py-2 rounded-xl">Completar servicio</button></form>` : ''}
     </article>`;

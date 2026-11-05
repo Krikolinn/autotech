@@ -7,7 +7,7 @@ import { supabaseClient } from './app.js';
 import { showToast } from './app.js';
 import { escapeHTML, argumentoInline } from './logistics-core.js';
 import { RETORNO_AUTH } from './app.js';
-import { validarCorreo, validarNuevaContrasena, mensajeErrorAuth } from './auth-core.js';
+import { validarCorreo, validarNuevaContrasena, mensajeErrorAuth, direccionPedidoVisible } from './auth-core.js';
 import { modeloComprobante, htmlComprobante } from './comprobante-core.js';
 
 // ── STATE ──────────────────────────────────
@@ -311,21 +311,21 @@ function updateNavUI(user, role) {
   const roleIcon = esPersonal ? 'fa-screwdriver-wrench' : 'fa-user';
 
   controls.innerHTML = `
-    <button onclick="window.CartModule.toggleCart()"
+    <button onclick="window.CartModule.toggleCart()" aria-label="Carrito"
       class="relative btn-secondary text-zinc-300 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-2">
-      <i class="fa-solid fa-cart-shopping"></i>
+      <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
       <span id="cart-badge" class="hidden absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full text-[10px] font-black text-white flex items-center justify-center"
         style="background:linear-gradient(135deg,#f97316,#ea580c);">0</span>
     </button>
-    <button onclick="window.AuthModule.toggleAccountModal()"
+    <button onclick="window.AuthModule.toggleAccountModal()" aria-label="Mi cuenta"
       class="${roleClass} px-3 py-2 rounded-xl text-xs font-mono font-bold flex items-center gap-2">
-      <i class="fa-solid ${roleIcon} text-[10px]"></i>
+      <i class="fa-solid ${roleIcon} text-[10px]" aria-hidden="true"></i>
       <span class="hidden sm:inline">${escapeHTML(user.email.split('@')[0])}</span>
       <span class="hidden sm:inline badge ${roleClass} ml-1">${roleLabel}</span>
     </button>
-    <button onclick="window.AuthModule.logout()"
+    <button onclick="window.AuthModule.logout()" aria-label="Cerrar sesión"
       class="btn-secondary text-zinc-400 text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5">
-      <i class="fa-solid fa-right-from-bracket text-[10px]"></i>
+      <i class="fa-solid fa-right-from-bracket text-[10px]" aria-hidden="true"></i>
       <span class="hidden sm:inline">Salir</span>
     </button>`;
 }
@@ -430,7 +430,7 @@ async function loadOrderHistory() {
             </div>
             <div class="text-sm font-black gradient-text">$${total}</div>
           </div>
-          ${order.direccion ? `<div class="mt-2 text-[10px] text-zinc-600 truncate"><i class="fa-solid fa-location-dot mr-1"></i>${escapeHTML(order.direccion)}</div>` : ''}
+          ${order.direccion ? `<div class="mt-2 text-[10px] text-zinc-600 truncate"><i class="fa-solid fa-location-dot mr-1"></i>${escapeHTML(direccionPedidoVisible(order.direccion))}</div>` : ''}
           <button type="button" onclick="window.AuthModule.abrirComprobante(${Number(order.id)})"
             class="mt-2 text-[11px] font-bold text-orange-300 hover:text-white underline underline-offset-2">Ver comprobante</button>
         </div>`;
@@ -446,20 +446,36 @@ async function loadOrderHistory() {
  * usuario con sesión, así que un id ajeno devuelve «no encontrado».
  */
 let pedidoComprobanteActual = null;
+let focoAnteriorComprobante = null;
+
+function tecladoComprobante(evento) {
+  const modal = document.getElementById('comprobante-modal');
+  if (evento.key !== 'Escape' || !modal || modal.classList.contains('hidden')) return;
+  evento.preventDefault();
+  evento.stopPropagation();
+  cerrarComprobante();
+}
 
 export async function abrirComprobante(pedidoId) {
   const contenedor = document.getElementById('comprobante-contenido');
   const modal = document.getElementById('comprobante-modal');
   if (!contenedor || !modal) return;
+  if (modal.classList.contains('hidden')) {
+    focoAnteriorComprobante = document.activeElement;
+  }
   pedidoComprobanteActual = pedidoId;
   contenedor.innerHTML = '<p class="text-zinc-400 text-xs py-6 text-center">Cargando comprobante…</p>';
   modal.classList.remove('hidden');
+  // Captura Escape antes de la pila global para conservar abierto «Mi cuenta».
+  document.addEventListener('keydown', tecladoComprobante, true);
+  document.getElementById('comprobante-cerrar')?.focus();
   try {
     const [pedido, subOrdenes, items] = await Promise.all([
       supabaseClient.from('pedidos').select('*').eq('id', pedidoId).maybeSingle(),
       supabaseClient.from('sub_ordenes_envio').select('*').eq('pedido_id', pedidoId),
       supabaseClient.from('pedido_items').select('*').eq('pedido_id', pedidoId),
     ]);
+    if (pedidoId !== pedidoComprobanteActual) return;
     const error = pedido.error || subOrdenes.error || items.error;
     if (error) throw error;
     if (!pedido.data) {
@@ -468,6 +484,7 @@ export async function abrirComprobante(pedidoId) {
     }
     contenedor.innerHTML = htmlComprobante(modeloComprobante({ pedido: pedido.data, subOrdenes: subOrdenes.data ?? [], items: items.data ?? [] }));
   } catch (err) {
+    if (pedidoId !== pedidoComprobanteActual) return;
     console.error('[Auth] No se pudo cargar el comprobante:', err);
     contenedor.innerHTML = '<p class="text-red-300 text-xs py-6 text-center">No pudimos cargar el comprobante. Inténtalo de nuevo.</p>';
   }
@@ -511,9 +528,14 @@ export async function cancelarSubordenCliente(id) {
 }
 
 export function cerrarComprobante() {
+  const modal = document.getElementById('comprobante-modal');
+  if (!modal || modal.classList.contains('hidden')) return;
   pedidoComprobanteActual = null;
   document.getElementById('comprobante-contenido')?.replaceChildren();
-  document.getElementById('comprobante-modal')?.classList.add('hidden');
+  modal.classList.add('hidden');
+  document.removeEventListener('keydown', tecladoComprobante, true);
+  if (focoAnteriorComprobante?.isConnected) focoAnteriorComprobante.focus();
+  focoAnteriorComprobante = null;
 }
 
 // ── VERIFY INITIAL SESSION ─────────────────
