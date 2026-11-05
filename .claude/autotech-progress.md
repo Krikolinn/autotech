@@ -321,3 +321,7 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   expuestas a authenticated (Security Advisors las lista como WARN) y las tablas con RLS sin políticas directas,
   comprobando el control de acceso EFECTIVO (permiso interno, pertenencia al negocio, search_path vacío, sin SQL
   dinámico con texto del usuario). No asumir que la advertencia es inofensiva.
+- ACTIVACIÓN NOTIFICACIONES (2026-11-05): 20261120 aplicada en producción (detalle en
+  .claude/tareas/ACTIVACION_NOTIFICACIONES_PRODUCCION.md). Bandeja en la app activa; correo y push apagados (filas de
+  correo nacen descartadas). Sin Edge Functions desplegadas ni tercer cron. Datos de prueba: pedido DEMO #14
+  (Confirmado), SRV #6 y #7. Siguiente: contacto cliente-prestador (docs/CONTACTO_SERVICIO.md, solo diseño).
