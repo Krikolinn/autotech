@@ -4,20 +4,50 @@
     {
       "name": "autotech",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "5501", "--bind", "127.0.0.1"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5501",
+        "--bind",
+        "127.0.0.1"
+      ],
       "port": 5501
     },
     {
       "name": "autotech-proveedor-a",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "5502", "--bind", "127.0.0.1"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5502",
+        "--bind",
+        "127.0.0.1"
+      ],
       "port": 5502
     },
     {
       "name": "autotech-proveedor-b",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "5503", "--bind", "127.0.0.1"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5503",
+        "--bind",
+        "127.0.0.1"
+      ],
       "port": 5503
+    },
+    {
+      "name": "autotech-refaccionaria",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5504",
+        "--bind",
+        "127.0.0.1"
+      ],
+      "port": 5504
     }
   ]
 }

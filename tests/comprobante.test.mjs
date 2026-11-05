@@ -129,3 +129,32 @@ test('[comprobante] sin la fase B (fila sin expira_en) no se ofrecen código ni 
     assert.doesNotMatch(htmlComprobante(m), /Ver código de entrega|Cancelar esta parte del pedido/);
   }
 });
+
+test('[UX-4 comprobante] plazo por sub-orden según estado, con fecha legible', () => {
+  const expira_en = '2026-11-07T12:00:00Z';
+  const fecha = new Date(expira_en).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' });
+  for (const estado of ['Pendiente', 'Confirmada', 'Lista para recoger', 'En ruta', 'Entregada', 'Cancelada', 'Rechazada', 'Expirada']) {
+    const html = htmlComprobante(modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], estado, expira_en }] }));
+    assert.equal(html.includes(`La refaccionaria debe confirmar antes de ${fecha}.`), estado === 'Pendiente');
+    assert.equal(html.includes(`Recoge antes de ${fecha}; después la reserva vence.`), ['Confirmada', 'Lista para recoger'].includes(estado));
+  }
+  const otra = '2026-11-08T19:00:00Z';
+  const html = htmlComprobante(modeloComprobante({ pedido: PEDIDO, subOrdenes: [
+    { ...SUB_ORDENES[0], estado: 'Pendiente', expira_en },
+    { ...SUB_ORDENES[1], estado: 'Confirmada', expira_en: otra },
+  ] }));
+  assert.ok(html.includes(`Recoge antes de ${new Date(otra).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' })};`));
+  assert.ok(html.includes(`La refaccionaria debe confirmar antes de ${fecha}.`));
+});
+
+test('[UX-4 comprobante] sin plazo no muestra aviso, fecha maliciosa no se inserta en HTML', () => {
+  for (const estado of ['Pendiente', 'Confirmada', 'Lista para recoger']) {
+    for (const expira_en of [null, undefined, '']) {
+      const html = htmlComprobante(modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], estado, expira_en }] }));
+      assert.doesNotMatch(html, /debe confirmar antes de|Recoge antes de|después la reserva vence/);
+    }
+    const html = htmlComprobante(modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], estado, expira_en: '<img src=x onerror=alert(1)>' }] }));
+    assert.doesNotMatch(html, /<img|onerror/);
+    assert.match(html, /antes de —/);
+  }
+});

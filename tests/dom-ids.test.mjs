@@ -52,6 +52,12 @@ const idsDeIndex = [...pagina.marcado.matchAll(RE_ID_EN_MARCADO)].map((m) => ({
   linea: lineaHTML(m.index),
 }));
 
+test('UX-4: pestaña de ventas tiene botón, contenido y región de resultados', () => {
+  for (const id of ['erp-tab-btn-ventas', 'erp-tab-ventas', 'erp-ventas-lista']) assert.ok(idsDeIndex.some(entrada => entrada.id === id), id);
+  assert.match(pagina.marcado, /id="erp-tab-btn-ventas"[^>]*switchERPTab\('ventas'\)[^>]*>Ventas y comisiones<\/button>/);
+  assert.match(pagina.marcado, /id="erp-ventas-lista" aria-live="polite"/);
+});
+
 // **Validates: Requirements 2.3, 3.6**
 test('dom-origen: selector estático y población dinámica omiten ref y toda copia de Monterrey Centro', () => {
   const selectorEstatico = pagina.marcado.match(

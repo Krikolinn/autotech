@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fechaLegible, totalesSubOrden, htmlBandejaPedidos, htmlListaPersonal, htmlAuditoria, correoValido } from '../erp-administracion-core.js';
+import { runInNewContext } from 'node:vm';
+import { fechaLegible, totalesSubOrden, htmlBandejaPedidos, htmlVentasComisiones, htmlListaPersonal, htmlAuditoria, correoValido } from '../erp-administracion-core.js';
 import { precioConIva, formatearMXN, argumentoInline } from '../logistics-core.js';
 
 test('totales: delega IVA y toma envío null como cero', () => {
@@ -25,7 +26,7 @@ const entrada = {
 
 test('bandeja: HTML seguro, importes sin IVA y total con IVA, datos curados y DEMO', () => {
   const html = htmlBandejaPedidos([entrada], { mostrarNegocio: true });
-  for (const texto of ['#12-34', fechaLegible('2026-11-04'), 'pendiente', 'confirmado', 'DEMO', 'sin IVA', 'Total a cobrar (IVA incl.)', '&lt;Negocio&gt;', '&lt;Destino&gt;', '&lt;Pieza&gt;', '&lt;SKU&gt;', '&lt;script&gt;', formatearMXN(precioConIva(250))]) assert.ok(html.includes(texto), texto);
+  for (const texto of ['#12 · parte 34', fechaLegible('2026-11-04'), 'pendiente', 'confirmado', 'DEMO', 'sin IVA', 'Total a cobrar (IVA incl.)', '&lt;Negocio&gt;', '&lt;Destino&gt;', '&lt;Pieza&gt;', '&lt;SKU&gt;', '&lt;script&gt;', formatearMXN(precioConIva(250))]) assert.ok(html.includes(texto), texto);
   assert.doesNotMatch(html, /<script>|<Destino>|<Pieza>|user_id|metodo_pago|direccion_id|privado|Ver en mapa|<button/);
   assert.doesNotMatch(htmlBandejaPedidos([entrada]), /&lt;Negocio&gt;/);
   assert.match(htmlBandejaPedidos([]), /No hay pedidos para esta refaccionaria\./);
@@ -214,4 +215,186 @@ test('RES-5: rechazo conserva motivo y otras transiciones no establecen recogida
 test('HOR-1: aviso corto solo cuando la bandeja indica sin horario', () => {
   assert.match(htmlBandejaPedidos([{ ...entrada, sin_horario: true }]), /Sin horario configurado: los plazos corren en tiempo continuo/);
   assert.doesNotMatch(htmlBandejaPedidos([{ ...entrada, sin_horario: false }]), /Sin horario configurado/);
+});
+
+test('UX-4: destino sin clave inicial, conservando DEMO y el escape', () => {
+  const html = htmlBandejaPedidos([{ ...entrada, destino_texto: '[recoger] DEMO · <Sucursal> [interior]' }]);
+  assert.match(html, /Destino: DEMO · &lt;Sucursal&gt; \[interior\]/);
+  assert.doesNotMatch(html, /\[recoger\]|<Sucursal>|#12-34/);
+});
+
+test('UX-4: código, cobro y confirmación ocupan filas separadas con ayuda y área táctil', () => {
+  const html = htmlBandejaPedidos([{ ...entrada, transiciones_permitidas: ['Confirmada', 'Rechazada', 'Entregada'] }]);
+  assert.match(html, /<div class="flex gap-3 flex-wrap mt-3"><button[\s\S]*?>Confirmar<\/button><button[\s\S]*?>Rechazar<\/button><\/div>/);
+  assert.match(html, /<input id="erp-codigo-entrega-34" class="search-input px-3 py-2 rounded-xl w-full max-w-xs"[^>]*aria-describedby="erp-codigo-ayuda-34"/);
+  assert.match(html, /<p id="erp-codigo-ayuda-34"[^>]*>6 dígitos que muestra el cliente en su comprobante<\/p>\s*<\/div>/);
+  assert.match(html, /<div class="mt-3">\s*<label for="erp-cobro-entrega-34"><input id="erp-cobro-entrega-34" type="checkbox">[^<]*<\/label>\s*<\/div>\s*<div class="mt-3">\s*<button type="button" class="btn-primary[^\"]*"[^>]*>Confirmar entrega<\/button>/);
+  const css = leer('../styles.css');
+  const casilla = css.match(/\.erp-entrega input\[type="checkbox"\]\s*\{([^}]+)\}/)[1];
+  for (const regla of [/width: 1\.25rem/, /height: 1\.25rem/, /accent-color: #f97316/]) assert.match(casilla, regla);
+  const etiqueta = css.match(/\.erp-entrega label:has\(input\[type="checkbox"\]\)\s*\{([^}]+)\}/)[1];
+  assert.match(etiqueta, /display: flex/);
+  assert.match(etiqueta, /min-height: 44px/);
+});
+
+const operacion = {
+  id: 1, linea: 'refacciones', estado: 'devengada', base_calculo: '100.00', iva_operacion: '16.00',
+  total_operacion: '116.00', importe: '10.00', tasa: '0.1', pedido_id: 12, sub_orden_id: 34,
+  fecha_operacion: '2026-11-05T12:00:00Z', refaccionaria_id: 7,
+};
+
+test('ventas: sumas del ledger distinguen ventas, cobro reportado y comisión no anulada', () => {
+  const html = htmlVentasComisiones([
+    operacion,
+    { ...operacion, sub_orden_id: 35, total_operacion: '232', importe: '20', estado: 'anulada' },
+    { ...operacion, sub_orden_id: 36, total_operacion: '58', importe: null, estado: 'sin_tarifa' },
+    { ...operacion, sub_orden_id: 37, total_operacion: '11.60', importe: '1', estado: 'liquidada' },
+  ], [{ sub_orden_id: '34', cobro_reportado: true }, { sub_orden_id: 35, cobro_reportado: false }, { sub_orden_id: 37, cobro_reportado: true }]);
+  assert.ok(html.includes(`Ventas entregadas (IVA incl.): <strong>${formatearMXN(417.6)}</strong>`));
+  assert.ok(html.includes(`Cobro reportado por el negocio: <strong>${formatearMXN(127.6)}</strong>`));
+  assert.ok(html.includes(`Comisión AutoTech devengada: <strong>${formatearMXN(11)}</strong>`));
+  for (const texto of [fechaLegible(operacion.fecha_operacion), 'Pedido #12 · parte 34', formatearMXN(100), 'Devengada', 'Anulada', 'Liquidada', '<td>Sí</td>', '<td>No</td>', '<td>—</td>']) assert.ok(html.includes(texto), texto);
+  assert.match(html, /AutoTech no cobra en línea: el cliente paga directamente al negocio\. La comisión solo se cobra si existe una tarifa vigente autorizada\./);
+});
+
+test('ventas: sin tarifa o importe nulo no anuncia una comisión; cero sí es un importe', () => {
+  for (const fila of [{ ...operacion, estado: 'sin_tarifa' }, { ...operacion, importe: null }]) {
+    assert.match(htmlVentasComisiones([fila]), /<td>Sin tarifa vigente: no se cobra<\/td>/);
+  }
+  const html = htmlVentasComisiones([{ ...operacion, importe: 0, estado: 'facturada' }]);
+  assert.ok(html.includes(`<td>${formatearMXN(0)} · Facturada</td>`));
+  assert.doesNotMatch(html, /Sin tarifa vigente/);
+});
+
+test('ventas: vacío o campos nulos no inventan cobros, tarifas ni montos', () => {
+  for (const html of [htmlVentasComisiones(), htmlVentasComisiones(null, null)]) {
+    assert.match(html, /No hay ventas ni comisiones para esta refaccionaria/);
+    assert.equal(html.split(`<strong>${formatearMXN(0)}</strong>`).length - 1, 3);
+    assert.doesNotMatch(html, /<table/);
+  }
+  const html = htmlVentasComisiones([{ ...operacion, total_operacion: null, base_calculo: null, importe: null }], [{ sub_orden_id: 34, cobro_reportado: null }]);
+  assert.match(html, /<td>—<\/td>\s*<td>—<\/td>\s*<td>—<\/td>/);
+  assert.equal(html.split(`<strong>${formatearMXN(0)}</strong>`).length - 1, 3);
+});
+
+test('ventas: escapa ids y estados, normaliza fechas e importes maliciosos sin insertar HTML', () => {
+  const ataque = `<img src=x onerror="alert('x')">`;
+  const html = htmlVentasComisiones([{ ...operacion, pedido_id: ataque, sub_orden_id: ataque, estado: ataque, fecha_operacion: ataque, base_calculo: ataque, total_operacion: ataque }]);
+  assert.doesNotMatch(html, /<img|onerror="|<script/);
+  assert.match(html, /&lt;img src=x onerror=&quot;alert\(&#39;x&#39;\)&quot;&gt;/);
+  assert.match(html, /<td>—<\/td>/);
+  assert.doesNotMatch(html, /NaN|Infinity/);
+});
+
+const fuenteVentas = navegador.slice(navegador.indexOf('export async function cargarVentasComisionesERP()'), navegador.indexOf('export async function cambiarEstadoSubordenERP')).replace(/^export /gm, '');
+function arnesVentas({ negocio = 7, usuario = { id: 'u' }, rol = 'admin_refaccionaria', consultar = async () => ({ data: [operacion] }), bandeja = async () => ({ data: [{ sub_orden_id: 34, cobro_reportado: true }] }) } = {}) {
+  const llamadas = [], avisos = [];
+  const lista = { innerHTML: '', textContent: '' };
+  const contexto = {
+    currentUser: usuario, currentRole: rol, negocioActivo: negocio, consultaVentasERP: 0,
+    requerirNegocioERP: () => contexto.negocioActivo,
+    document: { getElementById: id => id === 'erp-ventas-lista' ? lista : null },
+    htmlVentasComisiones, showToast: (...args) => avisos.push(args),
+    supabaseClient: {
+      from(tabla) {
+        llamadas.push(['from', tabla]);
+        return { select(campos) { llamadas.push(['select', campos]); return this; },
+          eq(campo, valor) { llamadas.push(['eq', campo, valor]); return this; },
+          order(campo, opciones) { llamadas.push(['order', campo, opciones.ascending]); return this; },
+          limit(limite) { llamadas.push(['limit', limite]); return consultar(); },
+        };
+      },
+      rpc(nombre, parametros) { llamadas.push(['rpc', nombre, parametros.p_refaccionaria_id, parametros.p_limite]); return bandeja(); },
+    },
+  };
+  runInNewContext(fuenteVentas, contexto);
+  return { contexto, llamadas, avisos, lista, cargar: contexto.cargarVentasComisionesERP };
+}
+
+test('ventas ERP: consulta solo lectura del negocio, 100 operaciones y cobros de la bandeja', async () => {
+  for (const rol of ['admin_refaccionaria', 'empleado_refaccionaria', 'superadmin']) {
+    const a = arnesVentas({ rol });
+    await a.cargar();
+    assert.deepEqual(a.llamadas, [
+      ['from', 'comisiones_ledger'],
+      ['select', 'id,linea,estado,base_calculo,iva_operacion,total_operacion,importe,tasa,pedido_id,sub_orden_id,fecha_operacion,refaccionaria_id'],
+      ['eq', 'refaccionaria_id', 7], ['order', 'fecha_operacion', false], ['limit', 100],
+      ['rpc', 'negocio_bandeja_pedidos', 7, 200],
+    ]);
+    assert.match(a.lista.innerHTML, /Pedido #12 · parte 34/);
+  }
+  for (const opciones of [{ negocio: null }, { usuario: null }]) {
+    const a = arnesVentas(opciones); await a.cargar(); assert.deepEqual(a.llamadas, []);
+  }
+});
+
+test('ventas ERP: ignora respuestas y errores atrasados tras cambiar negocio, usuario o rol', async () => {
+  for (const cambio of [{ negocioActivo: 8 }, { currentUser: { id: 'otro' } }, { currentUser: null }, { currentRole: 'cliente' }]) {
+    for (const error of [null, { message: 'Respuesta anterior' }]) {
+      let resolver;
+      const a = arnesVentas({ consultar: () => new Promise(resolve => { resolver = resolve; }) });
+      const pendiente = a.cargar();
+      Object.assign(a.contexto, cambio);
+      resolver({ data: [operacion], error }); await pendiente;
+      assert.equal(a.lista.innerHTML, ''); assert.deepEqual(a.avisos, []);
+    }
+  }
+});
+
+test('ventas ERP: la última consulta prevalece y fallar cualquiera de las fuentes muestra error', async () => {
+  const resolver = [];
+  const a = arnesVentas({ consultar: () => new Promise(resolve => resolver.push(resolve)) });
+  const primera = a.cargar(), segunda = a.cargar();
+  resolver[1]({ data: [] }); await segunda;
+  const html = a.lista.innerHTML;
+  resolver[0]({ data: [operacion] }); await primera;
+  assert.equal(a.lista.innerHTML, html);
+  assert.match(html, /No hay ventas ni comisiones/);
+  for (const origen of ['consultar', 'bandeja']) {
+    const fallo = arnesVentas({ [origen]: async () => ({ error: { message: 'Sin conexión' } }) });
+    await fallo.cargar();
+    assert.equal(fallo.lista.innerHTML, '');
+    assert.equal(fallo.lista.textContent, 'No se pudieron cargar las ventas y comisiones.');
+    assert.deepEqual(fallo.avisos, [['Sin conexión', 'error']]);
+  }
+});
+
+test('ventas ERP: cambiar de pestaña activa ventas y carga negocios antes de consultar', async () => {
+  const fuente = navegador.slice(navegador.indexOf('export async function switchERPTab'), navegador.indexOf('function puedeEditarHorarioERP()')).replace(/^export /gm, '');
+  const nodos = new Map(), llamadas = [];
+  const contexto = { currentRole: 'empleado_refaccionaria', pestañaActivaERP: 'pedidos',
+    console: { log() {}, error: assert.fail },
+    document: { getElementById(id) {
+      if (!nodos.has(id)) {
+        const clases = new Set(id.includes('-btn-') ? ['active'] : []);
+        nodos.set(id, { clases, classList: { add: clase => clases.add(clase), remove: clase => clases.delete(clase) } });
+      }
+      return nodos.get(id);
+    } },
+    cargarNegociosERP: async () => llamadas.push('negocios'),
+    cargarVentasComisionesERP: async () => llamadas.push('ventas'),
+  };
+  runInNewContext(fuente, contexto);
+  await contexto.switchERPTab('ventas');
+  assert.deepEqual(llamadas, ['negocios', 'ventas']);
+  assert.equal(contexto.pestañaActivaERP, 'ventas');
+  assert.equal(nodos.get('erp-tab-ventas').clases.has('hidden'), false);
+  assert.equal(nodos.get('erp-tab-btn-ventas').clases.has('active'), true);
+  assert.equal(nodos.get('erp-tab-pedidos').clases.has('hidden'), true);
+  assert.equal(nodos.get('erp-tab-btn-pedidos').clases.has('active'), false);
+});
+
+test('ventas ERP: limpiar el negocio borra resultados e invalida consultas pendientes', async () => {
+  let resolver;
+  const a = arnesVentas({ consultar: () => new Promise(resolve => { resolver = resolve; }) });
+  Object.assign(a.contexto, { consultaHorarioERP: 0, consultaPedidosERP: 0, consultaPersonalERP: 0, busquedaPersonalERP: 0 });
+  a.contexto.cerrarModalEdicion = () => {};
+  const fuente = navegador.slice(navegador.indexOf('function limpiarDatosNegocioERP()'), navegador.indexOf('function mostrarNegocioERP()'));
+  runInNewContext(fuente, a.contexto);
+  const pendiente = a.cargar();
+  a.lista.innerHTML = 'Datos del negocio anterior';
+  a.contexto.limpiarDatosNegocioERP();
+  assert.equal(a.lista.innerHTML, '');
+  resolver({ data: [operacion] }); await pendiente;
+  assert.equal(a.lista.innerHTML, '');
 });

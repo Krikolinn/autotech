@@ -1475,6 +1475,7 @@
           <i class="fa-solid fa-boxes-stacked mr-2"></i>Gestión de Productos
         </button>
         <button id="erp-tab-btn-pedidos" class="erp-tab" onclick="window.ERPModule?.switchERPTab('pedidos')">Pedidos</button>
+        <button id="erp-tab-btn-ventas" class="erp-tab" onclick="window.ERPModule?.switchERPTab('ventas')">Ventas y comisiones</button>
         <button id="erp-tab-btn-horario" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('horario')">Horario</button>
         <button id="erp-tab-btn-personal" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
       </div>
@@ -1488,6 +1489,12 @@
           <button type="button" class="btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.cargarBandejaPedidosERP()">Actualizar</button>
         </div>
         <div id="erp-pedidos-lista" aria-live="polite"></div>
+      </div>
+
+      <div id="erp-tab-ventas" class="erp-tab-content hidden">
+        <h3 class="font-bold mb-3">Ventas y comisiones</h3>
+        <button type="button" class="btn-secondary px-4 py-2 rounded-xl mb-4" onclick="window.ERPModule?.cargarVentasComisionesERP()">Actualizar</button>
+        <div id="erp-ventas-lista" aria-live="polite"></div>
       </div>
 
       <div id="erp-tab-horario" class="erp-tab-content hidden">

@@ -105,6 +105,13 @@ export function formatearMXN(valor) {
   return FORMATO_MXN.format(redondearMoneda(aNumeroFinito(valor) ?? 0));
 }
 
+/** Fecha y hora en español de México; '—' si falta o no es válida. */
+export function fechaLegible(iso) {
+  if (!iso) return '—';
+  const fecha = new Date(iso);
+  return Number.isNaN(fecha.getTime()) ? '—' : fecha.toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' });
+}
+
 /**
  * Redondea un importe a centavos: Math.round((valor + Number.EPSILON) * 100) / 100.
  * El épsilon corrige casos binarios como 1.005; -0 se normaliza a 0.

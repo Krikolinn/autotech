@@ -9,7 +9,7 @@
    el negocio se renombra después.
    ============================================ */
 
-import { escapeHTML, formatearMXN, precioConIva, argumentoInline } from './logistics-core.js';
+import { escapeHTML, formatearMXN, precioConIva, argumentoInline, fechaLegible } from './logistics-core.js';
 
 const MODALIDADES = Object.freeze({
   recoger_tienda: 'Recoger en mostrador',
@@ -120,6 +120,8 @@ export function htmlComprobante(m) {
       <p class="comprobante__meta">${escapeHTML(g.modalidad)}${g.destino ? ` · ${escapeHTML(g.destino)}` : ''}${g.distanciaKm !== null ? ` · ${escapeHTML(g.distanciaKm)} km` : ''}</p>
       ${g.tipo === 'refacciones' ? `
         ${fila('Estado', g.estado)}
+        ${g.expiraEn && g.estado === 'Pendiente' ? `<p>La refaccionaria debe confirmar antes de ${escapeHTML(fechaLegible(g.expiraEn))}.</p>` : ''}
+        ${g.expiraEn && ['Confirmada', 'Lista para recoger'].includes(g.estado) ? `<p>Recoge antes de ${escapeHTML(fechaLegible(g.expiraEn))}; después la reserva vence.</p>` : ''}
         ${g.acciones.puedeVerCodigo ? `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.AuthModule?.verCodigoEntrega(${argumentoInline(g.subOrdenId)})">Ver código de entrega</button>
           <p>Muestra este código al recibir o recoger tu pedido. Pagas directamente al negocio.</p>` : ''}
         <div id="codigo-entrega-${escapeHTML(g.subOrdenId)}"></div>

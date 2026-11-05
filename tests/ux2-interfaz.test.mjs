@@ -10,7 +10,7 @@ import { escapeHTML, argumentoInline } from '../logistics-core.js';
 const leer = archivo => readFileSync(new URL(`../${archivo}`, import.meta.url), 'utf8');
 const sinImports = archivo => leer(archivo).replace(/^import[\s\S]*?from '[^']+';\n/gm, '').replace(/^export /gm, '');
 
-test('[UX-2] comprobante sobre los modales; banner entre navegación y diálogos', () => {
+test('[UX-2] comprobante sobre los demás modales', () => {
   const html = leer('index.html');
   const capa = etiqueta => {
     const clases = etiqueta.match(/class="([^"]*)"/)?.[1] ?? '';
@@ -19,13 +19,23 @@ test('[UX-2] comprobante sobre los modales; banner entre navegación y diálogos
     return Number(z[1] ?? z[2]);
   };
   const comprobante = capa(html.match(/<div\b[^>]*id="comprobante-modal"[^>]*>/)[0]);
-  const banner = Number(leer('styles.css').match(/\.banner-demo\s*\{[^}]*z-index:\s*(\d+)/)[1]);
-  assert.ok(capa(html.match(/<nav\b[^>]*>/)[0]) < banner);
+  const navegacion = capa(html.match(/<nav\b[^>]*>/)[0]);
   for (const etiqueta of html.match(/<div\b[^>]*class="[^"]*modal-backdrop[^"]*"[^>]*>/g)) {
     const z = capa(etiqueta);
-    assert.ok(banner < z, etiqueta);
+    assert.ok(navegacion < z, etiqueta);
     if (!etiqueta.includes('id="comprobante-modal"')) assert.ok(z < comprobante, etiqueta);
   }
+});
+
+test('[UX-4] banner en el flujo antes del nav; solo el nav permanece sticky', () => {
+  const html = leer('index.html');
+  const reglas = [...leer('styles.css').matchAll(/[^{}]*\.banner-demo[^{}]*\{([^}]*)\}/g)];
+  assert.ok(reglas.length);
+  for (const regla of reglas) assert.doesNotMatch(regla[1], /position\s*:\s*(?:sticky|fixed)/);
+  const banner = html.match(/<div\b[^>]*id="banner-modo-demo"[^>]*>/)[0];
+  assert.doesNotMatch(banner, /\b(?:sticky|fixed)\b/);
+  assert.ok(html.indexOf(banner) < html.indexOf('<nav'));
+  assert.match(html.match(/<nav\b[^>]*>/)[0], /\bsticky top-0\b/);
 });
 
 function crearDOM() {

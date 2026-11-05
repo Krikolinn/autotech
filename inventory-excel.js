@@ -9,7 +9,7 @@ import { currentUser, currentRole } from './auth.js';
 import { escapeHTML, argumentoInline } from './logistics-core.js';
 import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste } from './erp-negocio-core.js';
 import { estadoDesdeConfig, configDesdeEstado, validarConfigHorario, htmlEditorHorario, fechaEnZona } from './erp-horario-core.js';
-import { htmlBandejaPedidos, htmlListaPersonal, htmlAuditoria, correoValido } from './erp-administracion-core.js';
+import { htmlBandejaPedidos, htmlVentasComisiones, htmlListaPersonal, htmlAuditoria, correoValido } from './erp-administracion-core.js';
 
 // ── STATE MANAGEMENT ───────────────────────
 let dashboardData = null;      // Cached financial metrics
@@ -25,6 +25,7 @@ let consultaHorarioERP = 0;
 let horarioDisponibleERP = false;
 let usuarioPersonalElegido = null;
 let consultaPedidosERP = 0;
+let consultaVentasERP = 0;
 let consultaPersonalERP = 0;
 let busquedaPersonalERP = 0;
 const AVISO_NEGOCIO_ERP = 'Tu cuenta no está asignada a ninguna refaccionaria. Pide a AutoTech que te asigne.';
@@ -34,13 +35,14 @@ function limpiarDatosNegocioERP() {
   estadoHorarioERP = null;
   horarioDisponibleERP = false;
   consultaPedidosERP++;
+  consultaVentasERP++;
   consultaPersonalERP++;
   busquedaPersonalERP++;
   usuarioPersonalElegido = null;
   dashboardData = null;
   currentProducts = [];
   previewData = [];
-  for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview', 'erp-pedidos-lista', 'erp-personal-lista', 'erp-personal-auditoria', 'erp-personal-resultado', 'erp-horario-editor']) {
+  for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview', 'erp-pedidos-lista', 'erp-ventas-lista', 'erp-personal-lista', 'erp-personal-auditoria', 'erp-personal-resultado', 'erp-horario-editor']) {
     const elemento = document.getElementById(id);
     if (elemento) elemento.innerHTML = '';
   }
@@ -195,7 +197,7 @@ export async function switchERPTab(tabName, cargar = true) {
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
-  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'personal', 'horario'];
+  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'horario'];
   tabContents.forEach(tab => {
     const content = document.getElementById(`erp-tab-${tab}`);
     if (content) {
@@ -204,7 +206,7 @@ export async function switchERPTab(tabName, cargar = true) {
   });
   
   // Remove active class from all tab buttons
-  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'personal', 'horario'];
+  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'horario'];
   tabButtons.forEach(tab => {
     const btn = document.getElementById(`erp-tab-btn-${tab}`);
     if (btn) {
@@ -237,6 +239,9 @@ export async function switchERPTab(tabName, cargar = true) {
   else if (tabName === 'pedidos') {
     await cargarNegociosERP();
     await cargarBandejaPedidosERP();
+  } else if (tabName === 'ventas') {
+    await cargarNegociosERP();
+    await cargarVentasComisionesERP();
   } else if (tabName === 'personal') {
     await cargarNegociosERP();
     await cargarPersonalERP();
@@ -387,6 +392,36 @@ export async function cargarBandejaPedidosERP() {
   } catch (error) {
     if (consulta !== consultaPedidosERP || usuarioId !== currentUser?.id || rol !== currentRole) return;
     lista.textContent = 'No se pudieron cargar los pedidos.';
+    showToast(error.message, 'error');
+  }
+}
+
+export async function cargarVentasComisionesERP() {
+  const lista = document.getElementById('erp-ventas-lista');
+  if (!lista) return;
+  const negocioId = requerirNegocioERP();
+  if (negocioId === null) return;
+  const usuarioId = currentUser?.id;
+  const rol = currentRole;
+  if (!usuarioId) return;
+  const consulta = ++consultaVentasERP;
+  const vigente = () => consulta === consultaVentasERP && negocioId === negocioActivo &&
+    usuarioId === currentUser?.id && rol === currentRole;
+  lista.textContent = 'Cargando ventas y comisiones…';
+  try {
+    const [ledger, bandeja] = await Promise.all([
+      supabaseClient.from('comisiones_ledger')
+        .select('id,linea,estado,base_calculo,iva_operacion,total_operacion,importe,tasa,pedido_id,sub_orden_id,fecha_operacion,refaccionaria_id')
+        .eq('refaccionaria_id', negocioId).order('fecha_operacion', { ascending: false }).limit(100),
+      supabaseClient.rpc('negocio_bandeja_pedidos', { p_refaccionaria_id: negocioId, p_limite: 200 }),
+    ]);
+    if (!vigente()) return;
+    if (ledger.error) throw ledger.error;
+    if (bandeja.error) throw bandeja.error;
+    lista.innerHTML = htmlVentasComisiones(ledger.data, bandeja.data);
+  } catch (error) {
+    if (!vigente()) return;
+    lista.textContent = 'No se pudieron cargar las ventas y comisiones.';
     showToast(error.message, 'error');
   }
 }
