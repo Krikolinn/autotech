@@ -32,6 +32,8 @@ const ARCHIVOS = [
   'supabase/migrations/20261108_datos_fiscales_y_conciliacion.sql',
   'supabase/migrations/20261109_horarios_negocio.sql',
   ...SRV,
+  'supabase/migrations/20261114_proteccion_negocios.sql',
+  'supabase/migrations/20261115_alta_comercial.sql',
 ].map(p => path.join(RAIZ, p));
 const leer = p => readFileSync(path.join(RAIZ, p), 'utf8');
 const REVERSION = leer('supabase/operaciones/reversion_srv_20261110.sql');

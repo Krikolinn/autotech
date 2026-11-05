@@ -28,6 +28,8 @@ const ARCHIVOS = [
   'supabase/migrations/20261111_solicitudes_servicio.sql',
   'supabase/migrations/20261112_srv_mantenimiento_cron.sql',
   'supabase/migrations/20261113_srv_privacidad_columnas.sql',
+  'supabase/migrations/20261114_proteccion_negocios.sql',
+  'supabase/migrations/20261115_alta_comercial.sql',
 ].map(p => path.join(RAIZ, p));
 const usuarios = Object.fromEntries([
   'cliente', 'clienteB', 'proveedor', 'proveedorB', 'demo', 'sinVerificar', 'lejos',

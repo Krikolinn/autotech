@@ -26,6 +26,11 @@ const ARCHIVOS = [
   'supabase/migrations/20261108_datos_fiscales_y_conciliacion.sql',
   'supabase/migrations/20261109_horarios_negocio.sql',
   'supabase/migrations/20261110_proveedores_auxilio.sql',
+  'supabase/migrations/20261111_solicitudes_servicio.sql',
+  'supabase/migrations/20261112_srv_mantenimiento_cron.sql',
+  'supabase/migrations/20261113_srv_privacidad_columnas.sql',
+  'supabase/migrations/20261114_proteccion_negocios.sql',
+  'supabase/migrations/20261115_alta_comercial.sql',
 ].map(p => path.join(RAIZ, p));
 const usuarios = {
   empleado: '00000000-0000-0000-0000-000000000001',
@@ -47,9 +52,12 @@ const politicasEstablecimientos = `SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER B
   FROM pg_policies p WHERE schemaname = 'public' AND tablename = 'establecimientos_servicio';`;
 before(async () => {
   if (omitir) return;
-  pg = await crearPostgresLocal({ binarios, archivos: ARCHIVOS.slice(0, -1) });
+  pg = await crearPostgresLocal({ binarios, archivos: ARCHIVOS.slice(0, -6) });
   politicasAntes = sql(politicasEstablecimientos);
-  sql(readFileSync(ARCHIVOS.at(-1), 'utf8'));
+  sql(readFileSync(ARCHIVOS.at(-6), 'utf8'));
+  // SRV-1a conserva las políticas previas; ALTA retira expresamente el alta directa.
+  assert.equal(sql(politicasEstablecimientos), politicasAntes);
+  for (const archivo of ARCHIVOS.slice(-5)) sql(readFileSync(archivo, 'utf8'));
   // Solo se siembra el catálogo y la configuración, nunca declaraciones de negocios.
   for (const tabla of ['personal_establecimiento', 'capacidades_proveedor', 'cobertura_proveedor', 'disponibilidad_proveedor'])
     assert.equal(sql(`SELECT count(*) FROM public.${tabla};`), '0');
@@ -408,8 +416,12 @@ prueba('todas las declaraciones y verificaciones quedan auditadas sin permitir f
   assert.deepEqual(registros[1].detalle, { categoria: 'cambio_llanta', verificada: true });
 });
 
-prueba('compatibilidad en cadena completa: políticas intactas, checkout con servicios y personal refaccionaria', () => {
-  assert.equal(sql(politicasEstablecimientos), politicasAntes);
+prueba('compatibilidad en cadena completa: alta directa cerrada, checkout con servicios y personal refaccionaria', () => {
+  const actuales = json(politicasEstablecimientos);
+  const anteriores = JSON.parse(politicasAntes);
+  assert.deepEqual(actuales.filter(p => p.policyname !== 'alta_establecimiento_habilitado'),
+    anteriores.filter(p => p.policyname !== 'fase4_establecimientos_insert_propietario'));
+  assert.equal(sql("SELECT has_table_privilege('authenticated','public.establecimientos_servicio','INSERT');"), 'f');
   sql(`TRUNCATE public.refaccionarias, public.establecimientos_servicio, public.categorias,
       public.profiles, auth.users RESTART IDENTITY CASCADE;
     ${readFileSync(path.join(RAIZ, 'tests/sql/datos-checkout.sql'), 'utf8')}
