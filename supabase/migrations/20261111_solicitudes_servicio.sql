@@ -361,6 +361,8 @@ BEGIN
     oferta_aceptada_id = p_oferta_id, aceptada_en = now() WHERE id = v_sol.id;
   PERFORM privado.cambiar_estado_solicitud(v_sol.id, 'aceptada', 'oferta #' || p_oferta_id || ' aceptada');
   -- BLOQUE 4: código de cierre
+  INSERT INTO public.codigos_cierre_servicio (solicitud_id, codigo)
+    VALUES (v_sol.id, privado.nuevo_codigo_entrega());
   RETURN jsonb_build_object('solicitud_id', v_sol.id, 'estado', 'aceptada', 'oferta_id', p_oferta_id);
 END;
 $$;
@@ -428,6 +430,7 @@ BEGIN
     'en_via_rapida', s.en_via_rapida, 'hay_peligro', s.hay_peligro,
     'latitud', s.latitud, 'longitud', s.longitud, 'referencia_ubicacion', s.referencia_ubicacion,
     'creada_en', s.creada_en, 'aceptada_en', s.aceptada_en, 'completada_en', s.completada_en,
+    'cobro_reportado', s.cobro_reportado,
     'oferta', privado.oferta_servicio_json(s.oferta_aceptada_id),
     'transiciones', CASE s.estado WHEN 'aceptada' THEN '["en_camino", "cancelada_proveedor"]'::jsonb
       WHEN 'en_camino' THEN '["en_servicio", "cancelada_proveedor"]'::jsonb
@@ -571,22 +574,176 @@ BEGIN
 END;
 $$;
 
+-- BLOQUE 4: cierre con código de un solo uso y devengo contable de servicios.
+CREATE TABLE public.codigos_cierre_servicio (
+  solicitud_id bigint PRIMARY KEY REFERENCES public.solicitudes_servicio(id),
+  codigo text NOT NULL,
+  intentos integer NOT NULL DEFAULT 0 CHECK (intentos BETWEEN 0 AND 5),
+  usado_en timestamptz,
+  creado_en timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.codigos_cierre_servicio ENABLE ROW LEVEL SECURITY;
+-- Sin políticas ni GRANT: el código solo se consulta y modifica dentro de las RPC.
+REVOKE ALL ON public.codigos_cierre_servicio FROM PUBLIC, anon, authenticated;
+
+ALTER TABLE public.comisiones_ledger
+  ADD COLUMN solicitud_servicio_id bigint UNIQUE REFERENCES public.solicitudes_servicio(id),
+  ADD CONSTRAINT comisiones_ledger_solicitud_servicio_check
+    CHECK (solicitud_servicio_id IS NULL OR (linea = 'servicios' AND sub_orden_id IS NULL));
+CREATE POLICY ledger_lectura_establecimiento ON public.comisiones_ledger FOR SELECT TO authenticated
+  USING (establecimiento_id IS NOT NULL AND privado.administra_establecimiento(establecimiento_id));
+
+CREATE FUNCTION privado.calcular_comision_servicio(p_solicitud_id bigint)
+RETURNS TABLE(base_calculo numeric, regla_id bigint, tasa numeric, importe numeric)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT o.precio, r.id, r.tasa, round(o.precio * r.tasa, 2)
+  FROM public.solicitudes_servicio s
+  JOIN public.ofertas_servicio o ON o.id = s.oferta_aceptada_id
+  LEFT JOIN LATERAL (
+    SELECT r.* FROM public.comisiones_reglas r
+    WHERE r.linea = 'servicios' AND r.activa AND r.vigente_desde <= now()
+      AND (r.vigente_hasta IS NULL OR now() < r.vigente_hasta)
+      AND (r.alcance = 'global' OR (r.alcance IN ('negocio', 'convenio')
+        AND r.establecimiento_id = s.establecimiento_id))
+    ORDER BY CASE r.alcance WHEN 'convenio' THEN 3 WHEN 'negocio' THEN 2 ELSE 1 END DESC,
+      r.vigente_desde DESC, r.id DESC LIMIT 1
+  ) r ON true
+  WHERE s.id = p_solicitud_id;
+$$;
+
+CREATE FUNCTION privado.devengar_comision_servicio(p_solicitud_id bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.solicitudes_servicio
+    WHERE id = p_solicitud_id AND estado = 'completada') THEN
+    RAISE EXCEPTION 'La solicitud debe estar completada' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.comisiones_ledger
+    (linea, solicitud_servicio_id, establecimiento_id, base_calculo, regla_id, tasa, importe, estado,
+      fecha_operacion, importe_operacion_neto, iva_operacion, total_operacion, notas)
+  SELECT 'servicios', s.id, s.establecimiento_id, c.base_calculo, c.regla_id, c.tasa, c.importe,
+    CASE WHEN c.regla_id IS NULL THEN 'sin_tarifa' ELSE 'devengada' END,
+    s.completada_en, NULL, NULL, c.base_calculo,
+    -- El desglose fiscal del precio del prestador no está declarado: decisión pendiente.
+    'Base = precio declarado por el prestador en la oferta aceptada; AutoTech no procesó el pago.'
+      || CASE WHEN s.es_demo THEN ' Solicitud DEMO.' ELSE '' END
+  FROM public.solicitudes_servicio s CROSS JOIN privado.calcular_comision_servicio(s.id) c
+  WHERE s.id = p_solicitud_id ON CONFLICT (solicitud_servicio_id) DO NOTHING;
+END;
+$$;
+
+CREATE FUNCTION public.cliente_codigo_cierre(p_solicitud_id bigint, p_regenerar boolean DEFAULT false)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_sol public.solicitudes_servicio%ROWTYPE; v_codigo text; v_anterior text;
+BEGIN
+  -- Mismo orden de bloqueo que al completar: solicitud y después código.
+  SELECT * INTO v_sol FROM public.solicitudes_servicio WHERE id = p_solicitud_id FOR UPDATE;
+  IF NOT FOUND OR auth.uid() IS NULL OR v_sol.cliente_id IS DISTINCT FROM auth.uid() THEN
+    RAISE EXCEPTION 'Solo el dueño puede consultar el código' USING ERRCODE = '42501';
+  END IF;
+  IF v_sol.estado NOT IN ('aceptada', 'en_camino', 'en_servicio') OR p_regenerar IS NULL THEN
+    RAISE EXCEPTION 'Estado o argumento inválido para consultar el código'
+      USING ERRCODE = '22023', HINT = 'estado_invalido';
+  END IF;
+  SELECT codigo INTO v_anterior FROM public.codigos_cierre_servicio
+    WHERE solicitud_id = p_solicitud_id FOR UPDATE;
+  IF p_regenerar THEN
+    LOOP
+      v_codigo := privado.nuevo_codigo_entrega();
+      EXIT WHEN v_codigo IS DISTINCT FROM v_anterior;
+    END LOOP;
+    INSERT INTO public.codigos_cierre_servicio (solicitud_id, codigo) VALUES (p_solicitud_id, v_codigo)
+      ON CONFLICT (solicitud_id) DO UPDATE SET codigo = EXCLUDED.codigo,
+        intentos = 0, usado_en = NULL, creado_en = now();
+    INSERT INTO public.historial_solicitud_servicio (solicitud_id, estado_anterior, estado_nuevo, actor_id, motivo)
+      VALUES (p_solicitud_id, v_sol.estado, v_sol.estado, auth.uid(), 'código regenerado');
+  ELSE
+    v_codigo := v_anterior;
+  END IF;
+  IF v_codigo IS NULL THEN
+    RAISE EXCEPTION 'El código de cierre no está disponible' USING ERRCODE = '22023', HINT = 'codigo_no_disponible';
+  END IF;
+  RETURN v_codigo;
+END;
+$$;
+
+CREATE FUNCTION public.proveedor_completar_servicio(
+  p_solicitud_id bigint, p_codigo text, p_cobro_reportado boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_sol public.solicitudes_servicio%ROWTYPE; v_codigo public.codigos_cierre_servicio%ROWTYPE;
+BEGIN
+  SELECT * INTO v_sol FROM public.solicitudes_servicio WHERE id = p_solicitud_id FOR UPDATE;
+  IF NOT FOUND OR auth.uid() IS NULL OR privado.gestiona_establecimiento(v_sol.establecimiento_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'No gestionas el establecimiento asignado' USING ERRCODE = '42501';
+  END IF;
+  IF v_sol.estado <> 'en_servicio' OR p_cobro_reportado IS NULL THEN
+    RAISE EXCEPTION 'Estado o reporte de cobro inválido para completar'
+      USING ERRCODE = '22023', HINT = 'estado_invalido';
+  END IF;
+  SELECT * INTO v_codigo FROM public.codigos_cierre_servicio WHERE solicitud_id = p_solicitud_id FOR UPDATE;
+  IF NOT FOUND OR v_codigo.usado_en IS NOT NULL THEN
+    RAISE EXCEPTION 'El código de cierre no está disponible' USING ERRCODE = '22023', HINT = 'codigo_no_disponible';
+  END IF;
+  IF v_codigo.intentos >= 5 THEN RETURN jsonb_build_object('ok', false, 'intentos_restantes', 0); END IF;
+  IF p_codigo IS DISTINCT FROM v_codigo.codigo THEN
+    UPDATE public.codigos_cierre_servicio SET intentos = intentos + 1 WHERE solicitud_id = p_solicitud_id;
+    -- No lanzar excepción: el intento fallido debe persistir al terminar la RPC.
+    RETURN jsonb_build_object('ok', false, 'intentos_restantes', 4 - v_codigo.intentos);
+  END IF;
+  UPDATE public.codigos_cierre_servicio SET usado_en = now() WHERE solicitud_id = p_solicitud_id;
+  -- cobro_reportado: el prestador declara si recibió el pago directamente; AutoTech NO procesa dinero.
+  UPDATE public.solicitudes_servicio SET completada_en = now(), cobro_reportado = p_cobro_reportado
+    WHERE id = p_solicitud_id;
+  PERFORM privado.cambiar_estado_solicitud(p_solicitud_id, 'completada', NULL);
+  PERFORM privado.devengar_comision_servicio(p_solicitud_id);
+  RETURN jsonb_build_object('ok', true, 'intentos_restantes', 5 - v_codigo.intentos);
+END;
+$$;
+
+CREATE FUNCTION public.admin_recalcular_comision_servicio(p_ledger_id bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_ledger public.comisiones_ledger%ROWTYPE; v_calc record;
+BEGIN
+  IF auth.uid() IS NULL OR privado.es_superadmin() IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo el superadmin' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_ledger FROM public.comisiones_ledger WHERE id = p_ledger_id FOR UPDATE;
+  IF NOT FOUND OR v_ledger.estado <> 'sin_tarifa' OR v_ledger.solicitud_servicio_id IS NULL THEN
+    RAISE EXCEPTION 'Solo se recalculan comisiones de servicios sin tarifa' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_calc FROM privado.calcular_comision_servicio(v_ledger.solicitud_servicio_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Solicitud de servicio inexistente' USING ERRCODE = '22023'; END IF;
+  UPDATE public.comisiones_ledger SET base_calculo = v_calc.base_calculo, regla_id = v_calc.regla_id,
+    tasa = v_calc.tasa, importe = v_calc.importe,
+    estado = CASE WHEN v_calc.regla_id IS NULL THEN 'sin_tarifa' ELSE 'devengada' END, actualizada_en = now()
+    WHERE id = p_ledger_id;
+  INSERT INTO public.auditoria_administrativa (actor_id, accion, detalle)
+    VALUES (auth.uid(), 'recalcular_comision_servicio', jsonb_build_object('ledger_id', p_ledger_id,
+      'anterior', to_jsonb(v_ledger), 'calculo', to_jsonb(v_calc)));
+END;
+$$;
+
 REVOKE ALL ON FUNCTION privado.configuracion_solicitud_servicio(text), privado.puede_ver_solicitud_servicio(bigint),
   privado.cambiar_estado_solicitud(bigint, text, text), privado.proveedor_elegible(bigint, bigint, boolean),
   privado.proveedor_elegible_punto(bigint, text, double precision, double precision, boolean, boolean),
   privado.evento_oferta_servicio(bigint, bigint, text, text), privado.vencer_solicitudes_servicio(bigint),
-  privado.oferta_servicio_json(bigint) FROM PUBLIC, anon, authenticated;
+  privado.oferta_servicio_json(bigint), privado.calcular_comision_servicio(bigint),
+  privado.devengar_comision_servicio(bigint) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION privado.puede_ver_solicitud_servicio(bigint) TO authenticated;
 REVOKE ALL ON FUNCTION public.cliente_crear_solicitud_servicio(jsonb), public.cliente_mis_solicitudes(integer),
   public.cliente_aceptar_oferta(bigint), public.cliente_rechazar_oferta(bigint, text),
   public.cliente_cancelar_solicitud(bigint, text), public.proveedor_bandeja_solicitudes(bigint),
   public.proveedor_enviar_oferta(bigint, bigint, jsonb), public.proveedor_retirar_oferta(bigint),
   public.proveedor_actualizar_solicitud(bigint, text, text), public.admin_solicitudes_servicio(integer),
-  public.vencer_solicitudes_servicio() FROM PUBLIC, anon, authenticated;
+  public.vencer_solicitudes_servicio(), public.cliente_codigo_cierre(bigint, boolean),
+  public.proveedor_completar_servicio(bigint, text, boolean), public.admin_recalcular_comision_servicio(bigint)
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.cliente_crear_solicitud_servicio(jsonb), public.cliente_mis_solicitudes(integer),
   public.cliente_aceptar_oferta(bigint), public.cliente_rechazar_oferta(bigint, text),
   public.cliente_cancelar_solicitud(bigint, text), public.proveedor_bandeja_solicitudes(bigint),
   public.proveedor_enviar_oferta(bigint, bigint, jsonb), public.proveedor_retirar_oferta(bigint),
   public.proveedor_actualizar_solicitud(bigint, text, text), public.admin_solicitudes_servicio(integer),
-  public.vencer_solicitudes_servicio() TO authenticated;
+  public.vencer_solicitudes_servicio(), public.cliente_codigo_cierre(bigint, boolean),
+  public.proveedor_completar_servicio(bigint, text, boolean), public.admin_recalcular_comision_servicio(bigint)
+  TO authenticated;
 COMMIT;

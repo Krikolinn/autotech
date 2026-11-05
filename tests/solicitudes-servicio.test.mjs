@@ -512,3 +512,365 @@ prueba('administración y límites de lectura; finales asignadas solo durante 24
   assert.deepEqual(mis('clienteB'), []);
   rechaza('SELECT public.cliente_mis_solicitudes();', 'sinSesion');
 });
+
+// SRV-1b bloque 4: se reutilizan el arnés y los fixtures de los bloques 1+2.
+const codigoCierre = (id, regenerar = false, nombre = 'cliente') =>
+  sql(`SELECT public.cliente_codigo_cierre(${id}, ${regenerar === null ? 'NULL' : regenerar});`, nombre);
+const completarSQL = (id, codigo, cobro = true) =>
+  `SELECT public.proveedor_completar_servicio(${id}, ${codigo === null ? 'NULL' : `'${codigo}'`},
+    ${cobro === null ? 'NULL' : cobro});`;
+const completar = (id, codigo, cobro = true, nombre = 'proveedor') => json(completarSQL(id, codigo, cobro), nombre);
+const codigoIncorrecto = codigo => codigo === '000000' ? '000001' : '000000';
+const enServicio = () => {
+  const solicitud = asignada();
+  avanzar(solicitud.id, 'en_camino');
+  avanzar(solicitud.id, 'en_servicio');
+  return solicitud;
+};
+const ledgerServicio = id => json(`SELECT to_jsonb(l) FROM public.comisiones_ledger l WHERE solicitud_servicio_id = ${id};`);
+const contarComisiones = id => sql(`SELECT count(*) FROM public.comisiones_ledger WHERE solicitud_servicio_id = ${id};`);
+const reglaServicio = (tasa, alcance = 'global', establecimiento = null) => Number(sql(
+  `SELECT public.admin_crear_regla_comision('servicios', '${alcance}', ${tasa},
+    p_establecimiento_id => ${establecimiento === null ? 'NULL' : establecimiento});`, 'superadmin'));
+
+prueba('bloque 4: batería completa con código privado, intento persistente y un devengo sin tarifa', () => {
+  const { solicitud_id: id } = crear();
+  const { oferta_id } = ofertar(id);
+  aceptar(oferta_id);
+  assert.equal(sql(`SELECT count(*) FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`), '1');
+  const codigo = codigoCierre(id);
+  assert.match(codigo, /^\d{6}$/);
+  assert.equal(codigoCierre(id), codigo);
+  for (const nombre of ['proveedor', 'cliente', 'superadmin', 'anon'])
+    rechaza(`SELECT codigo FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`, nombre);
+  for (const regenerar of [false, true])
+    rechaza(`SELECT public.cliente_codigo_cierre(${id}, ${regenerar});`, 'proveedor');
+  avanzar(id, 'en_camino');
+  assert.equal(codigoCierre(id), codigo);
+  avanzar(id, 'en_servicio', 'personal');
+  assert.equal(codigoCierre(id), codigo);
+  assert.deepEqual(completar(id, codigoIncorrecto(codigo)), { ok: false, intentos_restantes: 4 });
+  // Otra sesión/comando observa el intento: no se revierte por una excepción.
+  assert.equal(sql(`SELECT intentos FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`), '1');
+  assert.equal(estado(id), 'en_servicio');
+  assert.equal(contarComisiones(id), '0');
+  assert.deepEqual(completar(id, codigo), { ok: true, intentos_restantes: 4 });
+  assert.equal(estado(id), 'completada');
+  assert.equal(mis()[0].cobro_reportado, true);
+  assert.equal(bandeja().asignadas[0].cobro_reportado, true);
+  assert.deepEqual(bandeja().asignadas[0].transiciones, []);
+  assert.equal(sql(`SELECT c.usado_en = s.completada_en AND s.completada_en IS NOT NULL
+    FROM public.codigos_cierre_servicio c JOIN public.solicitudes_servicio s ON s.id = c.solicitud_id
+    WHERE s.id = ${id};`), 't');
+  const l = ledgerServicio(id);
+  assert.equal(contarComisiones(id), '1');
+  assert.equal(l.linea, 'servicios');
+  assert.equal(l.establecimiento_id, 1);
+  assert.equal(l.sub_orden_id, null);
+  assert.equal(l.pedido_id, null);
+  assert.equal(l.refaccionaria_id, null);
+  assert.equal(l.estado, 'sin_tarifa');
+  assert.equal(l.base_calculo, 350.5);
+  assert.equal(l.total_operacion, 350.5);
+  for (const campo of ['regla_id', 'tasa', 'importe', 'importe_operacion_neto', 'iva_operacion'])
+    assert.equal(l[campo], null);
+  assert.equal(sql(`SELECT l.fecha_operacion = s.completada_en FROM public.comisiones_ledger l
+    JOIN public.solicitudes_servicio s ON s.id = l.solicitud_servicio_id WHERE s.id = ${id};`), 't');
+  assert.equal(l.notas, 'Base = precio declarado por el prestador en la oferta aceptada; AutoTech no procesó el pago.');
+  const h = json(`SELECT to_jsonb(h) FROM public.historial_solicitud_servicio h
+    WHERE solicitud_id = ${id} ORDER BY id DESC LIMIT 1;`);
+  assert.equal(h.estado_anterior, 'en_servicio');
+  assert.equal(h.estado_nuevo, 'completada');
+  assert.equal(h.actor_id, usuarios.proveedor);
+  assert.equal(h.motivo, null);
+  // El índice único también protege llamadas internas repetidas al devengo.
+  sql(`SELECT privado.devengar_comision_servicio(${id});`);
+  assert.equal(contarComisiones(id), '1');
+  assert.deepEqual(ledgerServicio(id), l);
+});
+
+prueba('bloque 4: negocio prevalece sobre global y el devengo no depende de cobro_reportado', () => {
+  reglaServicio(0.2);
+  const regla = reglaServicio(0.075, 'negocio', 1);
+  reglaServicio(0.99, 'negocio', 2);
+  const { id } = enServicio();
+  assert.deepEqual(completar(id, codigoCierre(id), false), { ok: true, intentos_restantes: 5 });
+  const l = ledgerServicio(id);
+  assert.equal(l.estado, 'devengada');
+  assert.equal(l.regla_id, regla);
+  assert.equal(l.base_calculo, 350.5);
+  assert.equal(l.tasa, 0.075);
+  assert.equal(l.importe, 26.29);
+  assert.equal(contarComisiones(id), '1');
+  assert.equal(mis()[0].cobro_reportado, false);
+  assert.equal(bandeja().asignadas[0].cobro_reportado, false);
+});
+
+prueba('bloque 4: regla global aplica si no hay alcance específico', () => {
+  const regla = reglaServicio(0.1);
+  const { id } = enServicio();
+  completar(id, codigoCierre(id));
+  const l = ledgerServicio(id);
+  assert.equal(l.estado, 'devengada');
+  assert.equal(l.regla_id, regla);
+  assert.equal(l.importe, 35.05);
+});
+
+prueba('bloque 4: código de un solo uso y completar dos veces no duplica ni altera la comisión', () => {
+  const { id } = enServicio();
+  const codigo = codigoCierre(id);
+  completar(id, codigo);
+  const l = ledgerServicio(id);
+  for (const entrada of [codigo, codigoIncorrecto(codigo), null])
+    rechaza(completarSQL(id, entrada, false), 'proveedor', '22023', 'estado_invalido');
+  assert.equal(contarComisiones(id), '1');
+  assert.deepEqual(ledgerServicio(id), l);
+  assert.equal(mis()[0].cobro_reportado, true);
+  assert.equal(sql(`SELECT count(*) FROM public.historial_solicitud_servicio
+    WHERE solicitud_id = ${id} AND estado_nuevo = 'completada';`), '1');
+});
+
+prueba('bloque 4: completar exige asignación, en_servicio y reporte de cobro no nulo', () => {
+  const { solicitud_id: id } = crear();
+  const a = ofertar(id);
+  ofertar(id, 2, 'proveedorB');
+  aceptar(a.oferta_id);
+  const codigo = codigoCierre(id);
+  rechaza(completarSQL(id, codigo), 'proveedor', '22023', 'estado_invalido');
+  avanzar(id, 'en_camino');
+  rechaza(completarSQL(id, codigo), 'proveedor', '22023', 'estado_invalido');
+  avanzar(id, 'en_servicio');
+  rechaza(completarSQL(id, codigo, null), 'proveedor', '22023', 'estado_invalido');
+  for (const nombre of ['proveedorB', 'cliente', 'clienteB', 'sinMembresia', 'anon', 'sinSesion'])
+    rechaza(completarSQL(id, codigo), nombre);
+  rechaza(completarSQL(-1, codigo), 'proveedor');
+  assert.equal(estado(id), 'en_servicio');
+  assert.equal(contarComisiones(id), '0');
+  assert.equal(sql(`SELECT intentos FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`), '0');
+  assert.deepEqual(completar(id, codigo, true, 'personal'), { ok: true, intentos_restantes: 5 });
+});
+
+prueba('bloque 4: cinco intentos agotan el código; regenerar reinicia y registra historial', () => {
+  const { id } = enServicio();
+  const anterior = codigoCierre(id);
+  for (let restantes = 4; restantes >= 0; restantes--) {
+    assert.deepEqual(completar(id, codigoIncorrecto(anterior)), { ok: false, intentos_restantes: restantes });
+    assert.equal(sql(`SELECT intentos FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`), String(5 - restantes));
+  }
+  assert.deepEqual(completar(id, anterior), { ok: false, intentos_restantes: 0 });
+  assert.deepEqual(completar(id, null), { ok: false, intentos_restantes: 0 });
+  assert.equal(estado(id), 'en_servicio');
+  assert.equal(contarComisiones(id), '0');
+  assert.equal(codigoCierre(id), anterior, 'Consultar no reinicia ni regenera un código agotado');
+  const nuevo = codigoCierre(id, true);
+  assert.match(nuevo, /^\d{6}$/);
+  assert.notEqual(nuevo, anterior);
+  assert.equal(codigoCierre(id), nuevo);
+  const c = json(`SELECT to_jsonb(c) FROM public.codigos_cierre_servicio c WHERE solicitud_id = ${id};`);
+  assert.equal(c.intentos, 0);
+  assert.equal(c.usado_en, null);
+  const h = json(`SELECT to_jsonb(h) FROM public.historial_solicitud_servicio h
+    WHERE solicitud_id = ${id} AND motivo = 'código regenerado';`);
+  assert.equal(h.estado_anterior, 'en_servicio');
+  assert.equal(h.estado_nuevo, 'en_servicio');
+  assert.equal(h.actor_id, usuarios.cliente);
+  assert.deepEqual(completar(id, anterior), { ok: false, intentos_restantes: 4 });
+  assert.equal(sql(`SELECT intentos FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`), '1');
+  assert.deepEqual(completar(id, nuevo), { ok: true, intentos_restantes: 4 });
+  assert.equal(estado(id), 'completada');
+  assert.equal(contarComisiones(id), '1');
+});
+
+prueba('bloque 4: consultar y regenerar código solo corresponde al dueño en estados permitidos', () => {
+  const { solicitud_id: abierta } = crear();
+  for (const regenerar of [false, true])
+    rechaza(`SELECT public.cliente_codigo_cierre(${abierta}, ${regenerar});`, 'cliente', '22023', 'estado_invalido');
+  cancelar(abierta);
+  for (const regenerar of [false, true])
+    rechaza(`SELECT public.cliente_codigo_cierre(${abierta}, ${regenerar});`, 'cliente', '22023', 'estado_invalido');
+  const { id } = enServicio();
+  for (const regenerar of [false, true]) {
+    for (const nombre of ['clienteB', 'proveedor', 'superadmin', 'anon', 'sinSesion'])
+      rechaza(`SELECT public.cliente_codigo_cierre(${id}, ${regenerar});`, nombre);
+  }
+  rechaza(`SELECT public.cliente_codigo_cierre(${id}, NULL);`, 'cliente', '22023', 'estado_invalido');
+  rechaza('SELECT public.cliente_codigo_cierre(-1);', 'cliente');
+  completar(id, codigoCierre(id));
+  for (const regenerar of [false, true])
+    rechaza(`SELECT public.cliente_codigo_cierre(${id}, ${regenerar});`, 'cliente', '22023', 'estado_invalido');
+});
+
+prueba('bloque 4: cancelar tras aceptar inutiliza el código sin devengar comisión', () => {
+  for (const actor of ['cliente', 'proveedor']) {
+    const { id } = asignada();
+    const codigo = codigoCierre(id);
+    if (actor === 'cliente') cancelar(id);
+    else {
+      avanzar(id, 'en_camino');
+      avanzar(id, 'en_servicio');
+      avanzar(id, 'cancelada_proveedor', 'proveedor', "'No puedo terminar el trabajo'");
+    }
+    rechaza(completarSQL(id, codigo), 'proveedor', '22023', 'estado_invalido');
+    rechaza(`SELECT public.cliente_codigo_cierre(${id});`, 'cliente', '22023', 'estado_invalido');
+    assert.equal(contarComisiones(id), '0');
+    assert.equal(sql(`SELECT usado_en IS NULL FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`), 't');
+  }
+});
+
+prueba('bloque 4: código inexistente o ya usado no permite completar; NULL cuenta como intento incorrecto', () => {
+  const { id } = enServicio();
+  const codigo = codigoCierre(id);
+  assert.deepEqual(completar(id, null), { ok: false, intentos_restantes: 4 });
+  sql(`UPDATE public.codigos_cierre_servicio SET usado_en = now() WHERE solicitud_id = ${id};`);
+  rechaza(completarSQL(id, codigo), 'proveedor', '22023', 'codigo_no_disponible');
+  sql(`DELETE FROM public.codigos_cierre_servicio WHERE solicitud_id = ${id};`);
+  rechaza(completarSQL(id, codigo), 'proveedor', '22023', 'codigo_no_disponible');
+  rechaza(`SELECT public.cliente_codigo_cierre(${id});`, 'cliente', '22023', 'codigo_no_disponible');
+  assert.equal(contarComisiones(id), '0');
+  // El cliente puede recuperar un código ausente con la misma regeneración.
+  const nuevo = codigoCierre(id, true);
+  assert.deepEqual(completar(id, nuevo), { ok: true, intentos_restantes: 5 });
+});
+
+prueba('bloque 4: comisión DEMO conserva la advertencia y no presupone desglose fiscal', () => {
+  sql("UPDATE public.configuracion_publica SET valor = 'true' WHERE clave = 'modo_demo';");
+  const { solicitud_id: id } = crear();
+  const { oferta_id } = ofertar(id, 3, 'demo');
+  aceptar(oferta_id);
+  avanzar(id, 'en_camino', 'demo');
+  avanzar(id, 'en_servicio', 'demo');
+  completar(id, codigoCierre(id), false, 'demo');
+  const l = ledgerServicio(id);
+  assert.equal(l.establecimiento_id, 3);
+  assert.equal(l.notas, 'Base = precio declarado por el prestador en la oferta aceptada; AutoTech no procesó el pago. Solicitud DEMO.');
+  assert.equal(l.importe_operacion_neto, null);
+  assert.equal(l.iva_operacion, null);
+  assert.equal(l.total_operacion, 350.5);
+});
+
+prueba('bloque 4: recalcular servicio sin tarifa aplica regla nueva y deja auditoría completa', () => {
+  const { id } = enServicio();
+  completar(id, codigoCierre(id));
+  const anterior = ledgerServicio(id);
+  // La función original debe rechazar la fila de servicios aun estando sin_tarifa.
+  rechaza(`SELECT public.admin_recalcular_comision(${anterior.id});`, 'superadmin', '22023');
+  assert.deepEqual(ledgerServicio(id), anterior);
+  assert.equal(sql("SELECT count(*) FROM public.auditoria_administrativa WHERE accion = 'recalcular_comision';"), '0');
+  const regla = reglaServicio(0.08, 'negocio', 1);
+  for (const nombre of ['proveedor', 'personal', 'cliente', 'proveedorB', 'anon', 'sinSesion'])
+    rechaza(`SELECT public.admin_recalcular_comision_servicio(${anterior.id});`, nombre);
+  assert.deepEqual(ledgerServicio(id), anterior);
+  sql(`SELECT public.admin_recalcular_comision_servicio(${anterior.id});`, 'superadmin');
+  const nueva = ledgerServicio(id);
+  assert.equal(nueva.estado, 'devengada');
+  assert.equal(nueva.regla_id, regla);
+  assert.equal(nueva.base_calculo, 350.5);
+  assert.equal(nueva.tasa, 0.08);
+  assert.equal(nueva.importe, 28.04);
+  for (const campo of ['id', 'solicitud_servicio_id', 'fecha_operacion', 'total_operacion',
+    'importe_operacion_neto', 'iva_operacion', 'notas', 'devengada_en']) assert.equal(nueva[campo], anterior[campo]);
+  const auditoria = json(`SELECT to_jsonb(a) FROM public.auditoria_administrativa a
+    WHERE accion = 'recalcular_comision_servicio';`);
+  assert.equal(auditoria.actor_id, usuarios.superadmin);
+  assert.equal(auditoria.detalle.ledger_id, anterior.id);
+  assert.deepEqual(auditoria.detalle.anterior, anterior);
+  assert.deepEqual(auditoria.detalle.calculo, { base_calculo: 350.5, regla_id: regla, tasa: 0.08, importe: 28.04 });
+  rechaza(`SELECT public.admin_recalcular_comision_servicio(${anterior.id});`, 'superadmin', '22023');
+  assert.deepEqual(ledgerServicio(id), nueva);
+  assert.equal(contarComisiones(id), '1');
+  assert.equal(sql("SELECT count(*) FROM public.auditoria_administrativa WHERE accion = 'recalcular_comision_servicio';"), '1');
+});
+
+prueba('bloque 4: recalcular sin regla conserva sin_tarifa; rechaza inexistentes y filas ajenas a servicios', () => {
+  const { id } = enServicio();
+  completar(id, codigoCierre(id));
+  const l = ledgerServicio(id);
+  sql(`SELECT public.admin_recalcular_comision_servicio(${l.id});`, 'superadmin');
+  assert.equal(ledgerServicio(id).estado, 'sin_tarifa');
+  assert.equal(ledgerServicio(id).regla_id, null);
+  rechaza('SELECT public.admin_recalcular_comision_servicio(-1);', 'superadmin', '22023');
+  const ajena = sql(`INSERT INTO public.comisiones_ledger (linea, base_calculo, estado)
+    VALUES ('refacciones', 100, 'sin_tarifa') RETURNING id;`);
+  rechaza(`SELECT public.admin_recalcular_comision_servicio(${ajena});`, 'superadmin', '22023');
+  assert.equal(sql(`SELECT estado FROM public.comisiones_ledger WHERE id = ${ajena};`), 'sin_tarifa');
+});
+
+prueba('bloque 4: códigos sin permisos directos y helpers de comisión cerrados', () => {
+  const { id } = asignada();
+  rechaza(`SELECT privado.devengar_comision_servicio(${id});`, undefined, '22023');
+  for (const nombre of ['anon', 'cliente', 'proveedor', 'personal', 'superadmin']) {
+    for (const consulta of ['SELECT * FROM public.codigos_cierre_servicio;',
+      `INSERT INTO public.codigos_cierre_servicio (solicitud_id, codigo) VALUES (${id}, '123456');`,
+      "UPDATE public.codigos_cierre_servicio SET codigo = '123456';",
+      'DELETE FROM public.codigos_cierre_servicio;', 'TRUNCATE public.codigos_cierre_servicio;'])
+      rechaza(consulta, nombre);
+    for (const funcion of ['calcular_comision_servicio', 'devengar_comision_servicio'])
+      rechaza(`SELECT privado.${funcion}(${id});`, nombre);
+  }
+  assert.equal(sql(`SELECT count(*) FROM pg_policies WHERE schemaname = 'public'
+    AND tablename = 'codigos_cierre_servicio';`), '0');
+  assert.equal(sql("SELECT relrowsecurity FROM pg_class WHERE oid = 'public.codigos_cierre_servicio'::regclass;"), 't');
+});
+
+prueba('bloque 4: convenio prevalece; vigencia, actividad y desempates respetan el criterio del ledger', () => {
+  reglaServicio(0.05);
+  reglaServicio(0.1, 'negocio', 1);
+  const convenioAnterior = reglaServicio(0.15, 'convenio', 1);
+  const convenio = reglaServicio(0.2, 'convenio', 1);
+  sql(`UPDATE public.comisiones_reglas SET vigente_desde = now() - interval '2 hours'
+      WHERE id = ${convenioAnterior};
+    UPDATE public.comisiones_reglas SET vigente_desde = now() - interval '1 hour'
+      WHERE id = ${convenio};`);
+  const { id } = enServicio();
+  assert.equal(sql(`SELECT regla_id FROM privado.calcular_comision_servicio(${id});`), String(convenio));
+  // Una fecha más reciente gana aunque el id sea menor.
+  sql(`UPDATE public.comisiones_reglas SET vigente_desde = now() - interval '30 minutes'
+    WHERE id = ${convenioAnterior};`);
+  assert.equal(sql(`SELECT regla_id FROM privado.calcular_comision_servicio(${id});`), String(convenioAnterior));
+  // Con la misma fecha, gana el id mayor.
+  sql(`UPDATE public.comisiones_reglas SET vigente_desde = now() - interval '1 hour'
+    WHERE id IN (${convenioAnterior}, ${convenio});`);
+  assert.equal(sql(`SELECT regla_id FROM privado.calcular_comision_servicio(${id});`), String(convenio));
+  const futura = reglaServicio(0.9, 'convenio', 1);
+  const vencida = reglaServicio(0.91, 'convenio', 1);
+  const inactiva = reglaServicio(0.92, 'convenio', 1);
+  reglaServicio(0.93, 'convenio', 2);
+  sql(`UPDATE public.comisiones_reglas SET vigente_desde = now() + interval '1 hour' WHERE id = ${futura};
+    UPDATE public.comisiones_reglas SET vigente_desde = now() - interval '1 hour', vigente_hasta = now()
+      WHERE id = ${vencida};
+    UPDATE public.comisiones_reglas SET activa = false WHERE id = ${inactiva};
+    INSERT INTO public.comisiones_reglas (linea, alcance, tasa) VALUES ('refacciones', 'global', 0.94);`);
+  completar(id, codigoCierre(id));
+  const l = ledgerServicio(id);
+  assert.equal(l.regla_id, convenio);
+  assert.equal(l.importe, 70.1);
+});
+
+prueba('bloque 4: el ledger impide duplicar solicitudes o asociarlas a otra línea/sub-orden', () => {
+  const { id } = enServicio();
+  completar(id, codigoCierre(id));
+  rechaza(`INSERT INTO public.comisiones_ledger (linea, solicitud_servicio_id, base_calculo, estado)
+    VALUES ('servicios', ${id}, 350.5, 'sin_tarifa');`, undefined, '23505');
+  const l = ledgerServicio(id);
+  rechaza(`UPDATE public.comisiones_ledger SET linea = 'refacciones' WHERE id = ${l.id};`, undefined, '23514');
+  // No se necesitan fixtures de pedidos para comprobar el CHECK con un id de sub-orden ficticio.
+  rechaza(`UPDATE public.comisiones_ledger SET sub_orden_id = -1 WHERE id = ${l.id};`, undefined, '23514');
+  assert.equal(contarComisiones(id), '1');
+  assert.deepEqual(ledgerServicio(id), l);
+});
+
+prueba('bloque 4: RLS del ledger de servicios — admin del establecimiento y superadmin sí; empleado, otro negocio y cliente no', () => {
+  sql(`UPDATE public.personal_establecimiento SET rol_negocio = 'admin'
+    WHERE usuario_id = '${usuarios.proveedor}' AND establecimiento_id = 1;
+    UPDATE public.personal_establecimiento SET rol_negocio = 'admin'
+    WHERE usuario_id = '${usuarios.proveedorB}' AND establecimiento_id = 2;`);
+  const { id } = enServicio();
+  assert.equal(completar(id, codigoCierre(id)).ok, true);
+  const visibles = nombre => sql(
+    `SELECT count(*) FROM public.comisiones_ledger WHERE solicitud_servicio_id = ${id};`, nombre);
+  assert.equal(visibles('proveedor'), '1');
+  assert.equal(visibles('superadmin'), '1');
+  // `personal` es empleado (no admin) del mismo establecimiento: no ve comisiones.
+  for (const nombre of ['personal', 'proveedorB', 'cliente', 'clienteB', 'sinMembresia']) assert.equal(visibles(nombre), '0');
+  rechaza(`SELECT count(*) FROM public.comisiones_ledger;`, 'anon');
+});
