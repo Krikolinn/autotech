@@ -1,3 +1,4 @@
+import { EVENTOS_NOTIFICACION } from './notificaciones-core.js';
 /* NOTIF-1: estados mínimos y política de avisos. Sin DOM, almacenamiento ni red. */
 const FINALES_PEDIDO = new Set(['Rechazada', 'Expirada', 'Entregada', 'Cancelada']);
 const FINALES_AUXILIO = new Set(['completada', 'cancelada_cliente', 'cancelada_proveedor', 'cancelada', 'sin_cobertura', 'vencida']);
@@ -11,6 +12,26 @@ const hora = valor => {
 
 export function huella(fuente, filas) {
   const mapa = Object.create(null);
+  if (fuente === 'notificaciones') {
+    const estados = { pedido_confirmado: 'Confirmada', pedido_rechazado: 'Rechazada', pedido_listo: 'Lista para recoger', pedido_vencido: 'Expirada', pedido_entregado: 'Entregada', pedido_cancelado_cliente: 'Cancelada', servicio_en_camino: 'en_camino', servicio_iniciado: 'en_servicio', servicio_completado: 'completada', servicio_vencido: 'vencida' };
+    for (const n of filas ?? []) {
+      if (!Object.hasOwn(EVENTOS_NOTIFICACION, n.evento)) continue;
+      const id = numero(n.id), entidad = numero(n.entidad_id);
+      if (id === '?') continue;
+      let compartida, alternativas;
+      if (n.evento === 'pedido_nuevo') compartida = `negocio:${entidad}:Pendiente`;
+      else if (n.evento === 'pedido_cancelado_cliente') compartida = `negocio:${entidad}:Cancelada`;
+      else if (n.evento === 'pedido_listo') alternativas = [`pedido:${entidad}:Lista para recoger`, `pedido:${entidad}:En ruta`];
+      else if (n.evento === 'servicio_cancelado') alternativas = n.tipo_negocio === 'establecimiento' ? [`prestador:${numero(n.negocio_id)}:${entidad}:cancelada_cliente`] : [`auxilio:${entidad}:cancelada_cliente`, `auxilio:${entidad}:cancelada_proveedor`];
+      else if (n.evento.startsWith('pedido_')) compartida = `pedido:${entidad}:${estados[n.evento]}`;
+      else if (n.evento === 'oferta_recibida') compartida = `auxilio:${numero(n.datos?.solicitud)}:oferta:${entidad}`;
+      else if (n.evento === 'auxilio_solicitud_nueva') compartida = `prestador:${numero(n.negocio_id)}:${entidad}:nueva`;
+      else if (n.evento.startsWith('oferta_') && n.tipo_negocio === 'establecimiento') compartida = `prestador:${numero(n.negocio_id)}:${numero(n.datos?.solicitud)}:oferta:${entidad}:${n.evento === 'oferta_aceptada' ? 'aceptada' : 'no_elegida'}`;
+      else if (estados[n.evento] && !n.tipo_negocio) compartida = `auxilio:${entidad}:${estados[n.evento]}`;
+      mapa[id] = { id, estado: n.leida_en ? 'leida' : 'entregada', texto: EVENTOS_NOTIFICACION[n.evento][0], compartidas: alternativas ?? (compartida ? [compartida] : []) };
+    }
+    return mapa;
+  }
   const guardar = (fila, grupo = '') => {
     const id = numero(fila.sub_orden_id ?? fila.id);
     if (id === '?') return;
@@ -39,6 +60,15 @@ export function huella(fuente, filas) {
 export function detectarEventos(fuente, anterior, actual) {
   const eventos = [];
   const emitir = (clave, texto, cantidad = 1) => eventos.push({ clave, texto, fuente, cantidad });
+  if (fuente === 'notificaciones') {
+    if (anterior != null) for (const [id, fila] of Object.entries(actual)) {
+      if (!anterior[id] && fila.estado !== 'leida') {
+        emitir(`notificacion:${id}`, fila.texto);
+        if (fila.compartidas.length) eventos.at(-1).claves = fila.compartidas;
+      }
+    }
+    return eventos;
+  }
   // null distingue la primera lectura de una bandeja previamente vacía.
   if (anterior == null) {
     if (fuente === 'negocio') {
@@ -86,11 +116,12 @@ export function detectarEventos(fuente, anterior, actual) {
 export function sinDuplicados(eventos, avisadas) {
   const claves = new Set(avisadas);
   return eventos.flatMap(evento => {
+    if (evento.fuente === 'notificaciones' && evento.claves?.some(clave => claves.has(clave))) return [];
     const nuevas = (evento.claves ?? [evento.clave]).filter(clave => !claves.has(clave));
     if (!nuevas.length || claves.has(evento.clave)) return [];
     nuevas.forEach(clave => claves.add(clave));
     claves.add(evento.clave);
-    if (!evento.claves) return [evento];
+    if (!evento.claves || evento.fuente === 'notificaciones') return [evento];
     return [{ ...evento, claves: nuevas, cantidad: nuevas.length, texto: nuevas.length === 1
       ? 'Tienes 1 pedido pendiente de respuesta' : `Tienes ${nuevas.length} pedidos pendientes de respuesta` }];
   });
@@ -103,5 +134,5 @@ export function intervalo(fuente, errores = 0) {
   return Math.min(300000, base * 2 ** Math.min(10, Math.max(0, errores)));
 }
 export function puedeConsultar({ sesion, visibilidad, fuente, iniciado, activos }) {
-  return Boolean(sesion) && visibilidad === 'visible' && (['negocio', 'prestador'].includes(fuente) || !iniciado || activos);
+  return Boolean(sesion) && visibilidad === 'visible' && (['negocio', 'prestador', 'notificaciones'].includes(fuente) || !iniciado || activos);
 }

@@ -319,6 +319,10 @@ function updateNavUI(user, role) {
       <span id="cart-badge" class="hidden absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full text-[10px] font-black text-white flex items-center justify-center"
         style="background:linear-gradient(135deg,#f97316,#ea580c);">0</span>
     </button>
+    <button id="notificaciones-campana" type="button" onclick="window.NotificacionesModule?.abrir()" aria-label="Notificaciones" aria-haspopup="dialog" aria-controls="notificaciones-modal"
+      class="relative btn-secondary px-3 py-2.5 rounded-xl">
+      <i class="fa-solid fa-bell" aria-hidden="true"></i><span id="notificaciones-contador" class="avisos-badge" hidden></span>
+    </button>
     <button onclick="window.AuthModule.toggleAccountModal()" aria-label="Mi cuenta"
       class="${roleClass} px-3 py-2 rounded-xl text-xs font-mono font-bold flex items-center gap-2">
       <i class="fa-solid ${roleIcon} text-[10px]" aria-hidden="true"></i>

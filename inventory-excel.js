@@ -33,6 +33,7 @@ let negocioActivo = null;
 let erpAbiertoParaAvisos = false;
 export function registrarAperturaERP() {
   erpAbiertoParaAvisos = true;
+  globalThis.window?.NotificacionesModule?.actualizarPendientes(negocioActivo);
   emitirAviso('autotech:avisos-activar', 'negocio');
   if (pestañaActivaERP === 'pedidos') emitirAviso('autotech:avisos-vista', 'negocio');
 }
@@ -96,6 +97,7 @@ export async function abrirAltasOperacionesERP() {
 const AVISO_NEGOCIO_ERP = 'Tu cuenta no está asignada a ninguna refaccionaria. Pide a AutoTech que te asigne.';
 
 function limpiarDatosNegocioERP() {
+  globalThis.window?.NotificacionesModule?.actualizarPendientes(null);
   globalThis.window?.EquipoModule?.limpiarEquipo('erp-equipo');
   consultaHorarioERP++;
   estadoHorarioERP = null;
@@ -337,6 +339,7 @@ export async function switchERPTab(tabName, cargar = true) {
   }
   else await cargarNegociosERP();
   
+  globalThis.window?.NotificacionesModule?.actualizarPendientes(negocioActivo);
   console.log(`[ERP] ✅ Switched to ${tabName} tab`);
 }
 
@@ -922,6 +925,7 @@ export function cerrarModal() {
 // Dashboard
 export async function loadDashboard() {
   const negocioActivo = await cargarNegociosERP();
+  globalThis.window?.NotificacionesModule?.actualizarPendientes(negocioActivo);
   if (negocioActivo === null) return;
   const usuarioId = currentUser?.id;
   console.log('[ERP] 📊 Loading dashboard...');

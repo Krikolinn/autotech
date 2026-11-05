@@ -39,6 +39,7 @@ const MODULOS = Object.freeze({
   LogisticsModule: 'logistics-ecosystem.js',
   ServiciosModule: 'servicios-solicitud.js',
   AvisosModule: 'avisos.js',
+  NotificacionesModule: 'notificaciones.js',
 });
 
 /** Palabras clave y globales del navegador o de JavaScript: no requieren `window.fn = …`. */

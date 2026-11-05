@@ -97,7 +97,7 @@ test('NOTIF integración: oculta no consulta ni conserva timers; visible reanuda
   assert.equal(n.timers.size, 0);
   await n.gestor.ciclo('negocio'); assert.equal(n.llamadas.length, 0);
   n.visibilidad('visible');
-  assert.equal(n.timers.size, 4);
+  assert.equal(n.timers.size, 5);
   assert.ok([...n.timers.values()].every(t => t.ms === 0));
   await n.gestor.ciclo('negocio'); assert.ok(n.llamadas.length > 0);
 });
@@ -127,7 +127,7 @@ test('NOTIF integración: error retrocede hasta 5 minutos; éxito vuelve a 30 se
   n.responder(() => undefined); await n.gestor.ciclo('negocio');
   assert.equal(n.gestor.estado('negocio').errores, 0);
   assert.equal(n.timers.get(n.gestor.estado('negocio').timer).ms, 30000);
-  assert.ok(n.timers.size <= 4);
+  assert.ok(n.timers.size <= 5);
 });
 test('NOTIF integración: dos ciclos, visibilidad y carga manual comparten la lectura en vuelo', async () => {
   const n = navegador(); const espera = diferida(); n.iniciar();
@@ -138,7 +138,7 @@ test('NOTIF integración: dos ciclos, visibilidad y carga manual comparten la le
   assert.equal(n.llamadas.filter(c => c.nombre === 'negocio_bandeja_pedidos').length, 1);
   espera.resolve({ data: [] }); await Promise.all([primera, manual]);
   assert.equal(n.gestor.estado('negocio').vuelo, false);
-  assert.ok(n.timers.size <= 4);
+  assert.ok(n.timers.size <= 5);
 });
 test('NOTIF integración: solo membresías activas propias; ERP activo reduce ámbito; jamás null', async () => {
   const n = navegador(); n.iniciar();

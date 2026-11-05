@@ -4,7 +4,7 @@ import { currentUser } from './auth.js';
 import { normalizarMembresias } from './erp-negocio-core.js';
 import { huella, detectarEventos, sinDuplicados, tieneActivos, intervalo, puedeConsultar } from './avisos-core.js';
 
-const FUENTES = ['negocio', 'pedidos', 'prestador', 'auxilio'];
+const FUENTES = ['negocio', 'pedidos', 'prestador', 'auxilio', 'notificaciones'];
 const INTERRUMPIDA = Symbol('lectura obsoleta u oculta');
 
 // Inyección de E/S para probar el mismo controlador sin reloj, DOM ni red reales.
@@ -102,6 +102,15 @@ export function lecturaCompartida(clave, tarea) {
 }
 
 async function consultar(fuente, uid, vigente) {
+  if (fuente === 'notificaciones') {
+    const respuesta = await lecturaCompartida('notificaciones', () => supabaseClient.rpc('mis_notificaciones', { p_limite: 200, p_solo_no_leidas: false }));
+    if (!vigente()) throw INTERRUMPIDA;
+    if (['PGRST202', '42883'].includes(respuesta.error?.code)) {
+      return Object.assign([], { noDisponible: true });
+    }
+    if (respuesta.error) throw respuesta.error;
+    return respuesta.data ?? [];
+  }
   const leer = async (clave, consulta) => {
     if (!vigente()) throw INTERRUMPIDA;
     const { data, error } = await lecturaCompartida(clave, () => {
@@ -119,6 +128,7 @@ async function consultar(fuente, uid, vigente) {
     const permitidos = [...new Set(normalizarMembresias(membresias, uid).map(m => String(m.refaccionariaId)))];
     const activo = window.ERPModule?.negocioParaAvisosERP();
     const ids = activo != null ? permitidos.filter(id => id === String(activo)) : permitidos;
+    if (activo != null) window.NotificacionesModule?.actualizarPendientes(activo);
     const filas = [];
     for (const id of ids) {
       const datos = await leer(`negocio:${id}`, () => supabaseClient.rpc('negocio_bandeja_pedidos', { p_refaccionaria_id: id, p_limite: 50 }));
@@ -160,6 +170,7 @@ function solicitudesVisibles() {
 }
 function vistaAbierta(fuente) {
   if (document.visibilityState !== 'visible') return false;
+  if (fuente === 'notificaciones') return abierto('notificaciones-modal');
   if (fuente === 'negocio') return abierto('erp-modal') && abierto('erp-tab-pedidos');
   if (fuente === 'prestador') return abierto('servicios-proveedor-modal');
   if (fuente === 'pedidos') return abierto('account-modal') && abierto('tab-content-pedidos');
@@ -181,6 +192,9 @@ export function marcarVistaVista(fuente) {
   pintarContadores();
 }
 function presentar(fuente, eventos, mapa, filas, cambiaron) {
+  if (fuente === 'notificaciones') {
+    window.NotificacionesModule?.actualizar(filas, !filas.noDisponible);
+  }
   if (fuente === 'negocio') pendientes = mapa;
   const vista = vistaAbierta(fuente);
   if (!vista) for (const evento of eventos) noVistos.set(evento.clave, evento);
@@ -202,6 +216,7 @@ let almacenamiento;
 try { almacenamiento = window.sessionStorage; } catch { /* El controlador conserva las claves en memoria. */ }
 export const gestorAvisos = crearGestorAvisos({ usuario: () => currentUser, visible: () => document.visibilityState,
   consultar, presentar, almacenamiento, limpiar() {
+    window.NotificacionesModule?.limpiar();
     pendientes = Object.create(null); pendientesVistos.clear(); noVistos.clear();
     if (el('avisos-live')) el('avisos-live').textContent = '';
     pintarContadores();
