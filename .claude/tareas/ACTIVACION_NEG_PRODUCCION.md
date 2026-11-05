@@ -1,4 +1,25 @@
-# Activación en producción (plan; NO ejecutado — cada fase requiere autorización específica)
+# Activación en producción (cada fase requiere autorización específica)
+
+## Resultado de la Fase A — EJECUTADA 2026-11-05 04:06–04:12 UTC (autorizada por el usuario)
+- Respaldo: plan Free (sin backups automáticos de Supabase ni PITR). Se tomó un respaldo lógico de datos de las tablas
+  afectadas en `respaldos/produccion_pre_fase_a_20261105T0404Z.json` (fuera de Git) + definiciones en
+  `supabase/operaciones/respaldo_definiciones_pre_fase_a_20261105.sql`, con checksums.
+- Promoción: 1 fila, id 62ca6c99-… → superadmin. Migraciones aplicadas: personal_por_refaccionaria_20261104,
+  administracion_personal_20261105, bandeja_pedidos_negocio_20261105. Auditoría de arranque id 1.
+- Checksums después: productos, refaccionarias, productos_costos, establecimientos_servicio y auth.users IDÉNTICOS al
+  respaldo; profiles cambió solo por el rol. 0 pedidos, 0 movimientos.
+- Sesiones simuladas (transacción + ROLLBACK): superadmin ve y gestiona las 3 refaccionarias, RPC admin y bandeja de
+  plataforma responden. Segunda cuenta: catálogo, perfil, cotización y compra OK (compra revertida: $788.80); sin costos,
+  sin membresías, sin escritura de inventario, RPC admin y bandeja 42501, autopromoción revertida, no puede asignarse
+  negocio. Anon: 13 productos, 3 refaccionarias, 7 establecimientos.
+- Advisors: seguridad = 7 WARN intencionales (RPC SECURITY DEFINER con verificación interna) + «Leaked password
+  protection» (interruptor del panel, pendiente del usuario); rendimiento = solo INFO (FK sin índice en tablas nuevas de bajo
+  volumen, índices sin uso) + la política SELECT doble conocida de productos.
+- Navegador (sesión del propietario): chip «Superadmin», selector con las 3 refaccionarias DEMO, dashboard e inventario
+  aislados por negocio (1: 10 piezas; 2: 1 pieza), Pedidos con «Toda la plataforma», Personal con la auditoría de arranque.
+
+---
+
 
 # Fase A: NEG-1/2/3/4/5 + superadmin
 

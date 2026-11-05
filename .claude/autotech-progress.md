@@ -19,15 +19,16 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- Commits: NEG-1/2/3+AC-7 0df4462; NEG-4/5 a80e359; RES-1/2/3+COM-1+RES-4 7a509d7. RES-5 + COM-2 + preparación de
-  activación: SIN COMMIT.
-- NADA aplicado en producción. Plan por fases en `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md`: Fase A (permisos +
-  superadmin) pendiente de autorización; Fase B (reservas, vencimiento, comisiones, fiscal) solo después y con su autorización.
-  pg_cron disponible en el proyecto, no instalado (se instala en la Fase B).
+- Commits: NEG-1/2/3+AC-7 0df4462; NEG-4/5 a80e359; RES-1/2/3+COM-1+RES-4 7a509d7; RES-5 9c22f5c; COM-2 cb34ba0;
+  docs 2074efc.
+- PRODUCCIÓN: Fase A APLICADA 2026-11-05 (superadmin = cuenta del propietario; 3 migraciones NEG; verificada). Resultado en
+  `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md`. Fase B (pg_cron + 20261106×2 + 20261107 + 20261108) pendiente de
+  autorización. Respaldo lógico local en `respaldos/` (fuera de Git; plan Free sin backups automáticos).
+- Segunda cuenta: rol empleado, sin negocio → sin ERP hasta asignarla desde Personal.
 - Fiscal: `.claude/tareas/FISCAL_REQUISITOS_PLATAFORMA.md` (investigación con fuentes; decisiones ⚖️ pendientes).
 - Siguiente: SRV-1a (SQL de catálogos, capacidades, cobertura, disponibilidad y personal de prestadores).
 
-## RES-5 + COM-2 (2026-11-05) — vencimientos, límites, datos fiscales y conciliación — SIN COMMIT
+## RES-5 + COM-2 (2026-11-05) — vencimientos, límites, datos fiscales y conciliación — commits 9c22f5c, cb34ba0
 - `20261107_vencimientos_y_limites.sql`: plazos provisionales configurables (respuesta 30 min hábiles según
   `horarios_refaccionaria` y zona horaria; recogida 24 h, máx. 72 h; En ruta sin plazo); Confirmada/Lista → Expirada por no
   recoger; `liberar_reservas_vencidas` idempotente; job pg_cron `autotech_liberar_reservas` */5 si existe el esquema cron;

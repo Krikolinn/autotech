@@ -21,3 +21,6 @@ coverage/
 /backups/
 /respaldos/
 .kiro/settings/
+
+# Respaldos lógicos de producción (contienen correos y datos de negocio): nunca al repositorio
+/respaldos/
