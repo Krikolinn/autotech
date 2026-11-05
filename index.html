@@ -1416,9 +1416,41 @@
         <button id="erp-tab-btn-inventory" class="erp-tab" onclick="window.ERPModule?.switchERPTab('inventory')">
           <i class="fa-solid fa-boxes-stacked mr-2"></i>Gestión de Productos
         </button>
+        <button id="erp-tab-btn-pedidos" class="erp-tab" onclick="window.ERPModule?.switchERPTab('pedidos')">Pedidos</button>
+        <button id="erp-tab-btn-personal" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
       </div>
 
       <!-- Tab Content: Dashboard -->
+      <div id="erp-tab-pedidos" class="erp-tab-content hidden">
+        <div class="flex gap-3 items-center mb-4">
+          <label id="erp-pedidos-plataforma-control" class="hidden" for="erp-pedidos-plataforma">
+            <input id="erp-pedidos-plataforma" type="checkbox" onchange="window.ERPModule?.cargarBandejaPedidosERP()"> Toda la plataforma
+          </label>
+          <button type="button" class="btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.cargarBandejaPedidosERP()">Actualizar</button>
+        </div>
+        <div id="erp-pedidos-lista" aria-live="polite"></div>
+      </div>
+
+      <div id="erp-tab-personal" class="erp-tab-content hidden">
+        <div class="flex gap-3 flex-wrap items-end mb-4">
+          <div><label for="erp-personal-correo" class="block text-sm">Correo del usuario</label>
+            <input id="erp-personal-correo" type="email" class="input-field px-3 py-2 rounded-xl" autocomplete="off"></div>
+          <button type="button" class="btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.buscarUsuarioERP()">Buscar</button>
+        </div>
+        <div id="erp-personal-resultado" class="mb-4" aria-live="polite"></div>
+        <div class="flex gap-3 flex-wrap items-end mb-6">
+          <div><label for="erp-personal-negocio" class="block text-sm">Refaccionaria</label>
+            <select id="erp-personal-negocio" class="input-field px-3 py-2 rounded-xl"></select></div>
+          <div><label for="erp-personal-rol" class="block text-sm">Rol de negocio</label>
+            <select id="erp-personal-rol" class="input-field px-3 py-2 rounded-xl"><option value="empleado">Empleado</option><option value="admin">Admin</option></select></div>
+          <button type="button" class="btn-primary px-4 py-2 rounded-xl" onclick="window.ERPModule?.asignarPersonalERP()">Asignar</button>
+        </div>
+        <h3 class="font-bold mb-3">Personal</h3>
+        <div id="erp-personal-lista" aria-live="polite"></div>
+        <h3 class="font-bold mt-6 mb-3">Últimas 20 acciones administrativas</h3>
+        <div id="erp-personal-auditoria" aria-live="polite"></div>
+      </div>
+
       <div id="erp-tab-dashboard" class="erp-tab-content">
         <div id="dashboard-metrics">
           <!-- Dashboard metrics will be rendered here by loadDashboard() -->

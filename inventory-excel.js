@@ -8,6 +8,7 @@ import { supabaseClient, showToast, getProductById } from './app.js';
 import { currentUser, currentRole } from './auth.js';
 import { escapeHTML, argumentoInline } from './logistics-core.js';
 import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste } from './erp-negocio-core.js';
+import { htmlBandejaPedidos, htmlListaPersonal, htmlAuditoria, correoValido } from './erp-administracion-core.js';
 
 // ── STATE MANAGEMENT ───────────────────────
 let dashboardData = null;      // Cached financial metrics
@@ -18,13 +19,21 @@ let negociosDisponibles = [];
 let usuarioNegocios = null;
 let pestañaActivaERP = 'dashboard';
 let escriturasERP = 0;
+let usuarioPersonalElegido = null;
+let consultaPedidosERP = 0;
+let consultaPersonalERP = 0;
+let busquedaPersonalERP = 0;
 const AVISO_NEGOCIO_ERP = 'Tu cuenta no está asignada a ninguna refaccionaria. Pide a AutoTech que te asigne.';
 
 function limpiarDatosNegocioERP() {
+  consultaPedidosERP++;
+  consultaPersonalERP++;
+  busquedaPersonalERP++;
+  usuarioPersonalElegido = null;
   dashboardData = null;
   currentProducts = [];
   previewData = [];
-  for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview']) {
+  for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview', 'erp-pedidos-lista', 'erp-personal-lista', 'erp-personal-auditoria', 'erp-personal-resultado']) {
     const elemento = document.getElementById(id);
     if (elemento) elemento.innerHTML = '';
   }
@@ -34,6 +43,22 @@ function limpiarDatosNegocioERP() {
 }
 
 function mostrarNegocioERP() {
+  const superadmin = currentRole === 'superadmin';
+  document.getElementById('erp-tab-btn-personal')?.classList.toggle('hidden', !superadmin);
+  document.getElementById('erp-pedidos-plataforma-control')?.classList.toggle('hidden', !superadmin);
+  if (!superadmin) {
+    const plataforma = document.getElementById('erp-pedidos-plataforma');
+    if (plataforma) plataforma.checked = false;
+    document.getElementById('erp-tab-personal')?.classList.add('hidden');
+  }
+  const personalNegocio = document.getElementById('erp-personal-negocio');
+  if (personalNegocio) {
+    const anterior = personalNegocio.value;
+    personalNegocio.innerHTML = negociosDisponibles.map(negocio =>
+      `<option value="${escapeHTML(String(negocio.refaccionariaId))}">${escapeHTML(negocio.nombre)}</option>`
+    ).join('');
+    personalNegocio.value = String(negociosDisponibles.find(n => String(n.refaccionariaId) === anterior)?.refaccionariaId ?? negocioActivo ?? '');
+  }
   const contenedor = document.getElementById('erp-negocio');
   const selector = document.getElementById('erp-negocio-select');
   const nombre = document.getElementById('erp-negocio-nombre');
@@ -152,11 +177,12 @@ function restaurarBotonGuardarEdicion() {
 // ── PUBLIC API ─────────────────────────────
 // Tab Management
 export async function switchERPTab(tabName, cargar = true) {
+  if (tabName === 'personal' && currentRole !== 'superadmin') return;
   pestañaActivaERP = tabName;
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
-  const tabContents = ['dashboard', 'import', 'inventory'];
+  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'personal'];
   tabContents.forEach(tab => {
     const content = document.getElementById(`erp-tab-${tab}`);
     if (content) {
@@ -165,7 +191,7 @@ export async function switchERPTab(tabName, cargar = true) {
   });
   
   // Remove active class from all tab buttons
-  const tabButtons = ['dashboard', 'import', 'inventory'];
+  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'personal'];
   tabButtons.forEach(tab => {
     const btn = document.getElementById(`erp-tab-btn-${tab}`);
     if (btn) {
@@ -194,9 +220,135 @@ export async function switchERPTab(tabName, cargar = true) {
   // Las dos vistas cargan los negocios antes de consultar sus productos.
   if (tabName === 'inventory') await loadInventoryTable();
   else if (tabName === 'dashboard') await loadDashboard();
+  else if (tabName === 'pedidos') {
+    await cargarNegociosERP();
+    await cargarBandejaPedidosERP();
+  } else if (tabName === 'personal') {
+    await cargarNegociosERP();
+    await cargarPersonalERP();
+  }
   else await cargarNegociosERP();
   
   console.log(`[ERP] ✅ Switched to ${tabName} tab`);
+}
+
+export async function cargarBandejaPedidosERP() {
+  const lista = document.getElementById('erp-pedidos-lista');
+  if (!lista) return;
+  const plataforma = currentRole === 'superadmin' && document.getElementById('erp-pedidos-plataforma')?.checked;
+  const negocioId = plataforma ? null : requerirNegocioERP();
+  if (!plataforma && negocioId === null) return;
+  const usuarioId = currentUser?.id;
+  const rol = currentRole;
+  if (!usuarioId) return;
+  const consulta = ++consultaPedidosERP;
+  lista.textContent = 'Cargando pedidos…';
+  try {
+    const { data, error } = await supabaseClient.rpc('negocio_bandeja_pedidos', {
+      p_refaccionaria_id: negocioId, p_limite: 50,
+    });
+    if (consulta !== consultaPedidosERP || usuarioId !== currentUser?.id || rol !== currentRole) return;
+    if (error) throw error;
+    lista.innerHTML = htmlBandejaPedidos(data, { mostrarNegocio: plataforma });
+  } catch (error) {
+    if (consulta !== consultaPedidosERP || usuarioId !== currentUser?.id || rol !== currentRole) return;
+    lista.textContent = 'No se pudieron cargar los pedidos.';
+    showToast(error.message, 'error');
+  }
+}
+
+export async function cargarPersonalERP() {
+  if (currentRole !== 'superadmin' || !currentUser?.id) return;
+  const usuarioId = currentUser.id;
+  const consulta = ++consultaPersonalERP;
+  const lista = document.getElementById('erp-personal-lista');
+  const auditoria = document.getElementById('erp-personal-auditoria');
+  lista.textContent = 'Cargando personal…';
+  auditoria.textContent = 'Cargando auditoría…';
+  const resultados = await Promise.allSettled([
+    supabaseClient.rpc('admin_listar_personal'),
+    supabaseClient.from('auditoria_administrativa')
+      .select('ocurrido_en, accion, usuario_objetivo, refaccionaria_id, detalle')
+      .order('ocurrido_en', { ascending: false }).limit(20),
+  ]);
+  if (consulta !== consultaPersonalERP || currentRole !== 'superadmin' || usuarioId !== currentUser?.id) return;
+  resultados.forEach((resultado, indice) => {
+    const destino = indice === 0 ? lista : auditoria;
+    const error = resultado.status === 'rejected' ? resultado.reason : resultado.value.error;
+    if (error) {
+      destino.textContent = 'No se pudieron cargar los datos.';
+      showToast(error.message, 'error');
+    } else destino.innerHTML = (indice === 0 ? htmlListaPersonal : htmlAuditoria)(resultado.value.data);
+  });
+}
+
+export async function buscarUsuarioERP() {
+  if (currentRole !== 'superadmin' || !currentUser?.id) return;
+  const consulta = ++busquedaPersonalERP;
+  const usuarioId = currentUser.id;
+  usuarioPersonalElegido = null;
+  const resultado = document.getElementById('erp-personal-resultado');
+  resultado.textContent = '';
+  const correo = document.getElementById('erp-personal-correo').value.trim();
+  if (!correoValido(correo)) {
+    showToast('Escribe un correo válido', 'warning');
+    return;
+  }
+  try {
+    const { data, error } = await supabaseClient.rpc('admin_buscar_usuario', { p_email: correo });
+    if (consulta !== busquedaPersonalERP || currentRole !== 'superadmin' || usuarioId !== currentUser?.id) return;
+    if (error) throw error;
+    const usuario = data?.[0];
+    usuarioPersonalElegido = usuario ? { id: usuario.usuario_id, correo, actor: usuarioId } : null;
+    resultado.textContent = usuario ? `${usuario.email} · ${usuario.nombre ?? ''} · ${usuario.rol}` : 'No se encontró el usuario.';
+  } catch (error) {
+    if (consulta === busquedaPersonalERP && currentRole === 'superadmin' && usuarioId === currentUser?.id) showToast(error.message, 'error');
+  }
+}
+
+export async function asignarPersonalERP() {
+  if (currentRole !== 'superadmin' || !currentUser?.id) return;
+  const usuario = usuarioPersonalElegido;
+  if (!usuario || usuario.actor !== currentUser.id || usuario.correo !== document.getElementById('erp-personal-correo').value.trim()) {
+    showToast('Busca y selecciona un usuario primero', 'warning');
+    return;
+  }
+  const negocio = negociosDisponibles.find(n => String(n.refaccionariaId) === document.getElementById('erp-personal-negocio').value);
+  const rol = document.getElementById('erp-personal-rol').value;
+  if (!negocio || !['admin', 'empleado'].includes(rol)) {
+    showToast('Selecciona una refaccionaria y un rol válidos', 'warning');
+    return;
+  }
+  await guardarPersonalERP('admin_asignar_personal', {
+    p_usuario_id: usuario.id, p_refaccionaria_id: negocio.refaccionariaId, p_rol_negocio: rol,
+  }, 'Personal asignado');
+}
+
+export async function revocarPersonalERP(usuarioId, refaccionariaId) {
+  if (currentRole !== 'superadmin' || !currentUser?.id) return;
+  if (!confirm('¿Estás seguro de que deseas revocar el acceso de este usuario a la refaccionaria?')) {
+    showToast('Operación cancelada', 'info');
+    return;
+  }
+  await guardarPersonalERP('admin_revocar_personal', {
+    p_usuario_id: usuarioId, p_refaccionaria_id: refaccionariaId,
+  }, 'Acceso revocado');
+}
+
+async function guardarPersonalERP(rpc, parametros, mensaje) {
+  const usuarioId = currentUser?.id;
+  escriturasERP++;
+  try {
+    const { error } = await supabaseClient.rpc(rpc, parametros);
+    if (currentRole !== 'superadmin' || usuarioId !== currentUser?.id) return;
+    if (error) throw error;
+    showToast(mensaje, 'success');
+    await cargarPersonalERP();
+  } catch (error) {
+    if (currentRole === 'superadmin' && usuarioId === currentUser?.id) showToast(error.message, 'error');
+  } finally {
+    escriturasERP--;
+  }
 }
 
 export function cerrarModal() {

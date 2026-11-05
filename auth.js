@@ -305,9 +305,10 @@ function updateNavUI(user, role) {
     return;
   }
 
-  const roleLabel = role === 'empleado' ? 'Empleado' : 'Cliente';
-  const roleClass = role === 'empleado' ? 'role-chip-employee' : 'role-chip-client';
-  const roleIcon  = role === 'empleado' ? 'fa-screwdriver-wrench' : 'fa-user';
+  const roleLabel = role === 'superadmin' ? 'Superadmin' : role === 'admin_refaccionaria' ? 'Admin negocio' : role === 'empleado' ? 'Empleado' : 'Cliente';
+  const esPersonal = ['superadmin', 'admin_refaccionaria', 'empleado'].includes(role);
+  const roleClass = esPersonal ? 'role-chip-employee' : 'role-chip-client';
+  const roleIcon = esPersonal ? 'fa-screwdriver-wrench' : 'fa-user';
 
   controls.innerHTML = `
     <button onclick="window.CartModule.toggleCart()"
@@ -336,7 +337,7 @@ function updateAdminPanel(role) {
   const display = document.getElementById('admin-user-display');
   
   // Check if role is 'empleado' or 'admin_refaccionaria'
-  if (role === 'empleado' || role === 'admin_refaccionaria') {
+  if (role === 'empleado' || role === 'admin_refaccionaria' || role === 'superadmin') {
     // If authorized: remove 'hidden' class from panel
     panel.classList.remove('hidden');
     if (display) display.innerText = currentUser?.email || '';

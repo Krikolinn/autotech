@@ -19,15 +19,37 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- Modelo comercial provisional (D-2/D-3, 2026-11-04): marketplace intermediario multi-negocio + software de gestión.
-  Sin cobro en línea; el negocio confirma y cobra. Backlog: `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
-- NEG-1/NEG-2 y NEG-3/AC-7: implementados por Codex, revisados por Claude, SIN COMMIT y SIN APLICAR EN PRODUCCIÓN.
-- BLOQUEO para aplicar la migración: confirmar a qué refaccionaria pertenece cada una de las 2 cuentas actuales (ambas
-  `empleado`) y si alguna será `superadmin`. Las 3 refaccionarias actuales son DEMO y no tienen propietario.
-- OJO: el código del ERP (NEG-3) falla cerrado sin la tabla `personal_refaccionaria`; mientras la migración no esté aplicada,
-  el ERP muestra «Tu cuenta no está asignada…» y no carga ni escribe. Código y migración deben publicarse juntos.
+- Modelo comercial provisional (D-2/D-3): marketplace intermediario multi-negocio + software de gestión. Backlog:
+  `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
+- Estructura de administración (decisión del usuario, 2026-11-05): la cuenta del propietario (id Auth 62ca6c99-…) será el
+  ÚNICO superadmin, global, sin refaccionaria; la segunda cuenta queda pendiente de asignación (rol intacto); las 3
+  refaccionarias siguen DEMO sin propietario. Promoción solo por consola, por id verificado.
+- NEG-1/2/3 + AC-7: commit 0df4462. NEG-4/NEG-5 (SQL + frontend) + reversión: SIN COMMIT.
+- NADA aplicado en producción. Plan: `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md` (requiere autorización específica porque
+  la segunda cuenta pierde la escritura del ERP). Reversión probada: `supabase/operaciones/reversion_neg_20261105.sql`.
 
-## NEG-1/NEG-2 (2026-11-04) — personal por refaccionaria y aislamiento — SIN COMMIT, SIN APLICAR
+## NEG-5 + NEG-4 (2026-11-05) — administración de personal y bandeja de pedidos — SIN COMMIT, SIN APLICAR
+- `20261105_administracion_personal.sql`: `auditoria_administrativa` (lectura solo superadmin, sin escritura desde el
+  navegador); trigger de rol: con sesión directa nunca cambia; dentro de RPC SECURITY DEFINER solo entre cliente/empleado/
+  admin_refaccionaria, nunca superadmin ni sobre uno mismo; superadmin solo por consola. RPC solo superadmin:
+  `admin_buscar_usuario`, `admin_listar_personal`, `admin_asignar_personal` (cliente→empleado, varias sucursales, reactiva),
+  `admin_revocar_personal` (activo=false). Cada cambio queda auditado.
+- `20261105_bandeja_pedidos_negocio.sql`: RPC `negocio_bandeja_pedidos` (negocio con membresía activa, o superadmin para toda
+  la plataforma): sub-órdenes de refacciones con sus propios items, destino y notas; sin user_id, dirección guardada, pago ni
+  costos; lat/lng solo si hay entrega. Las tablas de pedidos siguen visibles solo para el comprador. Solo lectura.
+- Frontend: pestañas ERP «Pedidos» (todo el personal; «Toda la plataforma» para superadmin) y «Personal» (solo superadmin:
+  buscar por correo, asignar, revocar, auditoría); `auth.js` muestra el panel y la etiqueta «Superadmin».
+  Total a cobrar con IVA vía `precioConIva`; importes de líneas marcados «sin IVA».
+- Revisión Claude: semilla de prueba con secuencia; verificado en vivo que ninguna otra función SECURITY DEFINER escribe
+  `profiles` (regla: cualquier futura que lo haga debe exigir superadmin); checkout sí llena sub_orden_id. Reversión escrita y
+  probada por Claude.
+- Pruebas: 61/61 PostgreSQL (NEG + checkout + demo) + 3 de reversión; suite completa 397/397. Navegador sin migrar: pestañas
+  ocultas para empleado y fallan cerrado.
+- Pendiente menor: fecha ISO y modalidad técnica en la bandeja (presentación); datos de contacto del cliente para el negocio
+  = decisión 📋 (PR-1).
+- Codex: SQL 227k entrada (208k caché) / 10.9k salida; frontend 308k (286k caché) / 8.2k.
+
+## NEG-1/NEG-2 (2026-11-04) — personal por refaccionaria y aislamiento — commit 0df4462, SIN APLICAR
 - Migración `supabase/migrations/20261104_personal_por_refaccionaria.sql`: tabla `personal_refaccionaria` (sin escritura
   desde el navegador), helpers `privado.es_superadmin / gestiona_refaccionaria / administra_refaccionaria`, políticas por
   negocio en productos, costos, movimientos y lotes; alta de negocios solo superadmin; edición por admin del negocio con
@@ -41,7 +63,7 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   sandbox de Codex, que no puede escuchar en 127.0.0.1).
 - Codex: 557k tokens de entrada acumulados (502k en caché), 12.8k de salida.
 
-## NEG-3 + AC-7 (2026-11-04) — ERP por negocio — SIN COMMIT
+## NEG-3 + AC-7 (2026-11-04) — ERP por negocio — commit 0df4462
 - `erp-negocio-core.js` (puro): membresías, negocio activo, ajuste de stock → movimiento.
 - `inventory-excel.js`: selector de negocio (`#erp-negocio-select`), aviso si no hay negocio, lecturas y escrituras filtradas
   por `refaccionaria_id` (el personal sigue viendo por la política pública los productos activos de otros negocios),
