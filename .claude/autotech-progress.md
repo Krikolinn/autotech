@@ -23,7 +23,11 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   (pruebas A–L, pg_cron real). Resultado: `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md`. Regla de comisión DEMO id 1 desactivada.
 - Commits recientes: HOR-1 341cede; SRV-1a (ver git log). Suite 490/490.
 - Respaldo de producción: `respaldos/` (700/600, fuera de Git). Leaked password protection requiere plan Pro.
-- SRV EN PRODUCCIÓN (2026-11-05 07:35 UTC): 20261110/11/12 aplicadas y verificadas; prueba E2E pendiente de 3 cuentas de prueba.
+- SRV EN PRODUCCIÓN (2026-11-05 07:35 UTC): 20261110/11/12 aplicadas y verificadas. Prueba E2E DEMO APROBADA 13:30–14:41 UTC
+  con 3 cuentas reales separadas (batería completa con código, 1 comisión sin_tarifa, cancelación, rechazo, retiro,
+  disponibilidad vencida, vencimientos por pg_cron real, sin cobertura). Solo DEMO: sin proveedores reales ni regla de
+  comisión de servicios. Detalle y observaciones abiertas en `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md`. Suite 567/567.
+- Siguiente (sin iniciar): revisión con el usuario de la experiencia cliente/tienda/prestador para preparar piloto real.
 - SRV-1b COMPLETO en local (2026-11-05): 20261111_solicitudes_servicio + servicios-core.js/servicios-solicitud.js. Suite 548/548.
   NO aplicado en producción. SRV-1c listo; plan en `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md` (pendiente de autorización).
 

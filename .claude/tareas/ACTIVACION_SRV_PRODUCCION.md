@@ -18,8 +18,45 @@ automáticamente.
   enviada/aceptada y de `solicitud_servicio_id`; jobs: `autotech_liberar_reservas` (sin cambios) y
   `autotech_mantenimiento_servicios` (*/5), ambos `succeeded` a las 07:35. Advisors: solo WARN intencionales.
 - Interfaz en producción: categorías cargan, sin peticiones fallidas, formulario pide iniciar sesión.
-- PENDIENTE: prueba de extremo a extremo con las 3 cuentas de prueba (no creadas aún). La activación comercial NO está
-  finalizada.
+- Prueba de extremo a extremo: ver sección siguiente (2026-11-05 13:30–14:41 UTC).
+
+## Prueba DEMO de extremo a extremo en producción — APROBADA 2026-11-05
+Cuentas creadas por el usuario en el panel (Auto Confirm, sin cambios globales de Auth). Claude no vio contraseñas ni simuló
+sesiones: cada paso de cliente/proveedor se ejecutó con la sesión real de esa cuenta en su propio origen del navegador
+(cliente `localhost:5501` b5ad8ffe…, proveedor A `localhost:5502` 576db455…, proveedor B `localhost:5503` ca7c2678…,
+superadmin `127.0.0.1:5501` 62ca6c99…; cuatro identificadores distintos, cuentas nuevas sin membresías previas).
+- Asignación (superadmin, función auditada): A → establecimiento DEMO 3 (admin), B → DEMO 1 (admin). Perfil pasa a
+  `empleado`. Negativos: cliente y proveedor no pueden autoasignarse («Solo el superadmin»); A no administra el 1, B no
+  gestiona el 3; el cliente no ve bandejas ni escribe en tablas (permission denied).
+- Configuración desde cada sesión: capacidad `bateria`, cobertura 10 km con centro en su base DEMO, disponibilidad 1 h.
+- Solicitud 1 (batería, punto ficticio 25.648, -100.19): `abierta`, es_demo, 2 disponibles. Bandejas sin coordenadas ni
+  referencia (distancia redondeada 2 km); lectura directa de la tabla vacía. Oferta A 450 con IVA (neto 387.93 + IVA 62.07),
+  oferta B 380 sin IVA; oferta duplicada rechazada. Interfaz del cliente: ambas «DEMO · FICTICIO», ninguna verificada, total
+  y desglose declarados. Aceptación desde la interfaz (A). B: oferta `descartada`, sin ubicación, no puede ofertar, avanzar ni
+  completar; aceptar la oferta de B → rechazado. A: ubicación visible con enlace `geo:` (sin servicio externo) y «Copiar
+  coordenadas»; en camino → en servicio desde la interfaz; código erróneo → «Intentos restantes: 4»; código correcto dictado
+  por el cliente → completada. Segundo cierre rechazado; regenerar código tras el cierre rechazado; A ya no ve coordenadas.
+  Ledger: UNA fila `servicios`, `sin_tarifa`, base 387.93, IVA 62.07, total 450, nota «AutoTech no procesó el pago. Solicitud
+  DEMO.»; ni cliente ni B leen el ledger.
+- Solicitud 2: B oferta, A oferta y la retira (`retirada`), A se declara no disponible → no puede ofertar; cliente no acepta
+  la retirada, rechaza la de B (`rechazada`), no la acepta después, cancela (`cancelada_cliente`); sin código de cierre.
+- Solicitud 3 (pg_cron real, sin cambiar configuración): B declara 0.25 h → a los 16 min no puede ofertar; segunda
+  solicitud activa del cliente rechazada; la oferta de A vence y el job `autotech_mantenimiento_servicios` la marca `vencida`
+  a las 14:10:00 (historial sin actor de sesión, solicitud vuelve a `abierta`); aceptar la vencida → rechazado; el job vence
+  la solicitud a las 14:40:00 (`vigencia_agotada`).
+- Solicitud 4: punto a ~80 km → `sin_cobertura` (`sin_proveedores_disponibles`), no aparece en bandejas ni admite ofertas.
+- Minimización 30 días: probada en producción dentro de `BEGIN … ROLLBACK` retrocediendo 31 días el historial de las
+  solicitudes 1 y 2; `mantenimiento_servicios()` → 2 minimizadas (2 decimales, referencia NULL, historial «ubicación
+  minimizada»); la activa no se tocó. Revertido y verificado.
+- Sin cambios: checksums de productos, refaccionarias, costos, establecimientos, pedidos, sub-órdenes y movimientos iguales al
+  respaldo; fila de refacciones del ledger igual (nueva columna NULL); regla de comisión igual; configuración igual; 0
+  establecimientos reales o verificados; dos jobs sanos, 0 fallos. Suite local 567/567. Advisors: solo WARN intencionales.
+- Notas: en las pestañas de prueba se sustituyó `window.confirm` para aceptar automáticamente los diálogos nativos (el texto
+  se registró: «¿Aceptar esta oferta y compartir tu ubicación precisa…?»). Observaciones abiertas: (1) el proveedor asignado
+  lee `cliente_id` (UUID) al consultar la tabla durante el servicio; (2) el campo de código y la casilla de cobro del panel
+  del prestador no tienen etiqueta accesible; (3) el límite de 3 solicitudes/hora obligó a espaciar los casos.
+- Estado de las cuentas: A y B siguen con membresía activa en los establecimientos DEMO 3 y 1 (perfil `empleado`); su
+  disponibilidad ya venció. Revocarlas queda a decisión del usuario. Registros DEMO e historial conservados.
 
 ## 0. Estado actual verificado (previo) (solo lectura, 2026-11-05)
 - Migraciones aplicadas hasta `pg_cron_vencimientos_20261110` (Fase A + Fase B). Ninguna tabla SRV existe.
