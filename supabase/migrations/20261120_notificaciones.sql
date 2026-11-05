@@ -3,9 +3,12 @@ BEGIN;
 
 CREATE TABLE public.notificaciones_canales (
   canal text PRIMARY KEY CHECK (canal IN ('app','correo','push')),
-  activo boolean NOT NULL, proveedor text CHECK (length(proveedor) <= 60)
+  activo boolean NOT NULL, proveedor text CHECK (length(proveedor) <= 60),
+  -- Un aviso más antiguo ya no se envía al activar el canal; el tope diario protege la cuota del proveedor.
+  antiguedad_max_minutos integer NOT NULL DEFAULT 360 CHECK (antiguedad_max_minutos BETWEEN 1 AND 10080),
+  limite_diario integer NOT NULL DEFAULT 90 CHECK (limite_diario BETWEEN 1 AND 100000)
 );
-INSERT INTO public.notificaciones_canales VALUES ('app',true,NULL),('correo',false,NULL),('push',false,NULL);
+INSERT INTO public.notificaciones_canales(canal,activo,proveedor) VALUES ('app',true,NULL),('correo',false,NULL),('push',false,NULL);
 CREATE TABLE public.notificaciones (
   id bigserial PRIMARY KEY,
   evento text NOT NULL CHECK (evento IN ('pedido_nuevo','pedido_confirmado','pedido_rechazado','pedido_listo',
@@ -149,37 +152,43 @@ CREATE FUNCTION privado.notificaciones_suborden()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE s public.sub_ordenes_envio; v_evento text; v_datos jsonb; v_motivo text; v_cliente uuid;
 BEGIN
-  IF NEW.tipo_suborden<>'refacciones' THEN RETURN NEW; END IF;
-  IF TG_OP='UPDATE' AND NEW.estado IS NOT DISTINCT FROM OLD.estado THEN RETURN NEW; END IF;
-  v_evento := CASE WHEN TG_OP='INSERT' AND NEW.estado='Pendiente' THEN 'pedido_nuevo'
-    WHEN TG_OP='UPDATE' THEN CASE NEW.estado WHEN 'Confirmada' THEN 'pedido_confirmado'
-      WHEN 'Rechazada' THEN 'pedido_rechazado' WHEN 'Lista para recoger' THEN 'pedido_listo'
-      WHEN 'En ruta' THEN 'pedido_listo' WHEN 'Expirada' THEN 'pedido_vencido'
-      WHEN 'Entregada' THEN 'pedido_entregado' WHEN 'Cancelada' THEN 'pedido_cancelado_cliente' END END;
-  IF v_evento IS NULL THEN RETURN NEW; END IF;
-  SELECT * INTO s FROM public.sub_ordenes_envio WHERE id=NEW.id;
-  IF NOT FOUND THEN RETURN NEW; END IF;
-  SELECT user_id INTO v_cliente FROM public.pedidos WHERE id=s.pedido_id;
-  SELECT motivo INTO v_motivo FROM public.historial_estados_suborden
-    WHERE sub_orden_id=s.id AND estado_nuevo=NEW.estado ORDER BY id DESC LIMIT 1;
-  v_datos := jsonb_build_object('pedido',s.pedido_id,'parte',s.id,
-    -- El checkout vigente grava productos + envío al 16%; no usar la tarifa configurable
-    -- del ledger (puede cambiar después de la compra).
-    'total_con_iva',(SELECT round((coalesce(sum(i.subtotal),0)+s.costo_envio)*1.16,2)
-      FROM public.pedido_items i WHERE i.sub_orden_id=s.id),
-    'responder_antes',s.expira_en,'modalidad',CASE
-      WHEN s.modalidad_entrega='recoger_tienda' THEN 'Recoger en tienda'
-      WHEN s.modalidad_entrega='auxilio_vial_express' THEN 'Auxilio vial exprés'
-      WHEN s.destino_tipo='taller' THEN 'Entrega en taller' ELSE 'Entrega a domicilio' END);
-  IF v_evento='pedido_rechazado' THEN
-    v_datos := v_datos || jsonb_build_object('motivo',coalesce(v_motivo,NEW.motivo_cierre)); END IF;
-  IF v_evento IN ('pedido_nuevo','pedido_cancelado_cliente') THEN
-    PERFORM privado.notificar_negocio(v_evento,'sub:'||s.id||':'||v_evento,'refaccionaria',s.refaccionaria_id,
-      'sub_orden',s.id::text,v_datos,CASE WHEN v_evento='pedido_nuevo' THEN ARRAY['app','correo'] ELSE ARRAY['app'] END);
-  ELSE
-    PERFORM privado.notificar(v_evento,'sub:'||s.id||':'||v_evento,v_cliente,NULL,NULL,'sub_orden',s.id::text,
-      v_datos,CASE WHEN v_evento IN ('pedido_rechazado','pedido_listo') THEN ARRAY['app','correo'] ELSE ARRAY['app'] END);
-  END IF;
+  -- Aislado: si el aviso falla se omite (con advertencia sin datos) y la operación comercial continúa.
+  BEGIN
+    IF NEW.tipo_suborden<>'refacciones' THEN RETURN NEW; END IF;
+    IF TG_OP='UPDATE' AND NEW.estado IS NOT DISTINCT FROM OLD.estado THEN RETURN NEW; END IF;
+    v_evento := CASE WHEN TG_OP='INSERT' AND NEW.estado='Pendiente' THEN 'pedido_nuevo'
+      WHEN TG_OP='UPDATE' THEN CASE NEW.estado WHEN 'Confirmada' THEN 'pedido_confirmado'
+        WHEN 'Rechazada' THEN 'pedido_rechazado' WHEN 'Lista para recoger' THEN 'pedido_listo'
+        WHEN 'En ruta' THEN 'pedido_listo' WHEN 'Expirada' THEN 'pedido_vencido'
+        WHEN 'Entregada' THEN 'pedido_entregado' WHEN 'Cancelada' THEN 'pedido_cancelado_cliente' END END;
+    IF v_evento IS NULL THEN RETURN NEW; END IF;
+    SELECT * INTO s FROM public.sub_ordenes_envio WHERE id=NEW.id;
+    IF NOT FOUND THEN RETURN NEW; END IF;
+    SELECT user_id INTO v_cliente FROM public.pedidos WHERE id=s.pedido_id;
+    SELECT motivo INTO v_motivo FROM public.historial_estados_suborden
+      WHERE sub_orden_id=s.id AND estado_nuevo=NEW.estado ORDER BY id DESC LIMIT 1;
+    v_datos := jsonb_build_object('pedido',s.pedido_id,'parte',s.id,
+      -- El checkout vigente grava productos + envío al 16%; no usar la tarifa configurable
+      -- del ledger (puede cambiar después de la compra).
+      'total_con_iva',(SELECT round((coalesce(sum(i.subtotal),0)+s.costo_envio)*1.16,2)
+        FROM public.pedido_items i WHERE i.sub_orden_id=s.id),
+      'responder_antes',s.expira_en,'modalidad',CASE
+        WHEN s.modalidad_entrega='recoger_tienda' THEN 'Recoger en tienda'
+        WHEN s.modalidad_entrega='auxilio_vial_express' THEN 'Auxilio vial exprés'
+        WHEN s.destino_tipo='taller' THEN 'Entrega en taller' ELSE 'Entrega a domicilio' END);
+    IF v_evento='pedido_rechazado' THEN
+      v_datos := v_datos || jsonb_build_object('motivo',coalesce(v_motivo,NEW.motivo_cierre)); END IF;
+    IF v_evento IN ('pedido_nuevo','pedido_cancelado_cliente') THEN
+      PERFORM privado.notificar_negocio(v_evento,'sub:'||s.id||':'||v_evento,'refaccionaria',s.refaccionaria_id,
+        'sub_orden',s.id::text,v_datos,CASE WHEN v_evento='pedido_nuevo' THEN ARRAY['app','correo'] ELSE ARRAY['app'] END);
+    ELSE
+      PERFORM privado.notificar(v_evento,'sub:'||s.id||':'||v_evento,v_cliente,NULL,NULL,'sub_orden',s.id::text,
+        v_datos,CASE WHEN v_evento IN ('pedido_rechazado','pedido_listo') THEN ARRAY['app','correo'] ELSE ARRAY['app'] END);
+    END IF;
+    RETURN NEW;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'notificacion_omitida: % (%)', TG_TABLE_NAME, SQLSTATE;
+  END;
   RETURN NEW;
 END;
 $$;
@@ -191,43 +200,49 @@ CREATE FUNCTION privado.notificaciones_solicitud()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE e record; v_evento text; v_datos jsonb; v_canales text[]; v_actor_prestador boolean;
 BEGIN
-  IF TG_OP='INSERT' THEN
-    IF NEW.estado NOT IN ('abierta','con_ofertas') THEN RETURN NEW; END IF;
-    FOR e IN SELECT co.establecimiento_id,co.centro_lat,co.centro_lng FROM public.cobertura_proveedor co
-      WHERE privado.proveedor_elegible_punto(co.establecimiento_id,NEW.categoria,NEW.latitud,NEW.longitud,NEW.es_demo,false)
-    LOOP
-      v_datos := jsonb_build_object('categoria',(SELECT nombre FROM public.categorias_servicio WHERE clave=NEW.categoria),
-        'distancia_aprox_km',round(privado.distancia_km(e.centro_lat,e.centro_lng,NEW.latitud,NEW.longitud)::numeric),
-        'vence_en',NEW.expira_en);
-      PERFORM privado.notificar_negocio('auxilio_solicitud_nueva','sol:'||NEW.id||':nueva','establecimiento',
-        e.establecimiento_id,'solicitud_servicio',NEW.id::text,v_datos,ARRAY['app','correo']);
-    END LOOP;
-    RETURN NEW;
-  END IF;
-  IF NEW.estado IS NOT DISTINCT FROM OLD.estado THEN RETURN NEW; END IF;
-  v_evento := CASE NEW.estado WHEN 'en_camino' THEN 'servicio_en_camino' WHEN 'en_servicio' THEN 'servicio_iniciado'
-    WHEN 'completada' THEN 'servicio_completado' WHEN 'cancelada_cliente' THEN 'servicio_cancelado'
-    WHEN 'cancelada_proveedor' THEN 'servicio_cancelado' WHEN 'vencida' THEN 'servicio_vencido' END;
-  IF v_evento IS NULL THEN RETURN NEW; END IF;
-  v_datos := jsonb_build_object('solicitud',NEW.id,'estado',CASE NEW.estado
-    WHEN 'en_camino' THEN 'En camino' WHEN 'en_servicio' THEN 'Servicio iniciado' WHEN 'completada' THEN 'Completado'
-    WHEN 'vencida' THEN 'Vencido' ELSE 'Cancelado' END);
-  v_canales := CASE WHEN v_evento='servicio_cancelado' THEN ARRAY['app','correo'] ELSE ARRAY['app'] END;
-  v_actor_prestador := privado.notificacion_personal(auth.uid(),'establecimiento',NEW.establecimiento_id);
-  IF auth.uid() IS DISTINCT FROM NEW.cliente_id THEN
-    PERFORM privado.notificar(v_evento,'sol:'||NEW.id||':'||NEW.estado,NEW.cliente_id,NULL,NULL,
-      'solicitud_servicio',NEW.id::text,v_datos,v_canales);
-  END IF;
-  IF NOT v_actor_prestador THEN
-    -- Antes de la asignación, los prestadores participantes también reciben cancelación/vencimiento.
-    FOR e IN SELECT NEW.establecimiento_id AS id WHERE NEW.establecimiento_id IS NOT NULL
-      UNION SELECT establecimiento_id FROM public.ofertas_servicio
-        WHERE solicitud_id=NEW.id AND NEW.establecimiento_id IS NULL
-    LOOP
-      PERFORM privado.notificar_negocio(v_evento,'sol:'||NEW.id||':'||NEW.estado,'establecimiento',e.id,
+  -- Aislado: si el aviso falla se omite (con advertencia sin datos) y la operación comercial continúa.
+  BEGIN
+    IF TG_OP='INSERT' THEN
+      IF NEW.estado NOT IN ('abierta','con_ofertas') THEN RETURN NEW; END IF;
+      FOR e IN SELECT co.establecimiento_id,co.centro_lat,co.centro_lng FROM public.cobertura_proveedor co
+        WHERE privado.proveedor_elegible_punto(co.establecimiento_id,NEW.categoria,NEW.latitud,NEW.longitud,NEW.es_demo,false)
+      LOOP
+        v_datos := jsonb_build_object('categoria',(SELECT nombre FROM public.categorias_servicio WHERE clave=NEW.categoria),
+          'distancia_aprox_km',round(privado.distancia_km(e.centro_lat,e.centro_lng,NEW.latitud,NEW.longitud)::numeric),
+          'vence_en',NEW.expira_en);
+        PERFORM privado.notificar_negocio('auxilio_solicitud_nueva','sol:'||NEW.id||':nueva','establecimiento',
+          e.establecimiento_id,'solicitud_servicio',NEW.id::text,v_datos,ARRAY['app','correo']);
+      END LOOP;
+      RETURN NEW;
+    END IF;
+    IF NEW.estado IS NOT DISTINCT FROM OLD.estado THEN RETURN NEW; END IF;
+    v_evento := CASE NEW.estado WHEN 'en_camino' THEN 'servicio_en_camino' WHEN 'en_servicio' THEN 'servicio_iniciado'
+      WHEN 'completada' THEN 'servicio_completado' WHEN 'cancelada_cliente' THEN 'servicio_cancelado'
+      WHEN 'cancelada_proveedor' THEN 'servicio_cancelado' WHEN 'vencida' THEN 'servicio_vencido' END;
+    IF v_evento IS NULL THEN RETURN NEW; END IF;
+    v_datos := jsonb_build_object('solicitud',NEW.id,'estado',CASE NEW.estado
+      WHEN 'en_camino' THEN 'En camino' WHEN 'en_servicio' THEN 'Servicio iniciado' WHEN 'completada' THEN 'Completado'
+      WHEN 'vencida' THEN 'Vencido' ELSE 'Cancelado' END);
+    v_canales := CASE WHEN v_evento='servicio_cancelado' THEN ARRAY['app','correo'] ELSE ARRAY['app'] END;
+    v_actor_prestador := privado.notificacion_personal(auth.uid(),'establecimiento',NEW.establecimiento_id);
+    IF auth.uid() IS DISTINCT FROM NEW.cliente_id THEN
+      PERFORM privado.notificar(v_evento,'sol:'||NEW.id||':'||NEW.estado,NEW.cliente_id,NULL,NULL,
         'solicitud_servicio',NEW.id::text,v_datos,v_canales);
-    END LOOP;
-  END IF;
+    END IF;
+    IF NOT v_actor_prestador THEN
+      -- Antes de la asignación, los prestadores participantes también reciben cancelación/vencimiento.
+      FOR e IN SELECT NEW.establecimiento_id AS id WHERE NEW.establecimiento_id IS NOT NULL
+        UNION SELECT establecimiento_id FROM public.ofertas_servicio
+          WHERE solicitud_id=NEW.id AND NEW.establecimiento_id IS NULL
+      LOOP
+        PERFORM privado.notificar_negocio(v_evento,'sol:'||NEW.id||':'||NEW.estado,'establecimiento',e.id,
+          'solicitud_servicio',NEW.id::text,v_datos,v_canales);
+      END LOOP;
+    END IF;
+    RETURN NEW;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'notificacion_omitida: % (%)', TG_TABLE_NAME, SQLSTATE;
+  END;
   RETURN NEW;
 END;
 $$;
@@ -238,20 +253,26 @@ CREATE FUNCTION privado.notificaciones_oferta()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_evento text; v_cliente uuid; v_datos jsonb;
 BEGIN
-  IF TG_OP='UPDATE' AND NEW.estado IS NOT DISTINCT FROM OLD.estado THEN RETURN NEW; END IF;
-  v_evento := CASE WHEN TG_OP='INSERT' AND NEW.estado='enviada' THEN 'oferta_recibida'
-    WHEN TG_OP='UPDATE' THEN CASE NEW.estado WHEN 'aceptada' THEN 'oferta_aceptada'
-      WHEN 'rechazada' THEN 'oferta_no_elegida' WHEN 'descartada' THEN 'oferta_no_elegida' END END;
-  IF v_evento IS NULL THEN RETURN NEW; END IF;
-  v_datos := jsonb_build_object('solicitud',NEW.solicitud_id,'oferta',NEW.id);
-  IF v_evento='oferta_recibida' THEN
-    SELECT cliente_id INTO v_cliente FROM public.solicitudes_servicio WHERE id=NEW.solicitud_id;
-    PERFORM privado.notificar(v_evento,'oferta:'||NEW.id||':'||v_evento,v_cliente,NULL,NULL,
-      'oferta_servicio',NEW.id::text,v_datos,ARRAY['app','correo']);
-  ELSE
-    PERFORM privado.notificar_negocio(v_evento,'oferta:'||NEW.id||':'||v_evento,'establecimiento',NEW.establecimiento_id,
-      'oferta_servicio',NEW.id::text,v_datos,CASE WHEN v_evento='oferta_aceptada' THEN ARRAY['app','correo'] ELSE ARRAY['app'] END);
-  END IF;
+  -- Aislado: si el aviso falla se omite (con advertencia sin datos) y la operación comercial continúa.
+  BEGIN
+    IF TG_OP='UPDATE' AND NEW.estado IS NOT DISTINCT FROM OLD.estado THEN RETURN NEW; END IF;
+    v_evento := CASE WHEN TG_OP='INSERT' AND NEW.estado='enviada' THEN 'oferta_recibida'
+      WHEN TG_OP='UPDATE' THEN CASE NEW.estado WHEN 'aceptada' THEN 'oferta_aceptada'
+        WHEN 'rechazada' THEN 'oferta_no_elegida' WHEN 'descartada' THEN 'oferta_no_elegida' END END;
+    IF v_evento IS NULL THEN RETURN NEW; END IF;
+    v_datos := jsonb_build_object('solicitud',NEW.solicitud_id,'oferta',NEW.id);
+    IF v_evento='oferta_recibida' THEN
+      SELECT cliente_id INTO v_cliente FROM public.solicitudes_servicio WHERE id=NEW.solicitud_id;
+      PERFORM privado.notificar(v_evento,'oferta:'||NEW.id||':'||v_evento,v_cliente,NULL,NULL,
+        'oferta_servicio',NEW.id::text,v_datos,ARRAY['app','correo']);
+    ELSE
+      PERFORM privado.notificar_negocio(v_evento,'oferta:'||NEW.id||':'||v_evento,'establecimiento',NEW.establecimiento_id,
+        'oferta_servicio',NEW.id::text,v_datos,CASE WHEN v_evento='oferta_aceptada' THEN ARRAY['app','correo'] ELSE ARRAY['app'] END);
+    END IF;
+    RETURN NEW;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'notificacion_omitida: % (%)', TG_TABLE_NAME, SQLSTATE;
+  END;
   RETURN NEW;
 END;
 $$;
@@ -262,14 +283,20 @@ CREATE FUNCTION privado.notificaciones_invitacion()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE u record; v_nombre text; v_datos jsonb;
 BEGIN
-  IF NEW.tipo='refaccionaria' THEN SELECT nombre_comercial INTO v_nombre FROM public.refaccionarias WHERE id=NEW.negocio_id;
-  ELSE SELECT nombre INTO v_nombre FROM public.establecimientos_servicio WHERE id=NEW.negocio_id; END IF;
-  v_datos := jsonb_build_object('negocio',v_nombre,'rol',NEW.rol_negocio,'expira_en',NEW.expira_en);
-  -- Sin usuario no se almacena un destinatario anónimo ni una copia del correo.
-  FOR u IN SELECT id,email_confirmed_at FROM auth.users WHERE lower(btrim(email))=NEW.correo LOOP
-    PERFORM privado.notificar('invitacion_personal','inv:'||NEW.id,u.id,NEW.tipo,NEW.negocio_id,'invitacion',
-      NEW.id::text,v_datos,CASE WHEN u.email_confirmed_at IS NOT NULL THEN ARRAY['app','correo'] ELSE ARRAY['correo'] END);
-  END LOOP;
+  -- Aislado: si el aviso falla se omite (con advertencia sin datos) y la operación comercial continúa.
+  BEGIN
+    IF NEW.tipo='refaccionaria' THEN SELECT nombre_comercial INTO v_nombre FROM public.refaccionarias WHERE id=NEW.negocio_id;
+    ELSE SELECT nombre INTO v_nombre FROM public.establecimientos_servicio WHERE id=NEW.negocio_id; END IF;
+    v_datos := jsonb_build_object('negocio',v_nombre,'rol',NEW.rol_negocio,'expira_en',NEW.expira_en);
+    -- Sin usuario no se almacena un destinatario anónimo ni una copia del correo.
+    FOR u IN SELECT id,email_confirmed_at FROM auth.users WHERE lower(btrim(email))=NEW.correo LOOP
+      PERFORM privado.notificar('invitacion_personal','inv:'||NEW.id,u.id,NEW.tipo,NEW.negocio_id,'invitacion',
+        NEW.id::text,v_datos,CASE WHEN u.email_confirmed_at IS NOT NULL THEN ARRAY['app','correo'] ELSE ARRAY['correo'] END);
+    END LOOP;
+    RETURN NEW;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'notificacion_omitida: % (%)', TG_TABLE_NAME, SQLSTATE;
+  END;
   RETURN NEW;
 END;
 $$;
@@ -279,15 +306,21 @@ CREATE TRIGGER notificaciones_invitacion AFTER INSERT ON public.invitaciones_neg
 CREATE FUNCTION privado.notificaciones_alta()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
-  IF NEW.estado IS DISTINCT FROM OLD.estado THEN
-    -- actualizada_en distingue ciclos de suspensión/reactivación de una misma alta.
-    PERFORM privado.notificar('alta_comercial_cambio','alta:'||NEW.id||':'||NEW.estado||':'||extract(epoch FROM NEW.actualizada_en),
-      NEW.solicitante_id,NULL,NULL,'alta_comercial',NEW.id::text,
-      jsonb_build_object('nombre_comercial',NEW.nombre_comercial,'estado',CASE NEW.estado
-        WHEN 'borrador' THEN 'Borrador' WHEN 'enviada' THEN 'Enviada' WHEN 'en_revision' THEN 'En revisión'
-        WHEN 'aprobada' THEN 'Aprobada' WHEN 'rechazada' THEN 'Rechazada' WHEN 'suspendida' THEN 'Suspendida'
-        WHEN 'revocada' THEN 'Revocada' END,'motivo',NEW.motivo_resolucion),ARRAY['app','correo']);
-  END IF;
+  -- Aislado: si el aviso falla se omite (con advertencia sin datos) y la operación comercial continúa.
+  BEGIN
+    IF NEW.estado IS DISTINCT FROM OLD.estado THEN
+      -- actualizada_en distingue ciclos de suspensión/reactivación de una misma alta.
+      PERFORM privado.notificar('alta_comercial_cambio','alta:'||NEW.id||':'||NEW.estado||':'||extract(epoch FROM NEW.actualizada_en),
+        NEW.solicitante_id,NULL,NULL,'alta_comercial',NEW.id::text,
+        jsonb_build_object('nombre_comercial',NEW.nombre_comercial,'estado',CASE NEW.estado
+          WHEN 'borrador' THEN 'Borrador' WHEN 'enviada' THEN 'Enviada' WHEN 'en_revision' THEN 'En revisión'
+          WHEN 'aprobada' THEN 'Aprobada' WHEN 'rechazada' THEN 'Rechazada' WHEN 'suspendida' THEN 'Suspendida'
+          WHEN 'revocada' THEN 'Revocada' END,'motivo',NEW.motivo_resolucion),ARRAY['app','correo']);
+    END IF;
+    RETURN NEW;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'notificacion_omitida: % (%)', TG_TABLE_NAME, SQLSTATE;
+  END;
   RETURN NEW;
 END;
 $$;
@@ -407,15 +440,41 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.admin_configurar_limites_notificacion(p_canal text,p_antiguedad_max_minutos integer,p_limite_diario integer)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE v_anterior jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR NOT privado.es_superadmin() THEN RAISE EXCEPTION 'Solo superadmin' USING ERRCODE='42501'; END IF;
+  IF p_canal IS NULL OR p_canal NOT IN ('correo','push') OR p_antiguedad_max_minutos IS NULL OR p_limite_diario IS NULL
+    OR p_antiguedad_max_minutos NOT BETWEEN 1 AND 10080 OR p_limite_diario NOT BETWEEN 1 AND 100000 THEN
+    RAISE EXCEPTION 'Límites inválidos' USING ERRCODE='22023'; END IF;
+  SELECT to_jsonb(c) INTO v_anterior FROM public.notificaciones_canales c WHERE canal=p_canal FOR UPDATE;
+  UPDATE public.notificaciones_canales SET antiguedad_max_minutos=p_antiguedad_max_minutos,limite_diario=p_limite_diario WHERE canal=p_canal;
+  INSERT INTO public.auditoria_administrativa(actor_id,accion,detalle)
+    VALUES(auth.uid(),'configurar_limites_notificacion',jsonb_build_object('anterior',v_anterior,'canal',p_canal,
+      'antiguedad_max_minutos',p_antiguedad_max_minutos,'limite_diario',p_limite_diario));
+END;
+$$;
+
 CREATE FUNCTION public.notificaciones_reclamar(p_canal text,p_limite integer,p_lease_segundos integer)
 RETURNS TABLE(id bigint,evento text,datos jsonb,clave_idempotencia text,correo text,reclamo_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE n public.notificaciones; c public.notificaciones_canales; v_motivo text; v_correo text; v_confirmado timestamptz;
+DECLARE n public.notificaciones; c public.notificaciones_canales; v_motivo text; v_correo text; v_confirmado timestamptz; v_restante bigint;
 BEGIN
   IF p_canal IS NULL OR p_canal NOT IN ('correo','push') OR p_limite IS NULL OR p_limite NOT BETWEEN 1 AND 500
     OR p_lease_segundos IS NULL OR p_lease_segundos NOT BETWEEN 1 AND 3600 THEN
     RAISE EXCEPTION 'Reclamo inválido' USING ERRCODE='22023'; END IF;
-  SELECT * INTO c FROM public.notificaciones_canales WHERE canal=p_canal;
+  SELECT * INTO c FROM public.notificaciones_canales WHERE canal=p_canal FOR UPDATE;
+  -- Avisos que superaron la antigüedad máxima: se descartan (quedan auditados), nunca se envían tarde.
+  UPDATE public.notificaciones t SET estado='descartada',motivo_descarte='antigua',bloqueada_hasta=NULL,reclamo_id=NULL
+    WHERE t.canal=p_canal AND t.estado IN ('pendiente','enviando')
+      AND (t.estado='pendiente' OR t.bloqueada_hasta<=clock_timestamp())
+      AND t.creada_en<clock_timestamp()-make_interval(mins=>c.antiguedad_max_minutos);
+  -- Tope diario: cuenta los envíos aceptados del canal en las últimas 24 h.
+  v_restante := c.limite_diario-(SELECT count(*) FROM public.notificaciones_intentos i JOIN public.notificaciones t2 ON t2.id=i.notificacion_id
+    WHERE t2.canal=p_canal AND i.resultado='aceptada' AND i.ocurrido_en>clock_timestamp()-interval '24 hours');
+  IF NOT c.activo OR v_restante<=0 THEN RETURN; END IF;
+  p_limite := least(p_limite,v_restante);
   FOR n IN SELECT t.* FROM public.notificaciones t WHERE t.canal=p_canal AND
       ((t.estado='pendiente' AND t.proximo_intento_en<=clock_timestamp()) OR
        (t.estado='enviando' AND t.bloqueada_hasta<=clock_timestamp()))
@@ -554,6 +613,8 @@ GRANT EXECUTE ON FUNCTION public.notificaciones_reclamar(text,integer,integer),
   public.notificaciones_registrar_intento(bigint,text,text,text,text),public.notificaciones_registrar_intento(bigint,text,text,text,text,uuid),
   public.notificaciones_evento_proveedor(text,text,text),
   public.notificaciones_generar_recordatorios() TO service_role;
+REVOKE ALL ON FUNCTION public.admin_configurar_limites_notificacion(text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.admin_configurar_limites_notificacion(text,integer,integer) TO authenticated;
 REVOKE ALL ON FUNCTION public.admin_configurar_canal_notificacion(text,boolean,text),public.mis_notificaciones(integer,boolean),
   public.marcar_notificaciones_leidas(bigint[]),public.negocio_resumen_pendientes(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.admin_configurar_canal_notificacion(text,boolean,text),public.mis_notificaciones(integer,boolean),

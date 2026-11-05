@@ -471,6 +471,39 @@ prueba('temporal seguido de éxito; rechazo permanente; proveedor aceptó no sig
   assert.deepEqual(reclamar(),[]);
 });
 
+prueba('antigüedad máxima: un aviso viejo se descarta auditado y nunca se envía tarde',()=>{
+  correo(); checkout();
+  const pendientes=json(`SELECT coalesce(jsonb_agg(id),'[]') FROM public.notificaciones WHERE canal='correo' AND estado='pendiente';`);
+  assert.ok(pendientes.length>0);
+  sql(`UPDATE public.notificaciones SET creada_en=now()-interval '7 hours' WHERE canal='correo';`);
+  assert.deepEqual(reclamar(),[]);
+  for (const id of pendientes) { assert.equal(fila(id).estado,'descartada'); assert.equal(fila(id).motivo_descarte,'antigua'); }
+});
+
+prueba('tope diario por canal: no reclama más de lo permitido en 24 h; límites solo por superadmin auditado',()=>{
+  correo();
+  for (const n of ['admin','cliente','anon']) assert.equal(pg.ejecutar("SELECT public.admin_configurar_limites_notificacion('correo',60,1);",
+    n==='anon'?{rol:'anon'}:{rol:'authenticated',usuario:usuarios[n]}).ok,false);
+  sql("SELECT public.admin_configurar_limites_notificacion('correo',60,1);",'superadmin');
+  assert.equal(sql("SELECT count(*) FROM public.auditoria_administrativa WHERE accion='configurar_limites_notificacion';"),'1');
+  try {
+    checkout(); const ns=reclamar(); assert.equal(ns.length,1);
+    registrar(ns[0],'aceptada','mensaje-cuota');
+    assert.deepEqual(reclamar(),[]);
+    assert.ok(Number(sql("SELECT count(*) FROM public.notificaciones WHERE canal='correo' AND estado='pendiente';"))>0);
+  } finally { sql("UPDATE public.notificaciones_canales SET antiguedad_max_minutos=360,limite_diario=90 WHERE canal='correo';"); }
+});
+
+prueba('un fallo al registrar avisos nunca bloquea checkout ni auxilio vial',()=>{
+  sql('ALTER TABLE public.notificaciones ADD CONSTRAINT prueba_falla CHECK (false) NOT VALID;');
+  try {
+    const antes=Number(sql('SELECT count(*) FROM public.notificaciones;'));
+    assert.ok(checkout().pedido_id);
+    assert.ok(crear());
+    assert.equal(Number(sql('SELECT count(*) FROM public.notificaciones;')),antes);
+  } finally { sql('ALTER TABLE public.notificaciones DROP CONSTRAINT prueba_falla;'); }
+});
+
 prueba('lease vencido vuelve a reclamarse; resultado de lease anterior no altera al nuevo worker',()=>{
   correo(); checkout(); const n=reclamar(1)[0];
   sql(`UPDATE public.notificaciones SET bloqueada_hasta=now()-interval '1 second' WHERE id=${n.id};`);
