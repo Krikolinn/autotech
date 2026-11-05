@@ -137,3 +137,14 @@ test('dom-ids: los IDs de index.html son únicos', () => {
     .map(([id, lineas]) => `id="${id}" en las líneas ${lineas.join(', ')}`);
   assert.deepEqual(repetidos, []);
 });
+
+test('ALTA-2: accesos, formulario accesible y pestaña de revisión comparten los IDs vigentes', () => {
+  for (const id of ['btn-mi-negocio', 'alta-form-campos', 'reg-neg-actividades', 'reg-neg-relacion', 'reg-neg-radio', 'alta-solicitudes-lista', 'erp-tab-btn-altas', 'erp-tab-altas', 'erp-altas-estado', 'erp-altas-lista']) assert.ok(idsDeIndex.some(entrada => entrada.id === id), id);
+  assert.match(pagina.marcado, /id="erp-tab-btn-altas" class="erp-tab hidden"/);
+  assert.match(pagina.marcado, /id="btn-mi-negocio"[^>]*abrirRegistroNegocio\(\)/);
+  for (const campo of ['nombre_comercial', 'actividades', 'relacion_negocio', 'telefono_contacto', 'direccion', 'ubicacion', 'radio_cobertura_km', 'descripcion']) {
+    assert.ok(pagina.marcado.includes(`aria-describedby="alta-error-${campo}"`), campo);
+    assert.ok(idsDeIndex.some(entrada => entrada.id === `alta-error-${campo}`), campo);
+  }
+  for (const retirado of ['reg-neg-tipo', 'reg-neg-especialidades', 'reg-neg-horario', 'reg-neg-24h', 'reg-neg-movil', 'reg-neg-piezas', 'reg-neg-tarifa', 'reg-neg-costo-km']) assert.ok(!idsDeIndex.some(entrada => entrada.id === retirado), retirado);
+});

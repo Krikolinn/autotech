@@ -1113,24 +1113,6 @@ const ENTIDAD_ESTABLECIMIENTO = 'establecimiento';
 const FILTRO_TODOS_LOS_GIROS = 'todos';
 const ESTRELLAS_MINIMAS = 1;
 const ESTRELLAS_MAXIMAS = 5;
-const DIGITOS_TELEFONO = 10;
-
-/** Longitudes máximas del registro de negocios (los maxlength del formulario deben coincidir). */
-const LIMITES_REGISTRO_NEGOCIO = Object.freeze({ nombre: 120, direccion: 250, especialidades: 300, horario: 120 });
-
-/** Mensaje de cada campo del registro de negocios que no pasa la validación (texto plano). */
-const MENSAJES_REGISTRO_NEGOCIO = Object.freeze({
-  nombre: `Escribe el nombre del negocio (de 1 a ${LIMITES_REGISTRO_NEGOCIO.nombre} caracteres).`,
-  tipo: 'Elige el tipo de negocio: taller mecánico, eléctrico automotriz, vulcanizadora o grúa.',
-  direccion: `Escribe la dirección del negocio (de 1 a ${LIMITES_REGISTRO_NEGOCIO.direccion} caracteres).`,
-  telefono: `El teléfono debe tener ${DIGITOS_TELEFONO} dígitos (sin contar espacios, guiones ni paréntesis).`,
-  ubicacion: 'Fija la ubicación del negocio con tu GPS o eligiendo un punto en el mapa.',
-  tarifaBase: 'La tarifa base debe ser un número mayor o igual a 0.',
-  costoPorKm: 'El costo por km debe ser un número mayor o igual a 0.',
-  especialidades: `Las especialidades admiten hasta ${LIMITES_REGISTRO_NEGOCIO.especialidades} caracteres.`,
-  horario: `El horario admite hasta ${LIMITES_REGISTRO_NEGOCIO.horario} caracteres.`,
-});
-
 // ── TIPOS DEL ECOSISTEMA ───────────────────
 
 /**
@@ -1238,11 +1220,6 @@ function coordenadasNormalizadas(datos) {
 /** Indica si una ubicación normalizada es una Sucursal (nunca cuenta como servicio móvil). */
 function esUbicacionRefaccionaria(ubicacion) {
   return ubicacion.entidad === GIRO_REFACCIONARIA || ubicacion.giro === GIRO_REFACCIONARIA;
-}
-
-/** Convierte −0 en 0 y deja igual cualquier otro número. */
-function sinCeroNegativo(numero) {
-  return numero === 0 ? 0 : numero;
 }
 
 /**
@@ -1497,87 +1474,7 @@ export function calcularRutaRecta(origen, destino) {
   return { puntos: [[desde.lat, desde.lng], [hasta.lat, hasta.lng]], km, kmFacturable: kmFacturable(km) };
 }
 
-// ── REGISTRO DE NEGOCIOS Y TELÉFONOS ───────
-
-/**
- * Valida el formulario de registro de negocios (#registro-negocio-modal, Req. 14.4) y arma el
- * payload de establecimientos_servicio con los nombres de columna de la tabla.
- * Reglas: nombre de 1 a 120 caracteres; tipo de TIPOS_ESTABLECIMIENTO (sin distinguir mayúsculas);
- * dirección de 1 a 250; teléfono de 10 dígitos tras quitar espacios, guiones y paréntesis;
- * coordenadas válidas; tarifa base y costo por km numéricos, finitos y ≥ 0; especialidades
- * (hasta 300) y horario (hasta 120) opcionales. Los textos se miden y se guardan recortados; los
- * números aceptan cadenas numéricas (el value de los inputs).
- * El payload registra el negocio sin calificación previa (calificacion_promedio 0 y total_resenas 0,
- * Req. 14.5); el módulo logístico le agrega propietario_id y el estado pendiente de verificación
- * (verificado = false, o activo = false si esa columna no existe).
- * @param {object} datos { nombre, tipo, especialidades, direccion, telefono, horario, abierto24h,
- *   movil, recibePiezas, tarifaBase, costoPorKm, lat, lng }; las banderas solo cuentan si son true.
- * @returns {{ valido: boolean, errores: Object<string, string>, payload: object | null }}
- *   errores: una llave por campo que falla (nombre, tipo, direccion, telefono, ubicacion, tarifaBase,
- *   costoPorKm, especialidades, horario) con su mensaje en texto plano; payload null si no es válido.
- * @example validarRegistroNegocio({ nombre: 'Grúas del Valle', tipo: 'grua', direccion: 'Av. Juárez 100, Monterrey',
- *   telefono: '(81) 1555-0101', lat: '25.67', lng: '-100.31', tarifaBase: '380', costoPorKm: '20' }).payload.telefono
- * // '8115550101'
- */
-export function validarRegistroNegocio(datos) {
-  const entrada = comoObjeto(datos);
-  const errores = {};
-
-  const nombre = textoRecortado(entrada.nombre);
-  if (nombre.length < 1 || nombre.length > LIMITES_REGISTRO_NEGOCIO.nombre) errores.nombre = MENSAJES_REGISTRO_NEGOCIO.nombre;
-
-  const tipo = textoRecortado(entrada.tipo).toLowerCase();
-  if (!TIPOS_ESTABLECIMIENTO.includes(tipo)) errores.tipo = MENSAJES_REGISTRO_NEGOCIO.tipo;
-
-  const direccion = textoRecortado(entrada.direccion);
-  if (direccion.length < 1 || direccion.length > LIMITES_REGISTRO_NEGOCIO.direccion) {
-    errores.direccion = MENSAJES_REGISTRO_NEGOCIO.direccion;
-  }
-
-  const telefono = textoRecortado(entrada.telefono).replace(/[\s\-()]/g, '');
-  if (telefono.length !== DIGITOS_TELEFONO || /[^0-9]/.test(telefono)) errores.telefono = MENSAJES_REGISTRO_NEGOCIO.telefono;
-
-  const lat = aNumeroFinito(entrada.lat);
-  const lng = aNumeroFinito(entrada.lng);
-  if (lat === null || lng === null || !coordenadaValida(lat, lng)) errores.ubicacion = MENSAJES_REGISTRO_NEGOCIO.ubicacion;
-
-  const tarifaBase = aNumeroFinito(entrada.tarifaBase);
-  if (tarifaBase === null || tarifaBase < 0) errores.tarifaBase = MENSAJES_REGISTRO_NEGOCIO.tarifaBase;
-  const costoPorKm = aNumeroFinito(entrada.costoPorKm);
-  if (costoPorKm === null || costoPorKm < 0) errores.costoPorKm = MENSAJES_REGISTRO_NEGOCIO.costoPorKm;
-
-  const especialidades = textoRecortado(entrada.especialidades);
-  if (especialidades.length > LIMITES_REGISTRO_NEGOCIO.especialidades) {
-    errores.especialidades = MENSAJES_REGISTRO_NEGOCIO.especialidades;
-  }
-  const horario = textoRecortado(entrada.horario);
-  if (horario.length > LIMITES_REGISTRO_NEGOCIO.horario) errores.horario = MENSAJES_REGISTRO_NEGOCIO.horario;
-
-  const valido = Object.keys(errores).length === 0;
-  return {
-    valido,
-    errores,
-    payload: valido
-      ? {
-        tipo,
-        nombre,
-        especialidades: especialidades || null,
-        direccion,
-        latitud: sinCeroNegativo(lat),
-        longitud: sinCeroNegativo(lng),
-        telefono,
-        horario_atencion: horario || null,
-        abierto_24h: esVerdadero(entrada.abierto24h),
-        servicio_a_domicilio_auxilio: esVerdadero(entrada.movil),
-        recibe_piezas_autotech: esVerdadero(entrada.recibePiezas),
-        tarifa_base_servicio: sinCeroNegativo(tarifaBase),
-        costo_por_km: sinCeroNegativo(costoPorKm),
-        calificacion_promedio: 0,
-        total_resenas: 0,
-      }
-      : null,
-  };
-}
+// ── TELÉFONOS ─────────────────────────────
 
 /**
  * Teléfono para un enlace tel: del Directorio (Req. 20.6): solo sus dígitos ASCII, con un + inicial

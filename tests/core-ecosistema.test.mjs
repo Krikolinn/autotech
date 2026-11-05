@@ -1,6 +1,6 @@
 /* ============================================
    AUTOTECH PRO — tests/core-ecosistema.test.mjs
-   Núcleo logístico, ecosistema (tarea 4.1): Properties 17–21 y ejemplos
+   Núcleo logístico, ecosistema (tarea 4.1): Properties 17–20, teléfonos y ejemplos
    ============================================ */
 
 import { test } from 'node:test';
@@ -17,7 +17,6 @@ import {
   calcularPromedioOptimista,
   cotizarServicio,
   calcularRutaRecta,
-  validarRegistroNegocio,
   telefonoParaEnlace,
   calcularDistanciaKm,
   kmFacturable,
@@ -49,18 +48,6 @@ const tieneCentavos = (importe) => Math.round(importe * 100) / 100 === importe;
 
 /** Misma secuencia de objetos (por identidad) y en el mismo orden. */
 const mismosObjetos = (a, b) => a.length === b.length && a.every((objeto, k) => objeto === b[k]);
-
-/** Columnas de establecimientos_servicio que lleva el payload del registro de negocios. */
-const COLUMNAS_PAYLOAD_NEGOCIO = Object.freeze([
-  'tipo', 'nombre', 'especialidades', 'direccion', 'latitud', 'longitud', 'telefono', 'horario_atencion',
-  'abierto_24h', 'servicio_a_domicilio_auxilio', 'recibe_piezas_autotech', 'tarifa_base_servicio', 'costo_por_km',
-  'calificacion_promedio', 'total_resenas',
-]);
-
-/** Campos del formulario que pueden fallar (llaves de `errores`). */
-const CAMPOS_REGISTRO = Object.freeze([
-  'nombre', 'tipo', 'direccion', 'telefono', 'ubicacion', 'tarifaBase', 'costoPorKm', 'especialidades', 'horario',
-]);
 
 /**
  * telefonoParaEnlace (Req. 20.6): para textos y números, sus dígitos ASCII con un + inicial solo si el
@@ -165,100 +152,6 @@ function cumpleFiltros({ entidad, fila }, { giro = 'todos', solo24h = false, sol
     && (!solo24h || fila.abierto_24h === true)
     && (!soloMovil || (!esSucursal && fila.servicio_a_domicilio_auxilio === true));
 }
-
-const LETRAS_REGISTRO = Object.freeze([...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áéíóúñÁÉÍÓÚÑ&<>"\'/.,#-']);
-const RELLENOS = Object.freeze(['', '', ' ', '  ', '\t', '\n ', '\u00a0']);
-
-/** Texto de exactamente `longitud` caracteres sin espacios en los extremos (puede tenerlos dentro). */
-function textoDeLongitud(prng, longitud) {
-  let texto = '';
-  for (let k = 0; k < longitud; k++) {
-    const interior = k > 0 && k < longitud - 1;
-    texto += interior && gen.booleano(prng, 0.15) ? ' ' : gen.elegir(prng, LETRAS_REGISTRO);
-  }
-  return texto;
-}
-
-/** Campo de texto con relleno a los lados: su longitud recortada (o su ausencia) decide si es válido. */
-function campoTexto(prng, valido, { maximo, obligatorio }) {
-  const relleno = () => gen.elegir(prng, RELLENOS);
-  if (valido) {
-    if (!obligatorio && gen.booleano(prng, 0.3)) return gen.elegir(prng, [null, undefined, '', '   ']);
-    const longitud = gen.booleano(prng, 0.2) ? gen.elegir(prng, [1, maximo]) : gen.entero(prng, 1, Math.min(maximo, 60));
-    return relleno() + textoDeLongitud(prng, longitud) + relleno();
-  }
-  if (obligatorio && gen.booleano(prng, 0.5)) return gen.elegir(prng, [null, undefined, '', '   ', '\t\n', '\u00a0']);
-  return relleno() + textoDeLongitud(prng, gen.entero(prng, maximo + 1, maximo + 40)) + relleno();
-}
-
-function campoTipo(prng, valido) {
-  if (valido) {
-    const tipo = gen.elegir(prng, TIPOS_ESPERADOS);
-    return gen.elegir(prng, [tipo, tipo, ` ${tipo} `, tipo.toUpperCase()]);
-  }
-  return gen.elegir(prng, [
-    '', '   ', 'otro', 'taller', 'refaccionaria', 'grúa', 'vulcanizadora_movil', 'taller mecanico',
-    'constructor', '__proto__', 'toString', null, undefined, 42, true,
-  ]);
-}
-
-/** Teléfono con sus 10 dígitos esperados (válido) o un valor que no deja 10 dígitos ASCII (inválido). */
-function campoTelefono(prng, valido) {
-  const digitos = Array.from({ length: 10 }, () => gen.entero(prng, 0, 9)).join('');
-  const [lada, medio, final] = [digitos.slice(0, 2), digitos.slice(2, 6), digitos.slice(6)];
-  if (valido) {
-    const formatos = [
-      digitos, `${lada} ${medio} ${final}`, `(${lada}) ${medio}-${final}`,
-      `${digitos.slice(0, 3)}-${digitos.slice(3, 6)}-${digitos.slice(6)}`, ` ${lada}\u00a0${medio}\t${final} `,
-    ];
-    if (digitos[0] !== '0') formatos.push(Number(digitos));
-    return { valor: gen.elegir(prng, formatos), digitos };
-  }
-  return {
-    valor: gen.elegir(prng, [
-      digitos.slice(0, 9), `${digitos}${gen.entero(prng, 0, 9)}`, `+52 ${lada} ${medio} ${final}`, `${lada}.${medio}.${final}`,
-      `${lada}/${medio}${final}`, `${digitos.slice(0, 8)}OI`, '８１１５５５０１０１', `ext ${digitos}`, '', '   ', null, undefined,
-    ]),
-    digitos: null,
-  };
-}
-
-/** Ubicación con su punto numérico esperado (válida) o con coordenadas inválidas o ausentes. */
-function campoUbicacion(prng, valido) {
-  if (valido) {
-    const punto = gen.booleano(prng) ? gen.coordenadaMonterrey(prng) : gen.coordenada(prng);
-    const comoTexto = gen.booleano(prng, 0.3);
-    return { lat: comoTexto ? String(punto.lat) : punto.lat, lng: comoTexto ? String(punto.lng) : punto.lng, punto };
-  }
-  if (gen.booleano(prng, 0.6)) {
-    const { lat, lng } = gen.coordenadaInvalida(prng);
-    return { lat, lng, punto: null };
-  }
-  return {
-    lat: gen.elegir(prng, [null, undefined, '', '   ', 'abc', '25,67', true]),
-    lng: gen.elegir(prng, [-100.309, '-100.309', null]),
-    punto: null,
-  };
-}
-
-/** Tarifa con su número esperado (válida: finita ≥ 0, también como texto) o un valor negativo o no numérico. */
-function campoTarifa(prng, valido) {
-  if (valido) {
-    if (gen.booleano(prng, 0.05)) return { valor: gen.elegir(prng, [-0, '-0']), numero: 0 };
-    const numero = gen.booleano(prng, 0.15) ? 0 : gen.entero(prng, 0, 100000) / 100;
-    return { valor: gen.elegir(prng, [numero, numero, String(numero), ` ${numero} `]), numero };
-  }
-  return {
-    valor: gen.elegir(prng, [
-      -0.01, -1, -250.5, '-5', '-0.5', NaN, Infinity, -Infinity, 'Infinity', '', '   ', 'abc', '12abc', '$200', '1,500',
-      null, undefined, true, false, {}, [],
-    ]),
-    numero: null,
-  };
-}
-
-/** Bandera del formulario: solo true debe contar como verdadero. */
-const bandera = (prng) => gen.elegir(prng, [true, false, true, false, 'true', 1, 'on', null, undefined]);
 
 /** Valor arbitrario para telefonoParaEnlace: textos con símbolos, + en varias posiciones, números y otros tipos. */
 function generarTelefonoLibre(prng) {
@@ -417,74 +310,8 @@ test(`${FEATURE}, Property 20: Cotización de servicios y ruta recta`, () => {
 });
 
 // **Validates: Requirements 14.4, 14.5, 20.6**
-test(`${FEATURE}, Property 21: Validación del registro de negocio`, () => {
-  paraTodo(
-    'Property 21: Validación del registro de negocio',
-    (prng) => {
-      // ~40% de los casos tienen todos los campos válidos, para verificar el payload a menudo.
-      const todoValido = gen.booleano(prng, 0.4);
-      const validez = Object.fromEntries(CAMPOS_REGISTRO.map((campo) => [campo, todoValido || gen.booleano(prng, 0.7)]));
-      const telefono = campoTelefono(prng, validez.telefono);
-      const ubicacion = campoUbicacion(prng, validez.ubicacion);
-      const tarifaBase = campoTarifa(prng, validez.tarifaBase);
-      const costoPorKm = campoTarifa(prng, validez.costoPorKm);
-      return {
-        datos: {
-          nombre: campoTexto(prng, validez.nombre, { maximo: 120, obligatorio: true }),
-          tipo: campoTipo(prng, validez.tipo),
-          especialidades: campoTexto(prng, validez.especialidades, { maximo: 300, obligatorio: false }),
-          direccion: campoTexto(prng, validez.direccion, { maximo: 250, obligatorio: true }),
-          telefono: telefono.valor,
-          horario: campoTexto(prng, validez.horario, { maximo: 120, obligatorio: false }),
-          abierto24h: bandera(prng),
-          movil: bandera(prng),
-          recibePiezas: bandera(prng),
-          tarifaBase: tarifaBase.valor,
-          costoPorKm: costoPorKm.valor,
-          lat: ubicacion.lat,
-          lng: ubicacion.lng,
-        },
-        validez,
-        esperado: { digitos: telefono.digitos, punto: ubicacion.punto, tarifaBase: tarifaBase.numero, costoPorKm: costoPorKm.numero },
-        otroTelefono: generarTelefonoLibre(prng),
-      };
-    },
-    ({ datos, validez, esperado, otroTelefono }) => {
-      const resultado = validarRegistroNegocio(datos);
-      const fallan = CAMPOS_REGISTRO.filter((campo) => !validez[campo]);
-      assert.deepEqual(Object.keys(resultado.errores).sort(), [...fallan].sort(), 'las llaves de errores no son los campos que fallan');
-      assert.equal(resultado.valido, fallan.length === 0);
-      for (const mensaje of Object.values(resultado.errores)) assert.ok(typeof mensaje === 'string' && mensaje.trim() !== '');
-      if (!resultado.valido) {
-        assert.equal(resultado.payload, null);
-      } else {
-        const { payload } = resultado;
-        assert.deepEqual(Object.keys(payload).sort(), [...COLUMNAS_PAYLOAD_NEGOCIO].sort());
-        for (const columna of ['latitud', 'longitud', 'tarifa_base_servicio', 'costo_por_km']) {
-          assert.ok(typeof payload[columna] === 'number' && Number.isFinite(payload[columna]), `${columna} no es numérica`);
-        }
-        assert.ok(payload.latitud === esperado.punto.lat && payload.longitud === esperado.punto.lng, 'coordenadas distintas de las capturadas');
-        assert.equal(payload.tarifa_base_servicio, esperado.tarifaBase);
-        assert.equal(payload.costo_por_km, esperado.costoPorKm);
-        assert.match(payload.telefono, /^[0-9]{10}$/);
-        assert.equal(payload.telefono, esperado.digitos);
-        assert.equal(payload.nombre, datos.nombre.trim());
-        assert.equal(payload.direccion, datos.direccion.trim());
-        assert.equal(payload.tipo, String(datos.tipo).trim().toLowerCase());
-        assert.ok(TIPOS_ESPERADOS.includes(payload.tipo));
-        assert.equal(payload.especialidades, (datos.especialidades ?? '').trim() || null);
-        assert.equal(payload.horario_atencion, (datos.horario ?? '').trim() || null);
-        assert.equal(payload.abierto_24h, datos.abierto24h === true);
-        assert.equal(payload.servicio_a_domicilio_auxilio, datos.movil === true);
-        assert.equal(payload.recibe_piezas_autotech, datos.recibePiezas === true);
-        assert.equal(payload.calificacion_promedio, 0);
-        assert.equal(payload.total_resenas, 0);
-      }
-      verificarTelefonoParaEnlace(datos.telefono);
-      verificarTelefonoParaEnlace(otroTelefono);
-    },
-    { casos: CASOS },
-  );
+test(`${FEATURE}, teléfonos para enlace conservan solo dígitos y el prefijo permitido`, () => {
+  paraTodo('Teléfonos para enlace', generarTelefonoLibre, verificarTelefonoParaEnlace, { casos: CASOS });
 });
 
 // ── DATOS DEL DESCUBRIMIENTO (design.md, "Esquema descubierto en vivo"; sin consultar la base) ─
@@ -767,61 +594,6 @@ test('Ecosistema: columnas ausentes, giros, estrellas, promedio optimista y tel�
   for (const valor of ['sin teléfono', '', '   ', '+', null, undefined, {}, true, NaN]) {
     assert.equal(telefonoParaEnlace(valor), null);
   }
-});
-
-test('Ecosistema: validación del registro de negocio (payload, errores por campo y límites)', () => {
-  const datosValidos = {
-    nombre: '  Grúas del Valle  ', tipo: 'grua', especialidades: 'Plataforma y arrastre', direccion: 'Av. Juárez 100, Monterrey, NL',
-    telefono: '(81) 1555-0199', horario: 'Abierto 24 Horas', abierto24h: true, movil: true, recibePiezas: false,
-    tarifaBase: '380', costoPorKm: '20.50', lat: '25.6866', lng: '-100.3161',
-  };
-  assert.deepEqual(validarRegistroNegocio(datosValidos), {
-    valido: true,
-    errores: {},
-    payload: {
-      tipo: 'grua', nombre: 'Grúas del Valle', especialidades: 'Plataforma y arrastre', direccion: 'Av. Juárez 100, Monterrey, NL',
-      latitud: 25.6866, longitud: -100.3161, telefono: '8115550199', horario_atencion: 'Abierto 24 Horas',
-      abierto_24h: true, servicio_a_domicilio_auxilio: true, recibe_piezas_autotech: false,
-      tarifa_base_servicio: 380, costo_por_km: 20.5, calificacion_promedio: 0, total_resenas: 0,
-    },
-  });
-
-  const obligatorios = ['nombre', 'tipo', 'direccion', 'telefono', 'ubicacion', 'tarifaBase', 'costoPorKm'];
-  for (const vacio of [{}, null, undefined]) {
-    const resultado = validarRegistroNegocio(vacio);
-    assert.deepEqual(Object.keys(resultado.errores).sort(), [...obligatorios].sort());
-    assert.equal(resultado.valido, false);
-    assert.equal(resultado.payload, null);
-  }
-
-  const errores = (cambios) => Object.keys(validarRegistroNegocio({ ...datosValidos, ...cambios }).errores);
-  assert.deepEqual(errores({ nombre: 'n'.repeat(120) }), []);
-  assert.deepEqual(errores({ nombre: 'n'.repeat(121) }), ['nombre']);
-  assert.deepEqual(errores({ nombre: '   ' }), ['nombre']);
-  assert.deepEqual(errores({ direccion: 'd'.repeat(250) }), []);
-  assert.deepEqual(errores({ direccion: 'd'.repeat(251) }), ['direccion']);
-  assert.deepEqual(errores({ especialidades: 'e'.repeat(300), horario: 'h'.repeat(120) }), []);
-  assert.deepEqual(errores({ especialidades: 'e'.repeat(301), horario: 'h'.repeat(121) }), ['especialidades', 'horario']);
-  assert.deepEqual(errores({ especialidades: '', horario: null }), []);
-  assert.deepEqual(errores({ tipo: 'TALLER_MECANICO' }), []);
-  assert.deepEqual(errores({ tipo: 'Grúa' }), ['tipo']);
-  assert.deepEqual(errores({ tipo: 'refaccionaria' }), ['tipo']);
-  for (const telefono of ['+52 81 1555 0199', '81.1555.0199', '811555019', '81155501999', '81-1555-019O']) {
-    assert.deepEqual(errores({ telefono }), ['telefono'], `teléfono ${telefono}`);
-  }
-  assert.deepEqual(errores({ telefono: ' 81 1555 0199 ' }), []);
-  assert.deepEqual(errores({ lat: '91' }), ['ubicacion']);
-  assert.deepEqual(errores({ lng: '' }), ['ubicacion']);
-  assert.deepEqual(errores({ tarifaBase: '-1', costoPorKm: 'abc' }), ['tarifaBase', 'costoPorKm']);
-  assert.deepEqual(errores({ tarifaBase: 0, costoPorKm: '0' }), []);
-  assert.deepEqual(errores({ tarifaBase: Infinity }), ['tarifaBase']);
-
-  const sinTextosOpcionales = validarRegistroNegocio({ ...datosValidos, especialidades: '  ', horario: undefined, abierto24h: 'true' }).payload;
-  assert.deepEqual(
-    [sinTextosOpcionales.especialidades, sinTextosOpcionales.horario_atencion, sinTextosOpcionales.abierto_24h],
-    [null, null, false],
-  );
-  assert.ok(Object.is(validarRegistroNegocio({ ...datosValidos, tarifaBase: '-0' }).payload.tarifa_base_servicio, 0));
 });
 
 test('Ecosistema: demostración y reputación sin inflar (es_demo, «Sin reseñas», etiqueta DEMO)', () => {

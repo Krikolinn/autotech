@@ -34,6 +34,16 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   ubicación y avisa de otras refaccionarias. Suite 588/588. Pendientes: recorrido de refaccionaria (requiere asignar
   personal DEMO; el permiso fue denegado al agente), diálogos nativos solo verificables en un navegador normal,
   contacto cliente↔prestador, vista de cobertura/especialidades/comisiones para el prestador.
+- UX-4 + ALTA-1/2 (2026-11-05, refaccionaria DEMO con cuarta cuenta 395f37b0 asignada admin de refaccionaria 1, auditoría 17):
+  recorrido real: horario guardado, pedido #11 confirmado → lista → entregado con código (ledger 4 sin_tarifa, base 890;
+  cobro_reportado=false por toque accidental, motivó UX-4), #12 rechazado con motivo, #10 expiró sin respuesta.
+  Commits bef6c19 (UX-4: banner no sticky, formulario de entrega, plazo en comprobante, pestaña Ventas y comisiones),
+  2473524 (ALTA-1: 20261114 protección establecimientos + historial sin actor_id; 20261115 alta comercial; SOLO LOCAL,
+  pendientes de autorización) y el commit ALTA-2 (formulario de solicitud + panel superadmin; degradan sin la migración).
+  Pruebas: `node --test tests/*.test.mjs` 642/642. `node --test tests/` (un solo proceso) agota RAM con ~20 clústeres
+  simultáneos y falla en solicitudes-servicio: usar la forma por archivo. Diálogos nativos de la tienda sin verificar
+  (el panel integrado los descarta). Pendiente P1: importación Excel no atómica, avisos de pedidos nuevos, contacto
+  cliente-prestador, motivo de rechazo visible al cliente.
 - SRV-1b COMPLETO en local (2026-11-05): 20261111_solicitudes_servicio + servicios-core.js/servicios-solicitud.js. Suite 548/548.
   NO aplicado en producción. SRV-1c listo; plan en `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md` (pendiente de autorización).
 

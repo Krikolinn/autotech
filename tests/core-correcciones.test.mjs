@@ -508,13 +508,14 @@ async function conAdaptadorAislado(direcciones, verificar, almacenamientoInicial
     readFile(join(RAIZ_ADAPTADOR, 'logistics-core.js'), 'utf8'),
   ]);
   const adaptadorMjs = fuenteAdaptador.replace(
-    /\.\/(app|auth|logistics-core|config-publica|ui-motion)\.js/g,
+    /\.\/(app|auth|logistics-core|alta-comercial-core|config-publica|ui-motion)\.js/g,
     './$1.mjs',
   );
 
   await Promise.all([
     writeFile(join(temporal, 'logistics-ecosystem.mjs'), adaptadorMjs),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
+    writeFile(join(temporal, 'alta-comercial-core.mjs'), await readFile(join(RAIZ_ADAPTADOR, 'alta-comercial-core.js'), 'utf8')),
     writeFile(join(temporal, 'app.mjs'), [
       "export const supabaseClient = { from() { throw new Error('Supabase no debe consultarse en esta prueba de origen'); } };",
       'export function showToast() {}',

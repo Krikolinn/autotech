@@ -39,7 +39,6 @@ import {
   telefonoParaEnlace,
   normalizarEstrellas,
   calcularPromedioOptimista,
-  validarRegistroNegocio,
   formatearMXN,
   construirConfigTeselas,
   textoReputacion,
@@ -52,6 +51,7 @@ import {
   detalleEventoOrigen,
   direccionElegidaInvalida,
 } from './logistics-core.js';
+import { AVISO_ALTA_NO_DISPONIBLE, esModuloAltaNoDisponible, validarSolicitudAlta, requiereCoberturaAlta, htmlActividadesAlta, htmlMisSolicitudesAltas, accionesAlta } from './alta-comercial-core.js';
 import { CONFIG_MAPAS } from './config-publica.js';
 import {
   abrirDialogo,
@@ -1226,6 +1226,7 @@ async function revalidarDireccionElegida() {
  * otra sesión, la dirección elegida se revalida contra la cuenta nueva. Emite un solo aviso.
  */
 async function manejarCambioSesion(evento) {
+  if (usuarioFormularioAlta !== (currentUser?.id ?? null)) limpiarSesionAlta();
   cacheDirecciones = null;
   cargaDireccionesEnCurso = null;
   const detalle = evento?.detail;
@@ -2172,29 +2173,162 @@ export async function publicarResena(event) {
   }, 1500);
 }
 
-/** Abre el formulario de registro de negocios. */
-export function abrirRegistroNegocio() {
+/** Abre la solicitud y consulta los datos de la sesión vigente. */
+export async function abrirRegistroNegocio() {
+  if (usuarioFormularioAlta !== (currentUser?.id ?? null)) limpiarSesionAlta();
   prepararFormularioSesion('form-registro-negocio', 'registro-negocio-aviso');
   actualizarTextoUbicacionRegistro();
   abrirDialogo('registro-negocio-modal');
+  await cargarSolicitudesAlta();
 }
 
-/** Cierra el formulario de registro de negocios (conserva lo escrito). */
 export function cerrarRegistroNegocio() {
   cerrarDialogo('registro-negocio-modal');
 }
 
+let consultaAltasUsuario = 0;
+let generacionSesionAlta = 0;
+let usuarioFormularioAlta = null;
+let catalogoAltasUsuario = [];
+let solicitudesAltaUsuario = [];
+let borradorAltaId = null;
+let versionEditorAlta = 0;
+let escrituraAltaUsuario = null;
+let cargandoAltasUsuario = false;
+let moduloAltaDisponible = false;
+const CAMPOS_ALTA = {
+  nombre_comercial: 'reg-neg-nombre', actividades: 'reg-neg-actividades', relacion_negocio: 'reg-neg-relacion',
+  telefono_contacto: 'reg-neg-telefono', direccion: 'reg-neg-direccion', ubicacion: 'reg-neg-ubicacion',
+  radio_cobertura_km: 'reg-neg-radio', descripcion: 'reg-neg-descripcion',
+};
+const COLUMNAS_SOLICITUD_ALTA = 'id,solicitante_id,estado,nombre_comercial,actividades,descripcion,relacion_negocio,telefono_contacto,direccion,latitud,longitud,radio_cobertura_km,actividades_aprobadas,motivo_resolucion,refaccionaria_id,establecimiento_id,creada_en,actualizada_en,enviada_en,resuelta_en';
+
+function bloquearControlesAlta() {
+  const bloqueado = !moduloAltaDisponible || cargandoAltasUsuario || Boolean(escrituraAltaUsuario);
+  const campos = document.getElementById('alta-form-campos');
+  if (campos) campos.disabled = bloqueado;
+  // Sin el módulo en el servidor no se muestra un formulario que no puede guardarse.
+  const formulario = document.getElementById('form-registro-negocio');
+  if (formulario) formulario.hidden = !moduloAltaDisponible;
+  document.querySelectorAll('#alta-mis-solicitudes button').forEach(b => {
+    b.disabled = b.id === 'alta-actualizar' ? cargandoAltasUsuario || Boolean(escrituraAltaUsuario) : bloqueado;
+  });
+}
+function reiniciarEditorAlta() {
+  versionEditorAlta++;
+  borradorAltaId = null;
+  ubicacionRegistro = null;
+  document.getElementById('form-registro-negocio')?.reset();
+  const actividades = document.getElementById('alta-actividades-lista');
+  if (actividades) actividades.innerHTML = htmlActividadesAlta(catalogoAltasUsuario);
+  const titulo = document.getElementById('alta-editor-titulo');
+  if (titulo) titulo.textContent = 'Nueva solicitud';
+  mostrarErroresRegistro({});
+  actualizarTextoUbicacionRegistro();
+  actualizarCoberturaAlta();
+}
+function limpiarSesionAlta() {
+  consultaAltasUsuario++;
+  generacionSesionAlta++;
+  usuarioFormularioAlta = currentUser?.id ?? null;
+  catalogoAltasUsuario = [];
+  solicitudesAltaUsuario = [];
+  moduloAltaDisponible = false;
+  cargandoAltasUsuario = false;
+  escrituraAltaUsuario = null;
+  for (const id of ['alta-actividades-lista', 'alta-solicitudes-lista', 'alta-modulo-aviso']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '';
+  }
+  reiniciarEditorAlta();
+  prepararFormularioSesion('form-registro-negocio', 'registro-negocio-aviso');
+  document.getElementById('alta-mis-solicitudes')?.classList.toggle('hidden', !currentUser?.id);
+  bloquearControlesAlta();
+}
+function errorAltaUsuario(error) {
+  if (esModuloAltaNoDisponible(error)) {
+    moduloAltaDisponible = false;
+    document.getElementById('alta-modulo-aviso').textContent = AVISO_ALTA_NO_DISPONIBLE;
+    document.getElementById('alta-solicitudes-lista').textContent = '';
+    solicitudesAltaUsuario = [];
+    bloquearControlesAlta();
+  } else {
+    const mensaje = error?.message || 'No se pudo completar la solicitud. Intenta de nuevo.';
+    document.getElementById('registro-negocio-errores').textContent = mensaje;
+    showToast(mensaje, 'warning');
+  }
+}
+export async function cargarSolicitudesAlta() {
+  if (usuarioFormularioAlta !== (currentUser?.id ?? null)) limpiarSesionAlta();
+  const usuarioId = currentUser?.id ?? null;
+  const generacion = generacionSesionAlta;
+  const consulta = ++consultaAltasUsuario;
+  const vigente = () => consulta === consultaAltasUsuario && generacion === generacionSesionAlta && usuarioId === (currentUser?.id ?? null);
+  cargandoAltasUsuario = true;
+  bloquearControlesAlta();
+  document.getElementById('alta-modulo-aviso').textContent = 'Cargando solicitudes…';
+  const contenedor = document.getElementById('alta-solicitudes-lista');
+  contenedor.onclick = manejarAccionAltaUsuario;
+  document.getElementById('alta-mis-solicitudes')?.classList.toggle('hidden', !usuarioId);
+  try {
+    const consultas = [supabaseClient.from('actividades_comerciales')
+      .select('clave,nombre,destino,regulada,requisitos,activa,orden').eq('activa', true).order('orden').order('clave')];
+    if (usuarioId) consultas.push(supabaseClient.from('solicitudes_alta_comercial')
+      .select(COLUMNAS_SOLICITUD_ALTA).eq('solicitante_id', usuarioId).order('creada_en', { ascending: false }));
+    const resultados = await Promise.allSettled(consultas);
+    if (!vigente()) return;
+    const errores = resultados.map(r => r.status === 'rejected' ? r.reason : r.value.error).filter(Boolean);
+    if (errores.length) throw errores.find(esModuloAltaNoDisponible) ?? errores[0];
+    const catalogo = resultados[0].value.data ?? [];
+    const solicitudes = resultados[1]?.value.data ?? [];
+    let historial = [];
+    if (solicitudes.length) {
+      const resultado = await supabaseClient.from('historial_alta_comercial')
+        .select('id,solicitud_id,estado_anterior,estado_nuevo,motivo,ocurrido_en')
+        .in('solicitud_id', solicitudes.map(s => s.id)).order('id');
+      if (!vigente()) return;
+      if (resultado.error) throw resultado.error;
+      historial = resultado.data ?? [];
+    }
+    const seleccionadas = actividadesMarcadasAlta();
+    catalogoAltasUsuario = catalogo;
+    solicitudesAltaUsuario = solicitudes.map(s => ({ ...s, historial: historial.filter(h => String(h.solicitud_id) === String(s.id)) }));
+    document.getElementById('alta-actividades-lista').innerHTML = htmlActividadesAlta(catalogo, seleccionadas);
+    contenedor.innerHTML = htmlMisSolicitudesAltas(solicitudesAltaUsuario, catalogo);
+    document.getElementById('alta-modulo-aviso').textContent = '';
+    moduloAltaDisponible = true;
+    actualizarCoberturaAlta();
+  } catch (error) {
+    if (!vigente()) return;
+    moduloAltaDisponible = false;
+    contenedor.textContent = '';
+    document.getElementById('alta-modulo-aviso').textContent = '';
+    errorAltaUsuario(error);
+  } finally {
+    if (vigente()) { cargandoAltasUsuario = false; bloquearControlesAlta(); }
+  }
+}
+function actividadesMarcadasAlta() {
+  return [...document.querySelectorAll('#reg-neg-actividades input:checked')].map(input => input.value);
+}
+export function actualizarCoberturaAlta() {
+  const requiere = requiereCoberturaAlta(actividadesMarcadasAlta(), catalogoAltasUsuario);
+  const contenedor = document.getElementById('alta-radio-contenedor');
+  if (contenedor) contenedor.hidden = !requiere;
+  const input = document.getElementById('reg-neg-radio');
+  if (input) { input.required = requiere; input.disabled = !requiere; }
+}
 function actualizarTextoUbicacionRegistro() {
   const el = document.getElementById('reg-neg-ubicacion-texto');
-  if (!el) return;
-  el.textContent = ubicacionRegistro
+  if (el) el.textContent = ubicacionRegistro
     ? `📍 ${ubicacionRegistro.lat.toFixed(5)}, ${ubicacionRegistro.lng.toFixed(5)}`
     : 'Sin ubicación: usa tu GPS o elige un punto en el mapa.';
 }
-
-/** Fija la ubicación del negocio con el GPS del navegador. */
 export async function usarGPSRegistroNegocio() {
+  if (!currentUser?.id || escrituraAltaUsuario || !moduloAltaDisponible) return;
+  const usuarioId = currentUser.id, generacion = generacionSesionAlta, editor = versionEditorAlta;
   const origen = await obtenerCoordenadasCliente({ solicitarPermiso: true });
+  if (generacion !== generacionSesionAlta || usuarioId !== currentUser?.id || editor !== versionEditorAlta) return;
   if (!origen || origen.fuente !== 'gps') {
     showToast('No pudimos obtener tu GPS. Elige el punto en el mapa.', 'warning');
     return;
@@ -2202,81 +2336,117 @@ export async function usarGPSRegistroNegocio() {
   ubicacionRegistro = { lat: origen.lat, lng: origen.lng };
   actualizarTextoUbicacionRegistro();
 }
-
-/** Fija la ubicación del negocio eligiendo un punto en el mapa. */
 export async function elegirUbicacionNegocioEnMapa() {
+  if (!currentUser?.id || escrituraAltaUsuario || !moduloAltaDisponible) return;
+  const usuarioId = currentUser.id, generacion = generacionSesionAlta, editor = versionEditorAlta;
   cerrarDialogo('registro-negocio-modal');
   await abrirMapaEcosistema();
+  if (generacion !== generacionSesionAlta || usuarioId !== currentUser?.id || editor !== versionEditorAlta) return;
   const punto = await seleccionarPuntoEnMapa({ titulo: 'Toca la ubicación de tu negocio' });
+  if (generacion !== generacionSesionAlta || usuarioId !== currentUser?.id || editor !== versionEditorAlta) return;
   cerrarDialogo('ecosystem-map-modal');
   if (punto) ubicacionRegistro = punto;
   actualizarTextoUbicacionRegistro();
   abrirDialogo('registro-negocio-modal');
 }
-
-/** Lee el formulario de registro. */
 function leerFormularioRegistro() {
-  const valor = (id) => document.getElementById(id)?.value ?? '';
-  const marcado = (id) => document.getElementById(id)?.checked === true;
-  return {
-    nombre: valor('reg-neg-nombre'),
-    tipo: valor('reg-neg-tipo'),
-    especialidades: valor('reg-neg-especialidades'),
-    direccion: valor('reg-neg-direccion'),
-    telefono: valor('reg-neg-telefono'),
-    horario: valor('reg-neg-horario'),
-    abierto24h: marcado('reg-neg-24h'),
-    movil: marcado('reg-neg-movil'),
-    recibePiezas: marcado('reg-neg-piezas'),
-    tarifaBase: valor('reg-neg-tarifa'),
-    costoPorKm: valor('reg-neg-costo-km'),
-    lat: ubicacionRegistro ? ubicacionRegistro.lat : null,
-    lng: ubicacionRegistro ? ubicacionRegistro.lng : null,
-  };
+  const datos = {};
+  for (const [campo, id] of Object.entries(CAMPOS_ALTA)) datos[campo] = document.getElementById(id)?.value ?? '';
+  return { ...datos, actividades: actividadesMarcadasAlta(), latitud: ubicacionRegistro?.lat ?? null, longitud: ubicacionRegistro?.lng ?? null };
 }
-
-/** Muestra los errores junto a cada campo (aria-invalid + mensaje). */
 function mostrarErroresRegistro(errores) {
-  const campos = {
-    nombre: 'reg-neg-nombre', tipo: 'reg-neg-tipo', direccion: 'reg-neg-direccion', telefono: 'reg-neg-telefono',
-    tarifaBase: 'reg-neg-tarifa', costoPorKm: 'reg-neg-costo-km', especialidades: 'reg-neg-especialidades', horario: 'reg-neg-horario',
-  };
-  for (const [clave, id] of Object.entries(campos)) {
-    const input = document.getElementById(id);
-    if (input) input.setAttribute('aria-invalid', String(Boolean(errores[clave])));
+  for (const [campo, id] of Object.entries(CAMPOS_ALTA)) {
+    document.getElementById(id)?.setAttribute('aria-invalid', String(Boolean(errores[campo])));
+    const mensaje = document.getElementById(`alta-error-${campo}`);
+    if (mensaje) mensaje.textContent = errores[campo] ?? '';
   }
   const resumen = document.getElementById('registro-negocio-errores');
-  if (resumen) resumen.textContent = Object.values(errores).join(' ');
+  if (resumen) resumen.textContent = Object.keys(errores).length ? 'Revisa los campos marcados.' : '';
 }
-
-/** Registra el negocio en establecimientos_servicio, pendiente de verificación. */
-export async function registrarNegocio(event) {
-  if (event && event.preventDefault) event.preventDefault();
-  if (!currentUser) { showToast('Inicia sesión para registrar tu negocio.', 'warning'); return; }
-  const { valido, errores, payload } = validarRegistroNegocio(leerFormularioRegistro());
-  mostrarErroresRegistro(errores);
-  if (!valido) { showToast('Revisa los campos marcados.', 'warning'); return; }
-
-  const boton = document.getElementById('btn-registrar-negocio');
-  if (boton) boton.disabled = true;
-  const fila = { ...payload, propietario_id: currentUser.id, activo: true, verificado: false, calificacion_promedio: 0, total_resenas: 0 };
-  let { error } = await supabaseClient.from('establecimientos_servicio').insert([fila]);
-  // Sin la columna verificado (migración pendiente): queda inactivo hasta revisión manual.
-  if (error && (error.code === 'PGRST204' || error.code === '42703') && String(error.message).includes('verificado')) {
-    const { verificado, ...sinVerificado } = fila;
-    ({ error } = await supabaseClient.from('establecimientos_servicio').insert([{ ...sinVerificado, activo: false }]));
+export function nuevaSolicitudAlta() {
+  if (escrituraAltaUsuario || cargandoAltasUsuario || !moduloAltaDisponible) return;
+  reiniciarEditorAlta();
+  document.getElementById('reg-neg-nombre')?.focus();
+}
+function editarSolicitudAlta(s) {
+  versionEditorAlta++;
+  borradorAltaId = s.id;
+  for (const [campo, id] of Object.entries(CAMPOS_ALTA)) {
+    if (['actividades', 'ubicacion'].includes(campo)) continue;
+    document.getElementById(id).value = s[campo] ?? '';
   }
-  if (boton) boton.disabled = false;
-  if (error) {
-    showToast(esErrorPermisos(error)
-      ? 'El registro de negocios se habilita al aplicar la migración de la Fase 4.'
-      : `No se pudo registrar el negocio: ${error.message}`, 'error', 6000);
+  document.getElementById('alta-actividades-lista').innerHTML = htmlActividadesAlta(catalogoAltasUsuario, s.actividades);
+  ubicacionRegistro = s.latitud != null && s.longitud != null ? { lat: Number(s.latitud), lng: Number(s.longitud) } : null;
+  document.getElementById('alta-editor-titulo').textContent = `Editar borrador #${s.id}`;
+  actualizarCoberturaAlta();
+  actualizarTextoUbicacionRegistro();
+  mostrarErroresRegistro({});
+  document.getElementById('reg-neg-nombre')?.focus();
+}
+async function manejarAccionAltaUsuario(event) {
+  if (!currentUser?.id || escrituraAltaUsuario || cargandoAltasUsuario || !moduloAltaDisponible) return;
+  const boton = event.target.closest('[data-alta-accion]');
+  const tarjeta = boton?.closest('[data-alta-id]');
+  const s = solicitudesAltaUsuario.find(s => String(s.id) === tarjeta?.dataset.altaId);
+  const accion = boton?.dataset.altaAccion;
+  if (!s || !accionesAlta(s.estado).includes(accion)) return;
+  if (accion === 'editar' || accion === 'enviar') {
+    editarSolicitudAlta(s);
+    if (accion === 'enviar') await registrarNegocio(event);
     return;
   }
-  document.getElementById('form-registro-negocio')?.reset();
-  ubicacionRegistro = null;
-  cerrarRegistroNegocio();
-  showToast('¡Negocio registrado! Aparecerá en el mapa cuando lo verifiquemos.', 'success', 5000);
+  const usuarioId = currentUser.id, generacion = generacionSesionAlta;
+  const escritura = escrituraAltaUsuario = Symbol();
+  bloquearControlesAlta();
+  try {
+    const { error } = await supabaseClient.rpc('alta_retirar', { p_id: s.id });
+    if (generacion !== generacionSesionAlta || usuarioId !== currentUser?.id) return;
+    if (error) throw error;
+    await cargarSolicitudesAlta();
+  } catch (error) {
+    if (generacion === generacionSesionAlta && usuarioId === currentUser?.id) errorAltaUsuario(error);
+  } finally {
+    if (escrituraAltaUsuario === escritura) { escrituraAltaUsuario = null; bloquearControlesAlta(); }
+  }
+}
+export async function registrarNegocio(event, borrador = false) {
+  event?.preventDefault();
+  if (!currentUser?.id) { prepararFormularioSesion('form-registro-negocio', 'registro-negocio-aviso'); return; }
+  if (escrituraAltaUsuario || cargandoAltasUsuario || !moduloAltaDisponible) return;
+  const { valido, errores, payload } = validarSolicitudAlta(leerFormularioRegistro(), catalogoAltasUsuario, { borrador });
+  mostrarErroresRegistro(errores);
+  if (!valido) {
+    document.getElementById(CAMPOS_ALTA[Object.keys(errores)[0]])?.focus();
+    return;
+  }
+  const usuarioId = currentUser.id, generacion = generacionSesionAlta;
+  const vigente = () => generacion === generacionSesionAlta && usuarioId === currentUser?.id;
+  const escritura = escrituraAltaUsuario = Symbol();
+  bloquearControlesAlta();
+  let guardado = false;
+  try {
+    const { data, error } = await supabaseClient.rpc('alta_guardar_borrador', { p_id: borradorAltaId, p_datos: payload });
+    if (!vigente()) return;
+    if (error) throw error;
+    borradorAltaId = data;
+    guardado = true;
+    document.getElementById('alta-editor-titulo').textContent = `Editar borrador #${data}`;
+    if (!borrador) {
+      const resultado = await supabaseClient.rpc('alta_enviar', { p_id: data });
+      if (!vigente()) return;
+      if (resultado.error) throw resultado.error;
+      reiniciarEditorAlta();
+    }
+    showToast(borrador ? 'Borrador guardado.' : 'Solicitud enviada a revisión.', 'success');
+    await cargarSolicitudesAlta();
+  } catch (error) {
+    if (!vigente()) return;
+    // Si enviar falla, el ID guardado permite corregir y reintentar sin crear otra solicitud.
+    if (guardado && !esModuloAltaNoDisponible(error)) await cargarSolicitudesAlta();
+    if (vigente()) errorAltaUsuario(error);
+  } finally {
+    if (escrituraAltaUsuario === escritura) { escrituraAltaUsuario = null; bloquearControlesAlta(); }
+  }
 }
 
 /** Copia el valor de la estrella marcada a data-valor para el resaltado visual. */

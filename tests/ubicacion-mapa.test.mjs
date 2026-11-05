@@ -154,12 +154,13 @@ async function conMapaAislado({ preferencia, direcciones = [], gps, gpsError = n
     readFile(join(RAIZ, 'logistics-core.js'), 'utf8'),
   ]);
   const adaptadorMjs = fuenteAdaptador.replace(
-    /\.\/(app|auth|logistics-core|config-publica|ui-motion)\.js/g,
+    /\.\/(app|auth|logistics-core|alta-comercial-core|config-publica|ui-motion)\.js/g,
     './$1.mjs',
   );
   await Promise.all([
     writeFile(join(temporal, 'logistics-ecosystem.mjs'), adaptadorMjs),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
+    writeFile(join(temporal, 'alta-comercial-core.mjs'), await readFile(join(RAIZ, 'alta-comercial-core.js'), 'utf8')),
     writeFile(join(temporal, 'app.mjs'), [
       'const filas = globalThis.__AUTOTECH_FILAS_SIMULADAS__;',
       'function consulta(tabla) {',

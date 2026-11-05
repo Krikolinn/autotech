@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContext, Script } from 'node:vm';
 import * as nucleoReal from '../logistics-core.js';
+import * as altaReal from '../alta-comercial-core.js';
 
 import {
   MAX_EDAD_GPS_MS,
@@ -357,6 +358,7 @@ function crearAdaptadorManualSimulado(guardado = MANUAL_PREVIO_SIMULADO) {
   };
   const dependencias = {
     './logistics-core.js': nucleoReal,
+    './alta-comercial-core.js': altaReal,
     './app.js': { supabaseClient, showToast() {} },
     './auth.js': { currentUser: null },
     './config-publica.js': { CONFIG_MAPAS: { claveApi: '' } },

@@ -902,6 +902,8 @@
         </button>
       </div>
 
+      <button type="button" id="btn-mi-negocio" class="btn-secondary px-4 py-2 rounded-xl mb-4" onclick="window.AuthModule.toggleAccountModal(); window.LogisticsModule.abrirRegistroNegocio()">Mi negocio en AutoTech</button>
+
       <!-- TAB CONTENT: PEDIDOS -->
       <div id="tab-content-pedidos" class="tab-content">
         <div class="mb-4">
@@ -1247,7 +1249,7 @@
 
       <div class="flex flex-wrap justify-between items-center gap-3 mt-4 pt-4 border-t border-white/6">
         <button type="button" id="btn-abrir-registro-negocio" onclick="window.LogisticsModule.abrirRegistroNegocio()" class="btn-secondary px-4 py-2 rounded-xl text-xs font-bold text-zinc-200">
-          🏪 ¿Tienes un taller, vulcanizadora o grúa? Registra tu negocio
+          🏪 ¿Vendes refacciones u ofreces servicios? Solicita el alta de tu negocio
         </button>
         <button type="button" id="btn-mapa-auxilio" onclick="window.LogisticsModule.irAAuxilioVial()" class="btn-primary px-4 py-2 rounded-xl text-xs font-bold text-white">
           🛟 Ir a los 3 caminos de Auxilio Vial
@@ -1295,72 +1297,47 @@
   <!-- ── MODAL: REGISTRO DE NEGOCIOS ── -->
   <div id="registro-negocio-modal" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto"
     role="dialog" aria-modal="true" aria-labelledby="registro-negocio-titulo">
-    <div class="modal-panel rounded-3xl w-full max-w-lg relative shadow-2xl p-6 my-8">
+    <div class="modal-panel rounded-3xl w-full max-w-lg relative shadow-2xl p-6 my-8 max-h-[90vh] overflow-y-auto">
       <button type="button" onclick="window.LogisticsModule.cerrarRegistroNegocio()" aria-label="Cerrar registro"
         class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
-      <h2 id="registro-negocio-titulo" class="text-base font-black text-white pr-10">🏪 Registra tu negocio</h2>
-      <p class="text-zinc-500 text-xs mb-4">Talleres, eléctricos, vulcanizadoras y grúas. Aparecerás en el mapa al verificarte.</p>
-
-      <p id="registro-negocio-aviso" class="hidden text-xs text-zinc-400 p-3 rounded-xl" style="background:rgba(255,255,255,0.03);">
-        <button type="button" class="text-orange-400 font-bold underline" onclick="window.LogisticsModule.cerrarRegistroNegocio(); window.AuthModule.toggleAuthModal('login')">Inicia sesión</button> para registrar tu negocio.
+      <h2 id="registro-negocio-titulo" class="text-base font-black text-white pr-10">Solicita el alta de tu negocio</h2>
+      <p class="text-xs text-zinc-400 my-4">Enviar la solicitud no publica tu negocio ni te da permisos. AutoTech verificará tu identidad, tu relación con el negocio, la ubicación, las actividades, la cobertura y los permisos que apliquen. No adjuntes documentos ni datos personales sensibles por aquí; te contactaremos.</p>
+      <p class="text-xs text-zinc-400 mb-4">Sigues pudiendo comprar y pedir auxilio.</p>
+      <p id="registro-negocio-aviso" class="hidden text-sm">
+        <button type="button" class="text-orange-400 underline" onclick="window.LogisticsModule.cerrarRegistroNegocio(); window.AuthModule.toggleAuthModal('login')">Inicia sesión</button> para solicitar el alta de tu negocio.
       </p>
+      <p id="alta-modulo-aviso" role="status" aria-live="polite" class="text-sm my-3"></p>
       <form id="form-registro-negocio" class="space-y-3" onsubmit="window.LogisticsModule.registrarNegocio(event)" novalidate>
-        <div>
-          <label for="reg-neg-nombre" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Nombre del negocio *</label>
-          <input type="text" id="reg-neg-nombre" maxlength="120" required class="search-input w-full px-3 py-2 rounded-xl text-sm">
+      <fieldset id="alta-form-campos" class="space-y-3">
+        <legend id="alta-editor-titulo" class="font-bold">Nueva solicitud</legend>
+        <div><label for="reg-neg-nombre" class="block text-xs text-zinc-400">Nombre comercial *</label><input type="text" maxlength="120" id="reg-neg-nombre" required class="search-input w-full px-3 py-2 rounded-xl" aria-describedby="alta-error-nombre_comercial"><p id="alta-error-nombre_comercial" class="text-xs text-orange-400" aria-live="polite"></p></div>
+        <fieldset id="reg-neg-actividades" aria-describedby="alta-error-actividades" onchange="window.LogisticsModule.actualizarCoberturaAlta()"><legend>Actividades *</legend><div id="alta-actividades-lista"></div></fieldset>
+        <p id="alta-error-actividades" class="text-xs text-orange-400" aria-live="polite"></p>
+        <div><label for="reg-neg-relacion" class="block text-xs text-zinc-400">Relación con el negocio *</label><select required id="reg-neg-relacion" class="select-control w-full px-3 py-2 rounded-xl" aria-describedby="alta-error-relacion_negocio"><option value="">Selecciona</option><option value="propietario">Propietario</option><option value="representante_legal">Representante legal</option><option value="encargado_autorizado">Encargado autorizado</option></select><p id="alta-error-relacion_negocio" class="text-xs text-orange-400" aria-live="polite"></p></div>
+        <div><label for="reg-neg-telefono" class="block text-xs text-zinc-400">Teléfono de contacto (10 dígitos) *</label><input type="tel" inputmode="numeric" maxlength="20" id="reg-neg-telefono" required class="search-input w-full px-3 py-2 rounded-xl" aria-describedby="alta-error-telefono_contacto"><p id="alta-error-telefono_contacto" class="text-xs text-orange-400" aria-live="polite"></p></div>
+        <div><label for="reg-neg-direccion" class="block text-xs text-zinc-400">Dirección *</label><input type="text" maxlength="300" id="reg-neg-direccion" required class="search-input w-full px-3 py-2 rounded-xl" aria-describedby="alta-error-direccion"><p id="alta-error-direccion" class="text-xs text-orange-400" aria-live="polite"></p></div>
+        <div><label for="reg-neg-descripcion" class="block text-xs text-zinc-400">Descripción (opcional)</label><textarea id="reg-neg-descripcion" maxlength="1000" class="search-input w-full px-3 py-2 rounded-xl" aria-describedby="alta-error-descripcion"></textarea><p id="alta-error-descripcion" class="text-xs text-orange-400" aria-live="polite"></p></div>
+        <div id="alta-radio-contenedor" hidden><label for="reg-neg-radio" class="block text-xs text-zinc-400">Radio de cobertura en km (1–100) *</label>
+          <input id="reg-neg-radio" type="number" min="1" max="100" step="any" class="search-input w-full px-3 py-2 rounded-xl" aria-describedby="alta-error-radio_cobertura_km">
+          <p id="alta-error-radio_cobertura_km" class="text-xs text-orange-400" aria-live="polite"></p>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="reg-neg-tipo" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Tipo *</label>
-            <select id="reg-neg-tipo" required class="select-control w-full px-3 py-2 rounded-xl text-sm">
-              <option value="taller_mecanico" class="bg-zinc-900">Taller mecánico</option>
-              <option value="electrico_automotriz" class="bg-zinc-900">Eléctrico automotriz</option>
-              <option value="vulcanizadora" class="bg-zinc-900">Vulcanizadora</option>
-              <option value="grua" class="bg-zinc-900">Grúa</option>
-            </select>
-          </div>
-          <div>
-            <label for="reg-neg-telefono" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Teléfono (10 dígitos) *</label>
-            <input type="tel" id="reg-neg-telefono" inputmode="numeric" required class="search-input w-full px-3 py-2 rounded-xl text-sm">
-          </div>
-        </div>
-        <div>
-          <label for="reg-neg-direccion" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Dirección *</label>
-          <input type="text" id="reg-neg-direccion" maxlength="250" required class="search-input w-full px-3 py-2 rounded-xl text-sm">
-        </div>
-        <div>
-          <label for="reg-neg-especialidades" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Especialidades</label>
-          <input type="text" id="reg-neg-especialidades" maxlength="300" placeholder="Frenos, suspensión, escáner..." class="search-input w-full px-3 py-2 rounded-xl text-sm">
-        </div>
-        <div>
-          <label for="reg-neg-horario" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Horario</label>
-          <input type="text" id="reg-neg-horario" maxlength="120" placeholder="Lun-Sáb 9:00-19:00" class="search-input w-full px-3 py-2 rounded-xl text-sm">
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="reg-neg-tarifa" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Tarifa base / banderazo ($) *</label>
-            <input type="number" id="reg-neg-tarifa" min="0" step="10" value="0" class="search-input w-full px-3 py-2 rounded-xl text-sm">
-          </div>
-          <div>
-            <label for="reg-neg-costo-km" class="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">Costo por km ($) *</label>
-            <input type="number" id="reg-neg-costo-km" min="0" step="1" value="0" class="search-input w-full px-3 py-2 rounded-xl text-sm">
-          </div>
-        </div>
-        <div class="flex flex-col gap-1.5 text-xs text-zinc-300">
-          <label class="flex items-center gap-2"><input type="checkbox" id="reg-neg-24h"> 🔥 Abierto 24 horas</label>
-          <label class="flex items-center gap-2"><input type="checkbox" id="reg-neg-movil"> 🚐 Servicio móvil (voy hasta el cliente)</label>
-          <label class="flex items-center gap-2"><input type="checkbox" id="reg-neg-piezas"> 📦 Recibo refacciones de AutoTech</label>
-        </div>
-        <div class="p-3 rounded-xl space-y-2" style="background:rgba(255,255,255,0.03);">
-          <p id="reg-neg-ubicacion-texto" class="text-[11px] text-zinc-400" aria-live="polite">Sin ubicación: usa tu GPS o elige un punto en el mapa.</p>
-          <div class="flex gap-2">
-            <button type="button" class="dir-btn" onclick="window.LogisticsModule.usarGPSRegistroNegocio()">📍 Usar mi GPS</button>
-            <button type="button" class="dir-btn" onclick="window.LogisticsModule.elegirUbicacionNegocioEnMapa()">🗺️ Elegir en el mapa</button>
-          </div>
-        </div>
-        <p id="registro-negocio-errores" class="text-[11px] text-red-400" aria-live="assertive"></p>
-        <button type="submit" id="btn-registrar-negocio" class="btn-primary w-full text-white font-bold py-2.5 rounded-xl text-sm">Registrar negocio</button>
+        <fieldset id="reg-neg-ubicacion" class="p-3 rounded-xl" aria-describedby="alta-error-ubicacion"><legend>Ubicación *</legend>
+          <p id="reg-neg-ubicacion-texto" class="text-xs text-zinc-400" aria-live="polite">Sin ubicación: usa tu GPS o elige un punto en el mapa.</p>
+          <button type="button" class="dir-btn" onclick="window.LogisticsModule.usarGPSRegistroNegocio()">📍 Usar mi GPS</button>
+          <button type="button" class="dir-btn" onclick="window.LogisticsModule.elegirUbicacionNegocioEnMapa()">🗺️ Elegir en el mapa</button>
+        </fieldset>
+        <p id="alta-error-ubicacion" class="text-xs text-orange-400" aria-live="polite"></p>
+        <p id="registro-negocio-errores" class="text-xs text-orange-400" role="status" aria-live="polite"></p>
+        <button type="button" id="btn-guardar-alta" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.LogisticsModule.registrarNegocio(event, true)">Guardar borrador</button>
+        <button type="submit" id="btn-registrar-negocio" class="btn-primary px-3 py-2 rounded-xl">Enviar a revisión</button>
+      </fieldset>
       </form>
+      <section id="alta-mis-solicitudes" class="hidden mt-6">
+        <h3 class="font-bold">Mis solicitudes</h3>
+        <button type="button" id="alta-nueva" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.LogisticsModule.nuevaSolicitudAlta()">Nueva solicitud</button>
+        <button type="button" id="alta-actualizar" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.LogisticsModule.cargarSolicitudesAlta()">Actualizar</button>
+        <div id="alta-solicitudes-lista" aria-live="polite"></div>
+      </section>
     </div>
   </div>
 
@@ -1478,6 +1455,19 @@
         <button id="erp-tab-btn-ventas" class="erp-tab" onclick="window.ERPModule?.switchERPTab('ventas')">Ventas y comisiones</button>
         <button id="erp-tab-btn-horario" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('horario')">Horario</button>
         <button id="erp-tab-btn-personal" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
+        <button id="erp-tab-btn-altas" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('altas')">Altas comerciales</button>
+      </div>
+
+      <div id="erp-tab-altas" class="erp-tab-content hidden">
+        <h3 class="font-bold mb-3">Altas comerciales</h3>
+        <label for="erp-altas-estado">Estado</label>
+        <select id="erp-altas-estado" class="select-control px-3 py-2 rounded-xl" onchange="window.ERPModule?.cargarAltasERP()">
+          <option value="pendientes">Enviada + En revisión</option><option value="todas">Todas</option>
+          <option value="borrador">Borrador</option><option value="enviada">Enviada</option><option value="en_revision">En revisión</option>
+          <option value="aprobada">Aprobada</option><option value="rechazada">Rechazada</option><option value="suspendida">Suspendida</option><option value="revocada">Revocada</option>
+        </select>
+        <button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.ERPModule?.cargarAltasERP()">Actualizar</button>
+        <div id="erp-altas-lista" aria-live="polite"></div>
       </div>
 
       <!-- Tab Content: Dashboard -->

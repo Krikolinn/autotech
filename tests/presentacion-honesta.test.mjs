@@ -92,3 +92,14 @@ test('[fuentes] sin fotos de stock, sin «Llegada estimada» y precio de catálo
   assert.match(app, /getPrecioFormateado\(\) \{\s*return formatearMXN\(precioConIva\(this\.precio\)\);/);
   assert.match(app, /Precio final · IVA incluido/);
 });
+
+test('[presentación] solicitar alta no promete publicación ni permisos y desaconseja datos sensibles', () => {
+  const html = leer('index.html');
+  for (const texto of ['¿Vendes refacciones u ofreces servicios? Solicita el alta de tu negocio', 'Mi negocio en AutoTech',
+    'Enviar la solicitud no publica tu negocio ni te da permisos.', 'No adjuntes documentos ni datos personales sensibles por aquí; te contactaremos.',
+    'Sigues pudiendo comprar y pedir auxilio.', 'Guardar borrador', 'Enviar a revisión', 'Mis solicitudes', 'Nueva solicitud']) assert.ok(html.includes(texto), texto);
+  assert.doesNotMatch(html + leer('logistics-ecosystem.js'), /¡Negocio registrado!|Aparecerás en el mapa al verificarte/);
+  const core = leer('alta-comercial-core.js');
+  assert.ok(core.includes('El alta comercial estará disponible cuando AutoTech habilite este módulo.'));
+  assert.doesNotMatch(core, /Negocio verificado|Negocio certificado/);
+});

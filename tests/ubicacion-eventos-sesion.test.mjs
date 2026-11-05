@@ -130,7 +130,7 @@ function elementoGenerico(id) {
       toggle: (c, f) => { const a = f === undefined ? !clases.has(c) : Boolean(f); if (a) clases.add(c); else clases.delete(c); return a; },
     },
     setAttribute() {}, getAttribute() { return null; }, querySelector() { return null; },
-    querySelectorAll() { return []; }, addEventListener() {}, scrollIntoView() {}, focus() {},
+    querySelectorAll() { return []; }, addEventListener() {}, scrollIntoView() {}, focus() {}, reset() {},
   };
 }
 
@@ -145,8 +145,9 @@ async function conAdaptador({ preferencia, direcciones = [], usuario = { id: 'u-
     readFile(join(RAIZ, 'logistics-core.js'), 'utf8'),
   ]);
   await Promise.all([
-    writeFile(join(temporal, 'logistics-ecosystem.mjs'), fuenteAdaptador.replace(/\.\/(app|auth|logistics-core|config-publica|ui-motion)\.js/g, './$1.mjs')),
+    writeFile(join(temporal, 'logistics-ecosystem.mjs'), fuenteAdaptador.replace(/\.\/(app|auth|logistics-core|alta-comercial-core|config-publica|ui-motion)\.js/g, './$1.mjs')),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
+    writeFile(join(temporal, 'alta-comercial-core.mjs'), await readFile(join(RAIZ, 'alta-comercial-core.js'), 'utf8')),
     writeFile(join(temporal, 'app.mjs'), [
       'function consulta() { return { select() { return this; }, eq() { return this; }, order() { return Promise.resolve({ data: [], error: null }); } }; }',
       'export const supabaseClient = { from() { return consulta(); } };',

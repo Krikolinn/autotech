@@ -133,8 +133,9 @@ async function conMapaAislado({ preferencia }, verificar) {
     readFile(join(RAIZ, 'logistics-core.js'), 'utf8'),
   ]);
   await Promise.all([
-    writeFile(join(temporal, 'logistics-ecosystem.mjs'), fuenteAdaptador.replace(/\.\/(app|auth|logistics-core|config-publica|ui-motion)\.js/g, './$1.mjs')),
+    writeFile(join(temporal, 'logistics-ecosystem.mjs'), fuenteAdaptador.replace(/\.\/(app|auth|logistics-core|alta-comercial-core|config-publica|ui-motion)\.js/g, './$1.mjs')),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
+    writeFile(join(temporal, 'alta-comercial-core.mjs'), await readFile(join(RAIZ, 'alta-comercial-core.js'), 'utf8')),
     writeFile(join(temporal, 'app.mjs'), [
       'const filas = globalThis.__AUTOTECH_FILAS_MANUALES__;',
       'function consulta(tabla) { return { select() { return this; }, eq() { return this; }, order() { return Promise.resolve({ data: filas[tabla] ?? [], error: null }); } }; }',
