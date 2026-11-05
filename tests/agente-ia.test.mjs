@@ -37,6 +37,7 @@ import {
   decodificarVIN,
   construirPedidoTemporal,
   calcularDesglosePedido,
+  resumenPreOrdenParaModelo,
   htmlTarjetaPreOrden,
   recortarHistorial,
   ejecutarCicloAgente,
@@ -52,6 +53,7 @@ import {
 } from '../ai-agent-core.js';
 
 import { paraTodo, gen, crearPRNG } from './helpers/generadores.mjs';
+import { formatearMXN, precioConIva, redondearMoneda } from '../logistics-core.js';
 
 const ETIQUETA_SIMULADA = '[coordenadas simuladas]';
 const SEMILLA_BASE = 0x5a6e7e;
@@ -275,10 +277,10 @@ test('Agente IA: textoPlanoParaChat — quita Markdown (negritas, encabezados, t
   assert.equal(textoPlanoParaChat('Texto normal.'), 'Texto normal.');
 });
 
-test('Agente IA: filtrarFilasAgente — filtro por precio máximo', () => {
+test('Agente IA: filtrarFilasAgente — filtro por precio máximo con IVA', () => {
   const filas = [
-    filaProducto({ id: 1, precio: 500 }),
-    filaProducto({ id: 2, precio: 1500 }),
+    filaProducto({ id: 1, precio: 680 }),
+    filaProducto({ id: 2, precio: 720 }),
   ];
   const resultado = filtrarFilasAgente(filas, { precio_maximo: 800 });
   assert.equal(resultado.length, 1);
@@ -556,19 +558,25 @@ test('Agente IA: evaluarCondicionesPrecio — pieza dentro del tope se aprueba',
   assert.equal(r.aprobados.length, 1);
   assert.equal(r.descartados.length, 0);
   assert.equal(r.aprobados[0].claveParte, 'BAL-001');
+  assert.equal(r.aprobados[0].elegido.costoComparable, precioConIva(680));
+  assert.equal(r.aprobados[0].elegido.costoComparable, 788.80);
 });
 
 test('Agente IA: evaluarCondicionesPrecio — pieza sobre el tope se descarta con alternativa', () => {
   const piezas = [{
     claveParte: 'BAL-001',
     nombre: 'Balatas',
-    candidatos: [{ productoId: 1, precio: 1200, stock: 5, costoEnvio: 80, totalConEnvio: 1280, refaccionariaId: 1, sucursalNombre: 'Sucursal 1' }],
+    candidatos: [{ productoId: 1, precio: 720, stock: 5, costoEnvio: 80, totalConEnvio: 800, refaccionariaId: 1, sucursalNombre: 'Sucursal 1' }],
     cantidad: 1,
   }];
   const r = evaluarCondicionesPrecio(piezas, { precio_maximo: 800 });
   assert.equal(r.descartados.length, 1);
   assert.ok(r.descartados[0].alternativa !== null);
   assert.match(r.descartados[0].motivo, /supera tu tope/);
+  assert.equal(r.descartados[0].alternativa.costoComparable, precioConIva(720));
+  assert.equal(r.descartados[0].alternativa.costoComparable, 835.20);
+  assert.equal(r.descartados[0].motivo,
+    `La opción más barata cuesta ${formatearMXN(precioConIva(720))} por pieza (IVA incl.) y supera tu tope de ${formatearMXN(800)} por ${formatearMXN(35.20)}.`);
 });
 
 test('Agente IA: evaluarCondicionesPrecio — sin stock la pieza se descarta', () => {
@@ -606,10 +614,26 @@ test('Agente IA: evaluarCondicionesPrecio — elige la sucursal más barata y ex
     ],
     cantidad: 1,
   }];
-  // Tres con el mismo total: elige la de menor precio como desempate
+  // Sin incluir envío, elige el menor precio con IVA y explica el ahorro.
   const r = evaluarCondicionesPrecio(piezas, {});
   assert.equal(r.aprobados.length, 1);
   assert.equal(r.aprobados[0].elegido.precio, 620);
+  const ahorroConIva = redondearMoneda(precioConIva(680) - precioConIva(620));
+  assert.equal(r.aprobados[0].ahorro, ahorroConIva);
+  assert.equal(r.aprobados[0].motivo,
+    `Elegida en Sucursal 2 por ser ${formatearMXN(ahorroConIva)} más barata por pieza (IVA incl.) que Sucursal 1.`);
+});
+
+test('Agente IA: evaluarCondicionesPrecio — envío único con IVA para topes por unidad y por cantidad', () => {
+  const piezas = [{ claveParte: 'BUJ', nombre: 'Bujías', cantidad: 2,
+    candidatos: [{ precio: 320.13, stock: 5, costoEnvio: 80, refaccionariaId: 1, sucursalNombre: 'S1' }],
+  }];
+  const totalConIva = precioConIva(320.13 * 2 + 80);
+  const porUnidad = evaluarCondicionesPrecio(piezas, { precio_maximo: 420, incluir_envio: true });
+  assert.equal(porUnidad.aprobados[0].elegido.costoComparable, redondearMoneda(totalConIva / 2));
+  const porCantidad = evaluarCondicionesPrecio(piezas, { precio_maximo: 800, incluir_envio: true, por_unidad: false });
+  assert.equal(porCantidad.descartados[0].alternativa.costoComparable, totalConIva);
+  assert.ok(porCantidad.descartados[0].motivo.includes(`${formatearMXN(totalConIva)} incluyendo envío (IVA incl.)`));
 });
 
 test(`${ETIQUETA_SIMULADA} Agente IA: Property evaluarCondicionesPrecio — aprobados + descartados + sinCotizar = piezas`, () => {
@@ -824,6 +848,115 @@ test(`${ETIQUETA_SIMULADA} Agente IA: calcularDesglosePedido — entrega GPS sin
 });
 
 // ── HTML TARJETA PRE-ORDEN ─────────────────
+
+function preOrdenConEnvioYServicio() {
+  const destino = { tipo: 'gps' };
+  const pedido = {
+    items: [
+      { id: 1, nombre: 'Balatas', precio: 680, cantidad: 1, refaccionariaId: 1, sucursalNombre: 'S1', destino },
+      { id: 2, nombre: 'Bujías', precio: 320.13, cantidad: 2, refaccionariaId: 1, sucursalNombre: 'S1', destino },
+    ],
+    servicios: [{ tipo: 'grua', nombreProveedor: 'Grúas de prueba', tarifaBase: 380, costoPorKm: 20, kmFacturable: 4.2, total: 464 }],
+  };
+  const desglose = calcularDesglosePedido(pedido, {
+    sucursales: [sucursalBasica()],
+    coordenadasGps: { lat: 25.68, lng: -100.32 },
+  });
+  return { id: 'PO-IVA', pedido, desglose };
+}
+
+test(`${ETIQUETA_SIMULADA} Agente IA: resumenPreOrdenParaModelo — líneas, envío y servicio con IVA`, () => {
+  const entrada = preOrdenConEnvioYServicio();
+  const { pedido, desglose } = entrada;
+  const resultado = resumenPreOrdenParaModelo(entrada);
+  assert.equal(desglose.resumen.listoParaPagar, true);
+  assert.ok(Number.isFinite(desglose.subOrdenes[0].costoEnvio));
+  assert.deepEqual(resultado, {
+    pedido_temporal_id: entrada.id,
+    lineas: pedido.items.map((i) => ({
+      nombre: i.nombre, cantidad: i.cantidad, sucursal: 'S1',
+      precioUnitarioConIva: precioConIva(i.precio),
+      importeConIva: precioConIva(i.precio * i.cantidad),
+    })),
+    envios: desglose.subOrdenes.map((s) => ({
+      destino: textoDestinoAgente(s.destino), sucursal: s.sucursalNombre ?? 'S1',
+      km: s.kmFacturable ?? s.distanciaKm ?? null,
+      costoEnvioConIva: precioConIva(s.costoEnvio),
+    })),
+    servicios: [{ tipo: 'grua', proveedor: 'Grúas de prueba', totalConIva: precioConIva(464) }],
+    ivaIncluido: desglose.resumen.iva,
+    granTotal: desglose.resumen.granTotal,
+    listoParaPagar: true,
+    motivos: desglose.resumen.motivos,
+  });
+});
+
+test('Agente IA: resumenPreOrdenParaModelo — sin HTML ni claves de importes sin IVA', () => {
+  const json = JSON.stringify(resumenPreOrdenParaModelo(preOrdenConEnvioYServicio()));
+  assert.ok(!json.includes('<'));
+  assert.doesNotMatch(json, /"(?:precio|subtotalProductos|baseGravable|htmlTarjeta)"\s*:/);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: resumenPreOrdenParaModelo — envío pendiente conserva bloqueo y motivos`, () => {
+  const { id, pedido } = preOrdenConEnvioYServicio();
+  const desglose = calcularDesglosePedido(pedido, { sucursales: [sucursalBasica()], coordenadasGps: null });
+  const resultado = resumenPreOrdenParaModelo({ id, pedido, desglose });
+  assert.equal(resultado.envios[0].costoEnvioConIva, null);
+  assert.equal(resultado.envios[0].km, null);
+  assert.equal(resultado.granTotal, null);
+  assert.equal(resultado.ivaIncluido, null);
+  assert.equal(resultado.listoParaPagar, false);
+  assert.ok(resultado.motivos.length > 0);
+  assert.deepEqual(resultado.motivos, desglose.resumen.motivos);
+});
+
+test('Agente IA: resumenPreOrdenParaModelo — proveedor ausente y distancia sin km facturable', () => {
+  const entrada = preOrdenConEnvioYServicio();
+  delete entrada.pedido.servicios[0].nombreProveedor;
+  delete entrada.desglose.subOrdenes[0].kmFacturable;
+  const resultado = resumenPreOrdenParaModelo(entrada);
+  assert.equal(resultado.servicios[0].proveedor, null);
+  assert.equal(resultado.envios[0].km, entrada.desglose.subOrdenes[0].distanciaKm);
+});
+
+test('Agente IA: resumenPreOrdenParaModelo — ahorra al menos 1,000 bytes frente al resultado con HTML', () => {
+  const entrada = preOrdenConEnvioYServicio();
+  const anterior = {
+    pedido_temporal_id: entrada.id,
+    resumen: entrada.desglose.resumen,
+    htmlTarjeta: htmlTarjetaPreOrden(entrada),
+    listoParaPagar: entrada.desglose.resumen.listoParaPagar,
+  };
+  const ahorro = Buffer.byteLength(JSON.stringify(anterior))
+    - Buffer.byteLength(JSON.stringify(resumenPreOrdenParaModelo(entrada)));
+  assert.ok(ahorro >= 1000, `Ahorro: ${ahorro} bytes`);
+});
+
+test('Agente IA: htmlTarjetaPreOrden — importes con IVA, total fiscal y acciones', () => {
+  const entrada = preOrdenConEnvioYServicio();
+  const html = htmlTarjetaPreOrden(entrada);
+  for (const i of entrada.pedido.items) {
+    assert.ok(html.includes(`<span>${formatearMXN(precioConIva(i.precio * i.cantidad))}</span>`));
+    assert.ok(html.includes(`${formatearMXN(precioConIva(i.precio))} c/u · IVA incl. · En S1`));
+  }
+  assert.ok(html.includes(`<span>${formatearMXN(precioConIva(entrada.desglose.subOrdenes[0].costoEnvio))}</span>`));
+  assert.ok(html.includes(`<span>${formatearMXN(precioConIva(464))}</span>`));
+  assert.ok(html.includes(`Banderazo ${formatearMXN(380)} + 4.2 km × ${formatearMXN(20)} + IVA</small>`));
+  assert.ok(html.includes(`GRAN TOTAL</dt><dd class="preorden__gran-total">${formatearMXN(entrada.desglose.resumen.granTotal)}</dd>`));
+  assert.ok(html.includes('window.AIAgentModule.autorizarPreOrden'));
+  assert.ok(html.includes('window.AIAgentModule.modificarPreOrden'));
+});
+
+test('Agente IA: htmlTarjetaPreOrden — alternativa con IVA y motivo de evaluación', () => {
+  const entrada = preOrdenConEnvioYServicio();
+  entrada.pedido.items[0].claveParte = 'BAL';
+  const html = htmlTarjetaPreOrden({ ...entrada, evaluacion: {
+    aprobados: [{ claveParte: 'BAL', motivo: 'Cumple tu regla' }],
+    descartados: [{ nombre: 'Otra pieza', claveParte: 'OTRA', motivo: 'Supera el tope', alternativa: { precio: 500 } }],
+  } });
+  assert.ok(html.includes('c/u · IVA incl. · Cumple tu regla'));
+  assert.ok(html.includes(`Aceptar alternativa (${formatearMXN(precioConIva(500))})`));
+});
 
 test('Agente IA: htmlTarjetaPreOrden — no incluye mano_obra ni manoObra en el HTML', () => {
   const sucursales = [sucursalBasica({ id: 1 })];

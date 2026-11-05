@@ -75,7 +75,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
         modelo_auto: S('Modelo del vehículo (ej. "Versa").'),
         ano: I('Año del vehículo (ej. 2018).'),
         categoria_id: I('1 Frenos, 2 Suspensión, 3 Motor, 4 Eléctrico, 5 Combustible.'),
-        precio_maximo: N('Precio máximo por pieza, en MXN, antes de envío.'),
+        precio_maximo: N('Máximo por pieza en MXN con IVA incluido (lo que ve el cliente), sin envío.'),
         ordenar_por: S('Criterio de orden.', { enum: [...ORDENES_BUSQUEDA] }),
         destino_tipo: S('Dónde se entregaría, para cotizar el envío. Por defecto el origen elegido por el cliente.', { enum: [...TIPOS_DESTINO_AGENTE] }),
         destino_id: S('Id de la dirección guardada o del taller cuando destino_tipo lo requiere.'),
@@ -97,7 +97,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
             properties: {
               clave_parte: S('Clave de la pieza.'),
               cantidad: I('Piezas solicitadas (≥ 1).'),
-              precio_maximo: N('Tope propio de esta pieza, en MXN; sustituye al de reglas_usuario.'),
+              precio_maximo: N('Tope de pieza en MXN con IVA incluido (lo que ve el cliente); sustituye reglas_usuario.'),
             },
             required: ['clave_parte'],
           },
@@ -105,7 +105,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
         reglas_usuario: {
           type: 'OBJECT',
           properties: {
-            precio_maximo: N('Tope en MXN.'),
+            precio_maximo: N('Tope en MXN con IVA incluido (lo que ve el cliente).'),
             incluir_envio: B('true si el tope incluye el envío ("con todo y envío").'),
             por_unidad: B('true si el tope es por pieza; false si es por el total de la cantidad pedida.'),
           },
@@ -441,7 +441,7 @@ export function filtrarFilasAgente(filas, filtros = {}, precioDe = (f) => Number
       if (rango && (filtros.ano < rango.desde || filtros.ano > rango.hasta)) return false;
     }
     if (Number.isInteger(filtros.categoria_id) && Number(fila.categoria_id) !== filtros.categoria_id) return false;
-    if (Number.isFinite(filtros.precio_maximo) && !(precioDe(fila) <= filtros.precio_maximo)) return false;
+    if (Number.isFinite(filtros.precio_maximo) && !(precioConIva(precioDe(fila)) <= filtros.precio_maximo)) return false;
     return true;
   });
 }
@@ -594,8 +594,8 @@ export function evaluarCondicionesPrecio(piezas, reglas = {}) {
     // Costo comparable: el envío se cobra una vez por sub-orden, no por pieza.
     const costo = (c) => {
       if (conEnvio && c.costoEnvio === null) return null;
-      const piezasTotal = c.precio * cantidad + (conEnvio ? c.costoEnvio : 0);
-      return redondearMoneda(porUnidad ? piezasTotal / cantidad : piezasTotal);
+      const totalConIva = precioConIva(c.precio * cantidad + (conEnvio ? c.costoEnvio : 0));
+      return porUnidad ? redondearMoneda(totalConIva / cantidad) : totalConIva;
     };
     const evaluables = disponibles.map((c) => ({ c, costo: costo(c) }));
     if (evaluables.every((e) => e.costo === null)) {
@@ -611,7 +611,7 @@ export function evaluarCondicionesPrecio(piezas, reglas = {}) {
         claveParte: pieza.claveParte,
         nombre: pieza.nombre,
         cantidad,
-        motivo: `La opción más barata cuesta ${formatearMXN(mejor.costo)} ${etiquetaCosto} y supera tu tope de ${formatearMXN(tope)} por ${formatearMXN(redondearMoneda(mejor.costo - tope))}.`,
+        motivo: `La opción más barata cuesta ${formatearMXN(mejor.costo)} ${etiquetaCosto} (IVA incl.) y supera tu tope de ${formatearMXN(tope)} por ${formatearMXN(redondearMoneda(mejor.costo - tope))}.`,
         alternativa: { ...mejor.c, costoComparable: mejor.costo },
       });
       continue;
@@ -621,7 +621,7 @@ export function evaluarCondicionesPrecio(piezas, reglas = {}) {
     const ahorro = siguiente ? redondearMoneda(siguiente.costo - elegido.costo) : 0;
     const donde = elegido.c.sucursalNombre ?? 'la sucursal disponible';
     const motivo = siguiente && ahorro > 0
-      ? `Elegida en ${donde} por ser ${formatearMXN(ahorro)} más barata ${etiquetaCosto} que ${siguiente.c.sucursalNombre ?? 'la siguiente opción'}.`
+      ? `Elegida en ${donde} por ser ${formatearMXN(ahorro)} más barata ${etiquetaCosto} (IVA incl.) que ${siguiente.c.sucursalNombre ?? 'la siguiente opción'}.`
       : `Elegida en ${donde}: es la opción disponible que cumple ${tope === null ? 'tu pedido' : `tu tope de ${formatearMXN(tope)}`}.`;
     aprobados.push({ claveParte: pieza.claveParte, nombre: pieza.nombre, cantidad, elegido: { ...elegido.c, costoComparable: elegido.costo }, motivo, ahorro });
   }
@@ -876,6 +876,36 @@ export function textoDestinoAgente(destino) {
 
 const NOMBRE_SERVICIO = Object.freeze({ grua: 'Grúa', diagnostico_movil: 'Mecánico móvil', vulcanizadora_movil: 'Vulcanizadora móvil' });
 
+/** Resumen del pedido para el modelo: importes con IVA y sin HTML. */
+export function resumenPreOrdenParaModelo({ id, pedido, desglose }) {
+  const { subOrdenes, resumen } = desglose;
+  return {
+    pedido_temporal_id: id,
+    lineas: (pedido.items ?? []).map((item) => ({
+      nombre: item.nombre,
+      cantidad: item.cantidad,
+      sucursal: item.sucursalNombre,
+      precioUnitarioConIva: precioConIva(item.precio),
+      importeConIva: precioConIva(item.precio * item.cantidad),
+    })),
+    envios: subOrdenes.map((s) => ({
+      destino: textoDestinoAgente(s.destino),
+      sucursal: s.sucursalNombre ?? s.items?.[0]?.sucursalNombre,
+      km: s.kmFacturable ?? s.distanciaKm ?? null,
+      costoEnvioConIva: Number.isFinite(s.costoEnvio) ? precioConIva(s.costoEnvio) : null,
+    })),
+    servicios: (pedido.servicios ?? []).map((s) => ({
+      tipo: s.tipo,
+      proveedor: s.nombreProveedor ?? null,
+      totalConIva: precioConIva(s.total),
+    })),
+    ivaIncluido: resumen.iva,
+    granTotal: resumen.granTotal,
+    listoParaPagar: resumen.listoParaPagar,
+    motivos: resumen.motivos,
+  };
+}
+
 /**
  * HTML (escapado) de la Tarjeta de Pre-Orden (Sección 2.3). Los botones llaman a
  * window.AIAgentModule.autorizarPreOrden / modificarPreOrden / aceptarAlternativa.
@@ -888,24 +918,24 @@ export function htmlTarjetaPreOrden({ id, pedido, desglose, evaluacion = null, e
   const filasPiezas = (pedido.items ?? []).map((i) => `
       <li class="preorden__item">
         <span>${escapeHTML(`${i.cantidad} × ${i.nombre}`)}</span>
-        <span>${escapeHTML(formatearMXN(i.precio * i.cantidad))}</span>
-        <small>${escapeHTML(motivoPorClave.get(i.claveParte) ?? `En ${i.sucursalNombre ?? 'sucursal'}`)}</small>
+        <span>${escapeHTML(formatearMXN(precioConIva(i.precio * i.cantidad)))}</span>
+        <small>${escapeHTML(formatearMXN(precioConIva(i.precio)))} c/u · IVA incl. · ${escapeHTML(motivoPorClave.get(i.claveParte) ?? `En ${i.sucursalNombre ?? 'sucursal'}`)}</small>
       </li>`).join('');
   const filasDescartes = (evaluacion?.descartados ?? []).map((d) => `
       <li class="preorden__item preorden__item--descartado">
         <span>✖ ${escapeHTML(d.nombre)}</span>
         <small>${escapeHTML(d.motivo)}</small>
-        ${d.alternativa ? `<button type="button" class="preorden__btn-alt" onclick="window.AIAgentModule.aceptarAlternativa(${idSeguro}, ${JSON.stringify(String(d.claveParte)).replace(/"/g, '&quot;')})">Aceptar alternativa (${escapeHTML(formatearMXN(d.alternativa.precio))})</button>` : ''}
+        ${d.alternativa ? `<button type="button" class="preorden__btn-alt" onclick="window.AIAgentModule.aceptarAlternativa(${idSeguro}, ${JSON.stringify(String(d.claveParte)).replace(/"/g, '&quot;')})">Aceptar alternativa (${escapeHTML(formatearMXN(precioConIva(d.alternativa.precio)))})</button>` : ''}
       </li>`).join('');
   const filasRutas = subOrdenes.map((s, n) => {
     const km = Number.isFinite(s.distanciaKm) ? ` · ${s.kmFacturable ?? s.distanciaKm} km` : '';
-    const envio = Number.isFinite(s.costoEnvio) ? formatearMXN(s.costoEnvio) : 'pendiente';
+    const envio = Number.isFinite(s.costoEnvio) ? formatearMXN(precioConIva(s.costoEnvio)) : 'pendiente';
     return `<li class="preorden__item"><span>Ruta ${n + 1}: ${escapeHTML(textoDestinoAgente(s.destino))}</span><span>${escapeHTML(envio)}</span>
       <small>${escapeHTML(`Desde ${s.sucursalNombre ?? s.items?.[0]?.sucursalNombre ?? 'sucursal'}${km}`)}${s.motivoBloqueo ? ` · ⚠ ${escapeHTML(s.motivoBloqueo)}` : ''}</small></li>`;
   }).join('');
   const filasServicios = (pedido.servicios ?? []).map((s) => `
-      <li class="preorden__item"><span>${escapeHTML(`${NOMBRE_SERVICIO[s.tipo] ?? 'Servicio'}: ${s.nombreProveedor ?? ''}`)}</span><span>${escapeHTML(formatearMXN(s.total))}</span>
-      <small>${escapeHTML(`Banderazo ${formatearMXN(s.tarifaBase)} + ${s.kmFacturable} km × ${formatearMXN(s.costoPorKm)}`)}</small></li>`).join('');
+      <li class="preorden__item"><span>${escapeHTML(`${NOMBRE_SERVICIO[s.tipo] ?? 'Servicio'}: ${s.nombreProveedor ?? ''}`)}</span><span>${escapeHTML(formatearMXN(precioConIva(s.total)))}</span>
+      <small>${escapeHTML(`Banderazo ${formatearMXN(s.tarifaBase)} + ${s.kmFacturable} km × ${formatearMXN(s.costoPorKm)} + IVA`)}</small></li>`).join('');
   const dinero = (v) => (Number.isFinite(v) ? formatearMXN(v) : 'pendiente');
   const bloqueada = !resumen.listoParaPagar;
   const cerrada = estado !== 'pendiente';
@@ -942,7 +972,7 @@ Reglas:
 1. Nunca inventes precios, stock, distancias, proveedores ni tiempos: obtenlos con las herramientas. No prometas tiempos de llegada.
    Si una búsqueda no devuelve una pieza, di que no está en el catálogo; no la sustituyas por otra ni la supongas.
    Compatibilidad: nunca digas que una pieza "es compatible" o "le queda". Di lo que indica el campo compatibilidad ("según el catálogo, indicada para Versa 2015-2023") y pide año, motor o NIV si falta; recomienda confirmar el número de parte.
-   Al cliente dile siempre precios con IVA incluido (precioConIva, totalConEnvioConIva); precio y costoEnvio son importes sin IVA.
+   Al cliente dile siempre precios con IVA incluido (precioConIva, totalConEnvioConIva); precio y costoEnvio son importes sin IVA. En pedidos usa lineas[].importeConIva, precioUnitarioConIva y granTotal.
    Los negocios y productos cuyo nombre empieza con «DEMO ·» son de demostración: muéstralos, cotízalos y arma pedidos de prueba con ellos con normalidad, y menciona una sola vez que son ficticios.
 2. Para comprar: busca (buscar_refacciones_multirefaccionaria; varias piezas con piezas en UNA llamada), aplica las reglas del cliente (evaluar_condiciones_precio), arma el pedido (armar_pedido_multidestino) y muestra el desglose (calcular_cotizacion_y_desglose).
 3. Tú NO puedes cobrar ni autorizar. La compra solo avanza cuando el cliente pulsa "Autorizar" en la tarjeta. Nunca digas que un pedido está pagado o enviado.

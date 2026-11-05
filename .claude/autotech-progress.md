@@ -19,8 +19,27 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- Tarea: T2 búsqueda agrupada. Responsable: Codex implementó; Claude revisó, corrigió y midió. Estado: commit (ver T2).
-  Plan: `.claude/tareas/T2-busqueda-agrupada.md`. Último commit: e4f99dd.
+- T3 terminada (commit abajo). DECISIÓN DEL USUARIO: no empezar T4 ni más optimizaciones del agente IA. Prioridad:
+  AutoTech 1.0, empezando por refaccionarias, personal y permisos por negocio. Backlog: `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
+
+## T3 (2026-11-04) — pre-orden sin HTML al modelo + IVA en precios por línea y topes — commit
+- Codex implementó (2 rondas: T3 y corrección T3-b vía `codex exec resume <id> -c sandbox_mode="workspace-write"`;
+  tokens acumulados de la sesión: 512k de entrada / 476k en caché, 7.6k de salida). Claude definió el contrato,
+  encontró en revisión el defecto de topes y verificó.
+- Contrato `resumenPreOrdenParaModelo`: lineas (precioUnitarioConIva, importeConIva), envios (costoEnvioConIva), servicios
+  (totalConIva), ivaIncluido, granTotal, listoParaPagar, motivos; sin importes netos ni HTML. Todo con `precioConIva`.
+- La tarjeta HTML vive en `tarjetaDelCiclo` (navegador) y ya no entra al historial; `extraerResultadoHerramienta` eliminada.
+- Tarjeta: líneas, envíos, servicios y alternativa con IVA y «c/u · IVA incl.», como el carrito; el desglose fiscal
+  (bases + IVA = GRAN TOTAL) no cambió.
+- Defecto adicional corregido: `evaluarCondicionesPrecio` y `filtrarFilasAgente` comparaban el tope del cliente con importes
+  netos (720 neto = 835.20 pasaba un tope de 800). Ahora con IVA, igual que el catálogo (app.js:717).
+- Pruebas: 342/342 (8 nuevas; 4 existentes ajustadas a importes con IVA, más estrictas). Parte fija 14,296/14,300 bytes:
+  sin margen; cualquier texto nuevo en herramientas/instrucciones exige recortar otro.
+- Medición: resultados de armar+calcular 1,950 → 1,003 bytes (−947, ~−240 tokens por llamada siguiente y en el historial).
+  En vivo no se pudo cerrar un pedido de 3 piezas: 2 intentos cortados por 429 de 31 s (> 30 s) en la 4.ª llamada (NV-5);
+  además el modelo varió `limite` y añadió `evaluar_condiciones_precio`, así que la comparación en vivo no es controlada.
+  Tarjeta verificada en el chat con datos reales (11×2, 12, 4): 1,577.60 + 475.60 + 2,842.00 = 4,895.20 = granTotal.
+- Carrito intacto, servidor detenido, Supabase sin cambios.
 
 ## T2 (2026-11-04) — búsqueda agrupada de refacciones — commit
 - Codex (workspace-write, effort medium, salida 0; 433k tokens de entrada / 408k en caché, 6.3k de salida):

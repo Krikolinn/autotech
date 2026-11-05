@@ -44,6 +44,7 @@ import {
   decodificarVIN,
   construirPedidoTemporal,
   calcularDesglosePedido,
+  resumenPreOrdenParaModelo,
   htmlTarjetaPreOrden,
   modalidadDeDestino,
 } from './ai-agent-core.js';
@@ -53,6 +54,9 @@ import {
 
 /** Historial de contents de Gemini (role: user | model). */
 let historialContents = [];
+
+/** Última tarjeta generada en el ciclo; su HTML no se envía al modelo. */
+let tarjetaDelCiclo = '';
 
 /** Productos indexados por productoId (string) de la última búsqueda del agente. */
 const productosConocidos = new Map();
@@ -626,7 +630,7 @@ async function ejecutarHerramienta(nombre, args) {
       const id = `po-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       pedidosTemporales.set(id, { id, items, servicios, desglose, estado: 'pendiente', evaluacion: null });
 
-      return { pedido_temporal_id: id, resumen: desglose.resumen, advertencias: errores };
+      return { ...resumenPreOrdenParaModelo({ id, pedido: { items, servicios }, desglose }), advertencias: errores };
     }
 
     // ── 9. calcular_cotizacion_y_desglose ─────────────────────────────────
@@ -644,9 +648,9 @@ async function ejecutarHerramienta(nombre, args) {
       pedido.desglose = desglose;
 
       // Renderizar la Tarjeta de Pre-Orden dentro del chat.
-      const htmlTarjeta = htmlTarjetaPreOrden({ id: pedido.id, pedido, desglose, evaluacion: pedido.evaluacion, estado: pedido.estado });
+      tarjetaDelCiclo = htmlTarjetaPreOrden({ id: pedido.id, pedido, desglose, evaluacion: pedido.evaluacion, estado: pedido.estado });
 
-      return { pedido_temporal_id: pedido.id, resumen: desglose.resumen, htmlTarjeta, listoParaPagar: desglose.resumen.listoParaPagar };
+      return { ...resumenPreOrdenParaModelo({ id: pedido.id, pedido, desglose }), tarjeta: 'mostrada_en_chat' };
     }
 
     // ── 10. ejecutar_cobro_y_despacho ─────────────────────────────────────
@@ -661,12 +665,12 @@ async function ejecutarHerramienta(nombre, args) {
         };
       }
       // Recalcular para asegurar que la tarjeta esté actualizada.
-      const htmlTarjeta = htmlTarjetaPreOrden({ id: pedido.id, pedido, desglose: pedido.desglose, evaluacion: pedido.evaluacion, estado: 'pendiente' });
+      tarjetaDelCiclo = htmlTarjetaPreOrden({ id: pedido.id, pedido, desglose: pedido.desglose, evaluacion: pedido.evaluacion, estado: 'pendiente' });
       return {
         pedido_temporal_id: pedido.id,
         accion: 'esperando_autorizacion',
         mensaje: 'La tarjeta de pre-orden está lista. Solo avanza cuando el cliente pulsa "Autorizar".',
-        htmlTarjeta,
+        tarjeta: 'mostrada_en_chat',
         listoParaPagar: pedido.desglose?.resumen?.listoParaPagar ?? false,
       };
     }
@@ -882,6 +886,7 @@ export async function enviarMensajeAgente() {
   const input = elInput();
   const texto = (input?.value ?? '').trim();
   if (!texto || procesando) return;
+  tarjetaDelCiclo = '';
 
   const usuario = typeof currentUser !== 'undefined' ? currentUser : window.AuthModule?.currentUser;
   if (!usuario) {
@@ -915,7 +920,7 @@ export async function enviarMensajeAgente() {
     historialContents.push({ role: 'user', parts: foto ? [{ text: texto }, { inlineData: { mimeType: foto.mimeType, data: foto.data } }] : [{ text: texto }] });
     historialContents = recortarHistorial(historialContents, MAX_TURNOS_HISTORIAL);
 
-    const { texto: respuesta, contents: nuevoHistorial, llamadas, agotado } = await ejecutarCicloAgente({
+    const { texto: respuesta, contents: nuevoHistorial, agotado } = await ejecutarCicloAgente({
       contents: historialContents,
       // La foto solo viaja en la primera llamada del ciclo: el modelo ya la leyó y la pasó a la
       // herramienta; reenviarla en cada paso cuesta miles de tokens y obliga a usar el modelo con visión.
@@ -942,20 +947,12 @@ export async function enviarMensajeAgente() {
 
     historialContents = quitarImagenesDelHistorial(nuevoHistorial);
 
-    // Buscar si el último resultado de herramienta incluye htmlTarjeta.
-    let htmlTarjeta = '';
-    for (const llamada of llamadas) {
-      // El htmlTarjeta se extrae del resultado de calcular_cotizacion_y_desglose o ejecutar_cobro_y_despacho.
-      const resultado = extraerResultadoHerramienta(nuevoHistorial, llamada.nombre);
-      if (resultado?.htmlTarjeta) { htmlTarjeta = resultado.htmlTarjeta; break; }
-    }
-
     if (indicador) {
       indicador.className = 'chat-bubble-ai mr-6 p-3 rounded-2xl';
       indicador.innerHTML = `
         <span class="block text-[9px] font-black uppercase tracking-wider mb-1 text-orange-500">${escapeHTML(ROL_AGENTE)}</span>
         <span class="text-zinc-200 leading-relaxed text-[11px] whitespace-pre-wrap">${escapeHTML(textoPlanoParaChat(respuesta))}</span>
-        ${htmlTarjeta}`;
+        ${tarjetaDelCiclo}`;
       scrollAlFinal();
     }
 
@@ -983,18 +980,6 @@ export async function enviarMensajeAgente() {
     alEsperarCupo = () => {};
     actualizarEstadoBoton();
   }
-}
-
-/** Extrae el resultado de la última herramienta con ese nombre del historial. */
-function extraerResultadoHerramienta(contents, nombre) {
-  for (let i = contents.length - 1; i >= 0; i--) {
-    const turno = contents[i];
-    if (turno?.role !== 'user') continue;
-    for (const part of turno.parts ?? []) {
-      if (part?.functionResponse?.name === nombre) return part.functionResponse.response?.resultado ?? null;
-    }
-  }
-  return null;
 }
 
 /** Muestra el error técnico exacto para que el usuario sepa qué pasó. */
