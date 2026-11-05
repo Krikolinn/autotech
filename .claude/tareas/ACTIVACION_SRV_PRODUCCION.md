@@ -1,10 +1,27 @@
-# Activación de auxilio vial (SRV-1a + SRV-1b + SRV-1c) en producción — PLAN, NO EJECUTADO
+# Activación de auxilio vial (SRV-1a + SRV-1b + SRV-1c) en producción
 
 Requiere autorización explícita del usuario. Proyecto `uiizllxjrsstefjesmny` (plan Free: sin backups automáticos ni PITR).
 Si cualquier paso falla o muestra diferencias importantes: detenerse, no continuar y no ejecutar reversiones destructivas
 automáticamente.
 
-## 0. Estado actual verificado (solo lectura, 2026-11-05)
+## Resultado de la activación — MIGRACIONES APLICADAS 2026-11-05 07:30–07:35 UTC (autorizada por el usuario)
+- Previas: Git limpio en 1c9b051; suite 567/567; Fases A/B intactas (14 migraciones, job de reservas con corridas OK, 0
+  sub-órdenes abiertas, stocks iguales); huella de las 71 funciones previas `f4e68160…`.
+- Respaldo: `respaldos/produccion_pre_srv_20261105T0720Z.json` (600; ledger, reglas, auditoría, configuración,
+  establecimientos, cron.job, políticas del ledger, checksums y 5 definiciones protegidas).
+- Ensayo con ROLLBACK en 3 partes (todas revertidas): (1) todo el DDL de 20261110/11/12, 28 funciones y el job → 10 tablas
+  con RLS, 2 jobs, huella previa intacta; (2) y (3) las 11 funciones restantes de 20261111 + sus GRANT (la primera parte no
+  las incluía: se completó el ensayo antes de aplicar). Producción verificada sin cambios después de cada ensayo.
+- Aplicadas: `proveedores_auxilio_20261110`, `solicitudes_servicio_20261111`, `srv_mantenimiento_cron_20261112`.
+- Verificación: huella de las 39 funciones SRV idéntica al repositorio (`a9f43752…`, COLLATE "C"); 71 previas sin cambio;
+  RLS en las 10 tablas; GRANT solo SELECT donde corresponde (sin GRANT en códigos ni transiciones); índices únicos de oferta
+  enviada/aceptada y de `solicitud_servicio_id`; jobs: `autotech_liberar_reservas` (sin cambios) y
+  `autotech_mantenimiento_servicios` (*/5), ambos `succeeded` a las 07:35. Advisors: solo WARN intencionales.
+- Interfaz en producción: categorías cargan, sin peticiones fallidas, formulario pide iniciar sesión.
+- PENDIENTE: prueba de extremo a extremo con las 3 cuentas de prueba (no creadas aún). La activación comercial NO está
+  finalizada.
+
+## 0. Estado actual verificado (previo) (solo lectura, 2026-11-05)
 - Migraciones aplicadas hasta `pg_cron_vencimientos_20261110` (Fase A + Fase B). Ninguna tabla SRV existe.
 - pg_cron instalado; un solo job: `autotech_liberar_reservas` (*/5, postgres, activo). No se toca.
 - `establecimientos_servicio`: 7 filas, TODAS `es_demo = true`, `verificado = false`, sin propietario. `modo_demo = true`.
