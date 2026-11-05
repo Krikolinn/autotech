@@ -1,6 +1,6 @@
 # SRV-1 — Solicitudes de auxilio vial y servicios mecánicos (diseño; implementación pendiente)
 
-Arquitecto: Claude. Estado: diseño para revisión del usuario. Nada implementado ni aplicado.
+Arquitecto: Claude. Estado: SRV-1a y SRV-1b implementados y probados en LOCAL (2026-11-05). Nada aplicado en producción.
 
 ## Qué existe y se reutiliza (no se duplica)
 - `establecimientos_servicio` = proveedor/negocio: `tipo` (taller_mecanico, electrico_automotriz, vulcanizadora, grua),
@@ -65,3 +65,15 @@ prestador y de la comisión por AutoTech, información al consumidor (PROFECO), 
 ## Decisiones del usuario necesarias (📋)
 Zona del piloto; vigencia de la disponibilidad declarada; si la oferta del prestador puede diferir del estimado de referencia
 (recomendado: sí, mostrando ambos); prestadores reales para el piloto y su verificación.
+
+## Activación SRV en producción (requiere autorización explícita; no ejecutada)
+1. Respaldo lógico + checksums (como Fase B). Ensayo con ROLLBACK.
+2. `apply_migration`: 20261110_proveedores_auxilio → 20261111_solicitudes_servicio.
+3. Programar `public.vencer_solicitudes_servicio()` en pg_cron (job aparte, */5, sin duplicados) — hoy el vencimiento es
+   perezoso (al consultar), suficiente para el flujo pero no cierra solicitudes que nadie vuelve a consultar.
+4. Datos que NO se inventan: prestadores reales verificados (CMP-1), sus capacidades, cobertura y personal asignado; zona del
+   piloto (`piloto_servicios`); tasas de comisión de servicios (hoy `sin_tarifa`).
+5. Decisiones pendientes 📋: vigencias provisionales (solicitud 60 min, oferta 30 min, 3 solicitudes/h); si el precio declarado
+   incluye IVA (ledger guarda neto/IVA en NULL); revisión legal (prestadores independientes, PROFECO, aviso de privacidad de
+   ubicación); el enlace de mapa del prestador asignado abre OpenStreetMap con las coordenadas del cliente.
+6. Prueba real DEMO A–L equivalente a la Fase B con un prestador DEMO y la sesión del propietario.

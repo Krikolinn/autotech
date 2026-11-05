@@ -37,6 +37,7 @@ const MODULOS = Object.freeze({
   ProfileModule: 'customer-profile.js',
   ERPModule: 'inventory-excel.js',
   LogisticsModule: 'logistics-ecosystem.js',
+  ServiciosModule: 'servicios-solicitud.js',
 });
 
 /** Palabras clave y globales del navegador o de JavaScript: no requieren `window.fn = …`. */

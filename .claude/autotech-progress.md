@@ -23,7 +23,19 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   (pruebas A–L, pg_cron real). Resultado: `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md`. Regla de comisión DEMO id 1 desactivada.
 - Commits recientes: HOR-1 341cede; SRV-1a (ver git log). Suite 490/490.
 - Respaldo de producción: `respaldos/` (700/600, fuera de Git). Leaked password protection requiere plan Pro.
-- Siguiente: SRV-1b (solicitudes, ofertas, estados, cierre con código, comisión de servicios) — local.
+- SRV-1b COMPLETO en local (2026-11-05): 20261111_solicitudes_servicio + servicios-core.js/servicios-solicitud.js. Suite 548/548.
+  NO aplicado en producción (requiere autorización; ver «Activación SRV» en SRV-1_DISENO_AUXILIO_VIAL.md).
+
+## SRV-1b (2026-11-05) — Codex implementó, Claude revisó/corrigió y probó
+- Bloque 1+2 (247b790): solicitudes, ofertas declaradas, transiciones con historial, elegibilidad (capacidad, cobertura,
+  disponibilidad vigente, DEMO solo con solicitud DEMO), ubicación precisa solo para el asignado. Claude: candado advisory en
+  lugar de FOR UPDATE sobre auth.users; vía rápida solo categorías con remolque.
+- Bloque 4 (97ff342): código de cierre 6 dígitos/5 intentos, completar solo asignado en_servicio, ledger con
+  solicitud_servicio_id UNIQUE, lectura para admin del establecimiento, recálculo auditado. Claude: prueba RLS del ledger.
+- Bloque 3: interfaz cliente (seguridad 911, consentimiento de ubicación, ofertas, código) y panel del prestador. Claude:
+  falla cerrado también con tabla inexistente (PGRST205/42P01) y sin toast mientras no esté activado (verificado en navegador).
+- Bloque 5: escenario DEMO de batería, casos alternos y concurrencia real (doble aceptación, doble finalización). 40 pruebas SRV-1b.
+- Pendiente: activación en producción (autorización), vencimiento por pg_cron, desglose fiscal del precio del prestador.
 
 ## HOR-1 + SRV-1a (2026-11-05)
 - HOR-1 (20261109): zona por negocio, nocturnos, especiales, 24 h, sin horario = corrido con aviso; recogida por defecto movida

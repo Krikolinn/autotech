@@ -377,8 +377,66 @@
           </div>
         </article>
       </div>
+
+      <section id="servicios-cliente" class="servicios-bloque mt-6" aria-labelledby="servicios-titulo">
+        <h2 id="servicios-titulo" class="text-xl font-bold">Pide ayuda a un prestador</h2>
+        <p>El prestador declara el alcance y precio. Para trabajos que no sean aptos en vía, solicita grúa o traslado a taller.</p>
+        <button id="servicios-asesor" type="button" class="btn-secondary px-3 py-2 rounded-xl mt-3">¿No sabes qué servicio pedir? Pregunta al Asesor IA</button>
+        <p id="servicios-aviso" aria-live="polite">Inicia sesión para pedir ayuda</p>
+        <form id="servicios-solicitud-form" class="servicios-formulario" data-servicios-operacion hidden>
+          <label for="servicios-seguro">¿Estás en un lugar seguro?</label>
+          <select id="servicios-seguro" name="seguro" class="search-input px-3 py-2 rounded-xl" required>
+            <option value="">Elige una respuesta</option><option value="si">Sí</option><option value="no">No</option>
+          </select>
+          <label><input id="servicios-via" name="via" type="checkbox"> ¿Estás en vía rápida o carril de circulación?</label>
+          <div id="servicios-seguridad" hidden>
+            <div id="servicios-seguridad-aviso"></div>
+            <label><input id="servicios-emergencia" name="emergencia" type="checkbox"> Ya estoy a salvo o ya pedí ayuda</label>
+          </div>
+          <label for="servicios-categoria">Categoría</label>
+          <select id="servicios-categoria" name="categoria" class="search-input px-3 py-2 rounded-xl" required><option value="">Cargando categorías…</option></select>
+          <p id="servicios-categoria-aviso" aria-live="polite"></p>
+          <label for="servicios-descripcion">Descripción (no incluyas datos personales)</label>
+          <textarea id="servicios-descripcion" name="descripcion" class="search-input px-3 py-2 rounded-xl" minlength="3" maxlength="1000" required></textarea>
+          <label for="servicios-referencia">Referencia de ubicación (opcional)</label>
+          <input id="servicios-referencia" name="referencia" type="text" class="search-input px-3 py-2 rounded-xl" maxlength="300">
+          <label><input id="servicios-consentimiento" name="consentimiento" type="checkbox" required> Autorizo compartir mi ubicación precisa solo con el prestador cuya oferta yo acepte</label>
+          <div id="servicios-ubicacion-opciones" hidden>
+            <p>Confirma tu ubicación antes de volver a enviar la solicitud.</p>
+            <div class="servicios-acciones"><button id="servicios-gps" type="button" class="btn-secondary px-3 py-2 rounded-xl">Usar mi GPS</button>
+            <button id="servicios-mapa" type="button" class="btn-secondary px-3 py-2 rounded-xl">Elegir en el mapa</button></div>
+          </div>
+          <button id="servicios-enviar" type="submit" class="btn-primary px-3 py-2 rounded-xl" disabled>Enviar</button>
+        </form>
+        <p id="servicios-resultado" aria-live="polite"></p>
+        <div class="servicios-acciones mt-4"><h3 class="font-bold">Mis solicitudes</h3>
+          <button id="servicios-actualizar" type="button" class="btn-secondary px-3 py-2 rounded-xl" data-servicios-operacion hidden>Actualizar</button>
+          <button id="servicios-panel" type="button" class="btn-secondary px-3 py-2 rounded-xl" aria-haspopup="dialog" aria-controls="servicios-proveedor-modal" data-servicios-operacion hidden>Panel del prestador</button>
+        </div>
+        <div id="servicios-mis-solicitudes" aria-live="polite"></div>
+      </section>
     </div>
   </section>
+
+  <div id="servicios-proveedor-modal" role="dialog" aria-modal="true" aria-labelledby="servicios-proveedor-titulo"
+    class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+    <div class="modal-panel rounded-3xl w-full max-w-3xl relative shadow-2xl p-6 my-8">
+      <div class="servicios-acciones"><h2 id="servicios-proveedor-titulo" class="text-xl font-bold">Panel del prestador</h2>
+        <button id="servicios-proveedor-cerrar" type="button" class="btn-secondary px-3 py-2 rounded-xl">Cerrar</button></div>
+      <label for="servicios-establecimiento">Establecimiento</label>
+      <select id="servicios-establecimiento" class="search-input w-full px-3 py-2 rounded-xl"></select>
+      <form id="servicios-disponibilidad" class="servicios-formulario" data-servicios-operacion>
+        <label for="servicios-disponible">Declarar disponibilidad</label>
+        <select id="servicios-disponible" class="search-input px-3 py-2 rounded-xl"><option value="disponible">Disponible</option><option value="no_disponible">No disponible</option></select>
+        <label for="servicios-horas">Vigencia en horas</label>
+        <select id="servicios-horas" class="search-input px-3 py-2 rounded-xl"><option value="0.5">0.5</option><option value="1" selected>1</option><option value="2">2</option><option value="4">4</option></select>
+        <button type="submit" class="btn-primary px-3 py-2 rounded-xl">Declarar disponibilidad</button>
+      </form>
+      <button id="servicios-bandeja-actualizar" type="button" class="btn-secondary px-3 py-2 rounded-xl" data-servicios-operacion>Actualizar bandeja</button>
+      <p id="servicios-proveedor-resultado" aria-live="polite"></p>
+      <div id="servicios-bandeja" aria-live="polite"></div>
+    </div>
+  </div>
 
   <!-- ══ EMPLOYEE ADMIN BAR ══ -->
   <section id="admin-panel" class="hidden relative z-10 border-b border-amber-500/20 px-4 py-3" style="background:rgba(245,158,11,0.05);">
@@ -1703,6 +1761,7 @@
       ['ProfileModule', './customer-profile.js'],
       ['ERPModule', './inventory-excel.js'],
       ['LogisticsModule', './logistics-ecosystem.js'],
+      ['ServiciosModule', './servicios-solicitud.js'],
       ['AIAgentModule', './ai-agent.js'],
     ];
     const resultados = await Promise.allSettled(MODULOS.map(([, ruta]) => import(ruta)));

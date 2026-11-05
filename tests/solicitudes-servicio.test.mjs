@@ -874,3 +874,95 @@ prueba('bloque 4: RLS del ledger de servicios — admin del establecimiento y su
   for (const nombre of ['personal', 'proveedorB', 'cliente', 'clienteB', 'sinMembresia']) assert.equal(visibles(nombre), '0');
   rechaza(`SELECT count(*) FROM public.comisiones_ledger;`, 'anon');
 });
+
+// SRV-1b bloque 5: escenario DEMO de extremo a extremo y concurrencia real (dos sesiones psql simultáneas).
+const ejecutarComo = (consulta, nombre) => pg.ejecutarAsync(consulta, como(nombre));
+
+prueba('bloque 5: escenario DEMO batería — solicitar, ofertar, aceptar, nadie más se apropia, completar con código, una comisión', () => {
+  sql("UPDATE public.configuracion_publica SET valor = 'true' WHERE clave = 'modo_demo';");
+  // Solo el prestador DEMO queda disponible: la oferta proviene de él.
+  disponibilidad(1, 'proveedor', 'no_disponible');
+  disponibilidad(2, 'proveedorB', 'no_disponible');
+  const r = crear({ descripcion: 'Batería descargada, el auto no enciende' });
+  assert.deepEqual([r.estado, r.proveedores_disponibles], ['abierta', 1]);
+  const id = r.solicitud_id;
+  assert.equal(sql(`SELECT es_demo FROM public.solicitudes_servicio WHERE id = ${id};`), 't');
+  // El DEMO ve la solicitud sin ubicación precisa y oferta.
+  const vista = bandeja(3, 'demo').abiertas.find(s => s.id === id);
+  for (const campo of ['latitud', 'longitud', 'referencia_ubicacion', 'cliente_id']) assert.equal(campo in vista, false);
+  const { oferta_id } = ofertar(id, 3, 'demo', { precio: 420, alcance: 'Paso de corriente y revisión de bornes' });
+  const oferta = mis()[0].ofertas[0];
+  assert.deepEqual([oferta.precio, oferta.tiempo_estimado_min, oferta.establecimiento.es_demo, oferta.establecimiento.verificado],
+    [420, 25, true, false]);
+  aceptar(oferta_id);
+  assert.equal(estado(id), 'aceptada');
+  // Otro prestador (real, verificado y con capacidad) no puede apropiarse de la solicitud.
+  disponibilidad(1, 'proveedor');
+  rechaza(ofertarSQL(id, 1), 'proveedor', '22023', 'solicitud_no_vigente');
+  rechaza(`SELECT public.proveedor_actualizar_solicitud(${id}, 'en_camino', NULL);`, 'proveedor');
+  rechaza(`SELECT public.proveedor_completar_servicio(${id}, '000000', true);`, 'proveedor');
+  assert.equal(sql(`SELECT count(*) FROM public.solicitudes_servicio WHERE id = ${id};`, 'proveedor'), '0');
+  avanzar(id, 'en_camino', 'demo');
+  avanzar(id, 'en_servicio', 'demo');
+  const codigo = codigoCierre(id);
+  assert.deepEqual(completar(id, codigo, true, 'demo'), { ok: true, intentos_restantes: 5 });
+  assert.equal(estado(id), 'completada');
+  const l = ledgerServicio(id);
+  assert.equal(contarComisiones(id), '1');
+  assert.equal(l.establecimiento_id, 3);
+  assert.equal(l.base_calculo, 420);
+  assert.match(l.notas, /Solicitud DEMO\.$/);
+  // Reutilizar el código o completar dos veces se rechaza y no duplica la comisión.
+  rechaza(completarSQL(id, codigo), 'demo', '22023', 'estado_invalido');
+  rechaza(`SELECT public.cliente_codigo_cierre(${id}, false);`, 'cliente', '22023', 'estado_invalido');
+  assert.equal(contarComisiones(id), '1');
+  const historial = json(`SELECT jsonb_agg(estado_nuevo ORDER BY id) FROM public.historial_solicitud_servicio
+    WHERE solicitud_id = ${id} AND estado_anterior IS DISTINCT FROM estado_nuevo;`);
+  assert.deepEqual(historial, ['abierta', 'con_ofertas', 'aceptada', 'en_camino', 'en_servicio', 'completada']);
+});
+
+prueba('bloque 5: casos alternos — sin proveedores, oferta rechazada, cancelación y disponibilidad vencida', () => {
+  disponibilidad(1, 'proveedor', 'no_disponible');
+  disponibilidad(2, 'proveedorB', 'no_disponible');
+  const sin = crear();
+  assert.deepEqual([sin.estado, sin.motivo, sin.proveedores_disponibles], ['sin_cobertura', 'sin_proveedores_disponibles', 0]);
+  disponibilidad(1, 'proveedor');
+  const { solicitud_id: id } = crear({}, 'clienteB');
+  const { oferta_id } = ofertar(id);
+  sql(`SELECT public.cliente_rechazar_oferta(${oferta_id}, 'Muy caro');`, 'clienteB');
+  assert.equal(estado(id), 'abierta');
+  rechaza(`SELECT public.cliente_aceptar_oferta(${oferta_id});`, 'clienteB', '22023', 'oferta_no_vigente');
+  const segunda = ofertar(id, 1, 'proveedor', { precio: 300 });
+  expirarDisponibilidad(1);
+  rechaza(`SELECT public.cliente_aceptar_oferta(${segunda.oferta_id});`, 'clienteB', '22023', 'proveedor_no_disponible');
+  rechaza(ofertarSQL(id, 1), 'proveedor', '22023', 'proveedor_no_disponible');
+  sql(`SELECT public.cliente_cancelar_solicitud(${id}, 'Ya arrancó');`, 'clienteB');
+  assert.equal(estado(id), 'cancelada_cliente');
+  assert.equal(sql(`SELECT estado FROM public.ofertas_servicio WHERE id = ${segunda.oferta_id};`), 'descartada');
+  assert.equal(sql(`SELECT count(*) FROM public.comisiones_ledger WHERE solicitud_servicio_id = ${id};`), '0');
+});
+
+prueba('bloque 5: concurrencia — dos aceptaciones simultáneas asignan un solo prestador', async () => {
+  const { solicitud_id: id } = crear();
+  const a = ofertar(id, 1, 'proveedor');
+  const b = ofertar(id, 2, 'proveedorB');
+  const resultados = await Promise.all([a.oferta_id, b.oferta_id].map(oferta =>
+    ejecutarComo(`SELECT pg_sleep(0.2); SELECT public.cliente_aceptar_oferta(${oferta});`, 'cliente')));
+  assert.equal(resultados.filter(r => r.ok).length, 1, JSON.stringify(resultados));
+  assert.equal(sql(`SELECT count(*) FROM public.ofertas_servicio WHERE solicitud_id = ${id} AND estado = 'aceptada';`), '1');
+  assert.equal(sql(`SELECT count(*) FROM public.ofertas_servicio WHERE solicitud_id = ${id} AND estado = 'enviada';`), '0');
+  assert.equal(estado(id), 'aceptada');
+});
+
+prueba('bloque 5: concurrencia — dos finalizaciones simultáneas con el código correcto dejan una sola comisión', async () => {
+  reglaServicio(0.1);
+  const { id } = enServicio();
+  const codigo = codigoCierre(id);
+  const resultados = await Promise.all([1, 2].map(() =>
+    ejecutarComo(`SELECT pg_sleep(0.2); SELECT public.proveedor_completar_servicio(${id}, '${codigo}', true);`, 'proveedor')));
+  const exitos = resultados.filter(r => r.ok && JSON.parse(r.salida.split('\n').at(-1)).ok === true);
+  assert.equal(exitos.length, 1, JSON.stringify(resultados));
+  assert.equal(contarComisiones(id), '1');
+  assert.equal(ledgerServicio(id).importe, 35.05);
+  assert.equal(estado(id), 'completada');
+});

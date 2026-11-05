@@ -1597,3 +1597,14 @@ html { scroll-padding-top: 5.5rem; scroll-behavior: smooth; }
   .comprobante, .comprobante * { color: #000 !important; }
   .no-imprimir { display: none !important; }
 }
+
+/* Solicitudes de auxilio vial */
+.servicios-bloque, .servicios-tarjeta { border: 1px solid rgba(255,255,255,.12); border-radius: 1rem; padding: 1rem; }
+.servicios-tarjeta { margin-top: .75rem; overflow-wrap: anywhere; }
+.servicios-formulario { display: grid; gap: .65rem; margin: 1rem 0; }
+.servicios-formulario[hidden], [data-servicios-operacion][hidden] { display: none; }
+.servicios-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.servicios-aviso { border-left: 3px solid #f59e0b; padding: .75rem; margin: .75rem 0; }
+.servicios-codigo { font-size: 2rem; font-weight: 800; letter-spacing: .2em; }
+#servicios-cliente p, #servicios-bandeja p { margin: .5rem 0; }
+#servicios-proveedor-modal .modal-panel { max-height: 90dvh; overflow-y: auto; }
