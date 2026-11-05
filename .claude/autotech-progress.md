@@ -317,3 +317,7 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   refaccionaria DEMO #4 privada, admin proveedor A) y #3 (aprobada con doble aprobación, DEMO → establecimiento DEMO #8
   privado, admin proveedor B); lotes Excel 1 y 2 (neto cero). Siguiente: avisos externos, contacto cliente-prestador,
   panel de especialidades/cobertura, P0/P1 móvil, preparación del piloto real.
+- PENDIENTE DE SEGURIDAD (registrado 2026-11-05 a pedido del dueño): revisar una por una las funciones SECURITY DEFINER
+  expuestas a authenticated (Security Advisors las lista como WARN) y las tablas con RLS sin políticas directas,
+  comprobando el control de acceso EFECTIVO (permiso interno, pertenencia al negocio, search_path vacío, sin SQL
+  dinámico con texto del usuario). No asumir que la advertencia es inofensiva.
