@@ -83,7 +83,7 @@ export function resumenAprobacionAlta(claves, catalogo) {
   const destinos = [];
   if (seleccion.some(a => a.destino === 'refaccionaria')) destinos.push('una refaccionaria y su acceso de administración');
   if (seleccion.some(a => a.destino === 'establecimiento')) destinos.push('un establecimiento, su acceso de administración, capacidades y cobertura');
-  return `Actividades: ${seleccion.map(a => a.nombre).join(', ')}. Se creará ${destinos.join(' y ')}. El servidor comprobará las verificaciones requeridas. ¿Aprobar seleccionadas?`;
+  return `Actividades: ${seleccion.map(a => a.nombre).join(', ')}. Se creará ${destinos.join(' y ')}. Los negocios nacerán sin publicar para preparar sus datos en privado. El servidor comprobará las verificaciones requeridas. ¿Aprobar seleccionadas?`;
 }
 export function htmlPanelAltas(solicitudes, catalogo = []) {
   return lista(solicitudes).map(s => {
@@ -104,6 +104,7 @@ export function htmlPanelAltas(solicitudes, catalogo = []) {
       return `<label class="block"><input type="checkbox" data-aprobar-actividad value="${e(clave)}" ${habilitada ? '' : 'disabled data-no-operativa'}> ${e(a?.nombre ?? clave)} (declarada)${!habilitada ? ' — sin módulo operativo o actividad inactiva; no se puede aprobar' : ''}</label>`;
     }).join('')}</fieldset>` : '';
     return `<article class="border border-white/10 rounded-xl p-4 my-4" data-alta-id="${e(s.id)}">${datosSolicitud(s, catalogo)}
+      ${['borrador','enviada','en_revision'].includes(s.estado) ? `<label class="block"><input type="checkbox" data-alta-demo ${s.es_demo === true ? 'checked' : ''}> Solicitud de prueba (DEMO)</label>${boton('demo','Guardar marca DEMO')}` : s.es_demo === true ? '<p>DEMO · no verificado como negocio real</p>' : ''}
       <p>Solicitante: ${e(s.correo_solicitante)}</p><p>Relación: ${e(etiqueta(RELACIONES, s.relacion_negocio, s.relacion_negocio))}</p>
       <p>Teléfono: ${e(s.telefono_contacto)}</p><p>Dirección: ${e(s.direccion)}</p><p>Ubicación: ${e(s.latitud)}, ${e(s.longitud)} ${mapa}</p>
       <p>Cobertura: ${e(s.radio_cobertura_km ?? 'Sin radio declarado')} ${s.radio_cobertura_km != null ? 'km' : ''}</p><p>${e(s.descripcion)}</p>

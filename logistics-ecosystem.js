@@ -398,7 +398,8 @@ async function consultarTabla(tabla, columnaActiva) {
       .select('*')
       .eq(columnaActiva, true)
       .order('id', { ascending: true });
-    return error ? { filas: null, error } : { filas: data ?? [], error: null };
+    return error ? { filas: null, error } : { filas: (data ?? []).filter(f => f.publicado_en !== null
+      && (f.es_demo !== true || globalThis.window?.AUTOTECH_MODO_DEMO === true)), error: null };
   } catch (error) {
     return { filas: null, error };
   }
@@ -1664,7 +1665,7 @@ function htmlPopup(u) {
   const km = kmDesdeOrigen(u);
   const entidad = argumentoInline(u.entidad);
   return `<div class="popup-ecosistema">
-    <strong>${escapeHTML(u.nombre)}</strong><br>
+    <strong>${escapeHTML(u.nombre)}</strong>${u.esDemo ? '<br>DEMO · no verificado como negocio real' : ''}<br>
     <span>${escapeHTML(NOMBRE_GIRO[u.giro] || 'Servicio')}${km !== null ? ` · ${escapeHTML(etiquetaDistancia(km, origenMapa))}` : ''}</span><br>
     <span>${escapeHTML(textoCalificacion(u))}</span><br>
     <button type="button" class="popup-btn" onclick="window.LogisticsModule.abrirResenas(${entidad}, ${Number(u.id)})">💬 Reseñas</button>
@@ -1764,6 +1765,7 @@ function botonesTarjeta(u) {
 /** Insignias de una tarjeta del Directorio. */
 function insigniasTarjeta(u) {
   const insignias = [];
+  if (u.esDemo) insignias.push('<span class="dir-insignia etiqueta-demo">DEMO · no verificado como negocio real</span>');
   if (u.abierto24h) insignias.push('<span class="dir-insignia dir-insignia--fuego">🔥 Abierto 24 Horas</span>');
   if (u.giro === 'taller') {
     insignias.push(u.movil

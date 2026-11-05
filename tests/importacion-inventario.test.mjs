@@ -31,6 +31,7 @@ const ARCHIVOS = [
   'supabase/migrations/20261114_proteccion_negocios.sql',
   'supabase/migrations/20261115_alta_comercial.sql',
   'supabase/migrations/20261116_importacion_inventario.sql',
+  'supabase/migrations/20261117_demo_y_publicacion.sql',
 ].map(p => path.join(RAIZ, p));
 const leer = p => readFileSync(path.join(RAIZ, p), 'utf8');
 const MIGRACION = leer('supabase/migrations/20261116_importacion_inventario.sql');
@@ -78,6 +79,8 @@ beforeEach(() => {
     INSERT INTO public.personal_refaccionaria(usuario_id,refaccionaria_id,rol_negocio)
       VALUES('${usuarios.empleado}',1,'empleado'),('${usuarios.ajeno}',2,'empleado');
     UPDATE public.configuracion_publica SET valor='false' WHERE clave='modo_demo';`);
+  // Negocios legados del fixture: continúan publicados y vendibles.
+  sql('UPDATE public.refaccionarias SET publicado_en=now();');
 });
 
 prueba('validar no escribe; informa SKU normalizado y existencia disponible', () => {

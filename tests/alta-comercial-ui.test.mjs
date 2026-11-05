@@ -148,7 +148,7 @@ const tablaBase = (tipo, nombre) => ({ data: tipo === 'tabla' && nombre === 'act
 const pendiente = () => { let resolver; return { promesa: new Promise(r => { resolver = r; }), resolver: valor => resolver(valor) }; };
 const tick = () => new Promise(r => setImmediate(r));
 function accion(nombre, id, extras = {}) {
-  const tarjeta = { dataset: { altaId: String(id) }, querySelectorAll: () => extras.actividades ?? [] };
+  const tarjeta = { dataset: { altaId: String(id) }, querySelectorAll: () => extras.actividades ?? [], querySelector: () => ({ checked: extras.demo === true }) };
   const boton = { dataset: { altaAccion: nombre }, closest: selector => selector === '[data-alta-id]' ? tarjeta : extras.fila };
   return { preventDefault() {}, target: { closest: () => boton } };
 }
@@ -365,4 +365,19 @@ test('ALTA contrato: sin alta directa, RPC exactas y módulo puro sin E/S', () =
     assert.ok((usuario + admin).includes(`'${rpc}'`), rpc);
   }
   assert.doesNotMatch(leer('alta-comercial-core.js'), /\b(?:document|window|supabaseClient|fetch|localStorage)\s*[.(]/);
+});
+
+// AUTO-1: se guarda únicamente la marca autorizada; los demás campos no se reenvían.
+test('AUTO-1 ERP: marca DEMO antes de resolver y rechaza cambios tras aprobar', async () => {
+  const n = navegador('inventory-excel.js');
+  let estado = 'en_revision';
+  n.responder((tipo, nombre) => nombre === 'admin_altas_comerciales'
+    ? { data: [{ ...datos, id: 44, estado, es_demo: false }] } : tablaBase(tipo, nombre));
+  await n.cargarAltasERP();
+  await n.manejarAccionAltaERP(accion('demo', 44, { demo: true }));
+  assert.equal(JSON.stringify(n.llamadas.find(c => c.nombre === 'admin_marcar_alta_demo').parametros), JSON.stringify({ p_id: 44, p_es_demo: true }));
+  estado = 'aprobada'; await n.cargarAltasERP();
+  const antes = n.llamadas.length;
+  await n.manejarAccionAltaERP(accion('demo', 44));
+  assert.equal(n.llamadas.length, antes);
 });

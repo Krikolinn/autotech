@@ -213,7 +213,7 @@ test('tarjeta del cliente: declaración sin IVA y datos antiguos sin desglose in
 test('establecimientos: DEMO nunca Verificado, verificación solo con booleano true', () => {
   for (const verificado of [true, 'true', false, 1]) {
     const html = htmlOfertaCliente(ofertaRPC({ establecimiento: { es_demo: true, verificado } }));
-    assert.match(html, /DEMO · ficticio/);
+    assert.match(html, /DEMO · no verificado como negocio real/);
     assert.doesNotMatch(html, /Verificado/);
   }
   for (const verificado of ['true', false, null, 1]) assert.doesNotMatch(htmlOfertaCliente(ofertaRPC({ establecimiento: { verificado } })), /Verificado/);
@@ -242,7 +242,7 @@ test('bandeja abierta: NUNCA renderiza ubicación ni referencia, incluso si lleg
   for (const puede_ofertar of [true, false]) {
     const html = htmlBandejaProveedor({ puede_ofertar, abiertas }, { establecimientoId: 1 });
     assert.match(html, /≈ 2\.5 km del centro de tu cobertura/);
-    assert.match(html, /Vía rápida/); assert.match(html, /Peligro reportado/); assert.match(html, /DEMO · ficticio/);
+    assert.match(html, /Vía rápida/); assert.match(html, /Peligro reportado/); assert.match(html, /DEMO · no verificado como negocio real/);
     assert.doesNotMatch(html, /25\.123456|-100\.987654|REFERENCIA_SECRETA|latitud|longitud|referencia_ubicacion|openstreetmap/);
     assert.equal(html.includes('data-formulario="oferta"'), puede_ofertar);
   }

@@ -135,7 +135,7 @@ class Refaccion {
     const imagen         = imagenDeProducto(data.imagen_url);
     this.imagenUrl       = imagen.src;
     this.tieneFoto       = imagen.tieneFoto;
-    this.esDemo          = data.es_demo === true;
+    this.esDemo          = data.es_demo === true || data.refaccionarias?.es_demo === true;
     this.marcaPieza      = marcaPiezaDe(data);    // Brand of the part (marca_pieza), NOT the vehicle brand
     this.oferta          = null;                  // Offer of the logistics engine (branch, distance and shipping)
     this.vendedor        = null;                  // resolverVendedor(): who sells this part (set by ejecutarFiltros)
@@ -250,7 +250,7 @@ class Refaccion {
     }
 
     return `
-        <div class="origen-pieza">${vendedorHTML}${logisticaHTML}${avisoCascada}${avisoOtrasSucursales}${accionHTML}
+        <div class="origen-pieza">${this.esDemo || vendedor.esDemo ? '<p class="etiqueta-demo">DEMO · no verificado como negocio real</p>' : ''}${vendedorHTML}${logisticaHTML}${avisoCascada}${avisoOtrasSucursales}${accionHTML}
         </div>`;
   }
 
@@ -463,14 +463,17 @@ async function cargarProductos(retryCount = 0) {
   console.log(`[AutoTech] 📦 Cargando productos... (Intento ${retryCount + 1}/${MAX_RETRIES + 1})`);
 
   try {
-    const { data, error } = await supabaseClient
+    let { data, error } = await supabaseClient
       .from('productos')
-      .select('*')
+      .select('*, refaccionarias(publicado_en,es_demo)')
       // El escaparate solo muestra piezas activas aunque quien mira sea personal (RLS les deja ver
       // las inactivas para el ERP); no depender de RLS para una regla de presentación.
       .eq('activo', true)
       .order('id', { ascending: true });
 
+    if (['42703', 'PGRST204'].includes(error?.code)) {
+      ({ data, error } = await supabaseClient.from('productos').select('*').eq('activo', true).order('id', { ascending: true }));
+    }
     if (error) {
       console.error('[AutoTech] ❌ Error al cargar productos:', error);
       throw error;
@@ -481,7 +484,8 @@ async function cargarProductos(retryCount = 0) {
       showToast('La base de datos está vacía. Contacta al administrador.', 'warning', 5000);
     }
 
-    const filas = data || [];
+    const filas = (data || []).filter(f => (!Object.hasOwn(f, 'refaccionarias') || f.refaccionarias?.publicado_en != null)
+      && (!(f.es_demo === true || f.refaccionarias?.es_demo === true) || window.AUTOTECH_MODO_DEMO === true));
     filasProductos = filas;
     window._filasProductos = filas;  // Fase 6: catálogo en vivo para el Agente IA (ai-agent.js).
     console.log(`[AutoTech] ✅ ${filas.length} productos cargados desde Supabase`);
@@ -1307,6 +1311,10 @@ async function init() {
   // Los listeners se registran ANTES de restaurar la sesión: así el primer autotech:sesion
   // (login restaurado) ya recalcula selector, origen y catálogo en lugar de perderse.
   window.addEventListener('autotech:sesion', alCambiarSesion);
+  window.addEventListener('autotech:publicacion', async () => {
+    await window.LogisticsModule?.cargarDatosEcosistema({ forzar: true });
+    await cargarProductos();
+  });
   window.addEventListener('autotech:direcciones', alCambiarDirecciones);
   window.addEventListener('autotech:origen', alCambiarOrigen);
 

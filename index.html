@@ -427,6 +427,7 @@
       <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
       <label for="servicios-establecimiento">Establecimiento</label>
       <select id="servicios-establecimiento" class="search-input w-full px-3 py-2 rounded-xl"></select>
+      <div id="servicios-preparacion" aria-live="polite"></div>
       <form id="servicios-disponibilidad" class="servicios-formulario" data-servicios-operacion>
         <label for="servicios-disponible">Declarar disponibilidad</label>
         <select id="servicios-disponible" class="search-input px-3 py-2 rounded-xl"><option value="disponible">Disponible</option><option value="no_disponible">No disponible</option></select>
@@ -884,6 +885,8 @@
           <p class="text-zinc-500 text-xs">Gestiona tu perfil, garage y ubicaciones</p>
         </div>
       </div>
+
+      <div id="erp-preparacion" aria-live="polite"></div>
 
       <!-- Tab Navigation -->
       <div class="flex gap-1 p-1 rounded-2xl mb-6" style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
@@ -1761,6 +1764,7 @@
       ['CartModule', './cart.js'],
       ['ProfileModule', './customer-profile.js'],
       ['ERPModule', './inventory-excel.js'],
+      ['PublicacionModule', './negocio-publicacion.js'],
       ['LogisticsModule', './logistics-ecosystem.js'],
       ['ServiciosModule', './servicios-solicitud.js'],
       ['AvisosModule', './avisos.js'],

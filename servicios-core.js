@@ -106,7 +106,7 @@ const fecha = valor => {
   return Number.isFinite(d.getTime()) ? d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : 'Sin fecha';
 };
 const boton = (accion, id, texto, etiqueta = texto) => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" data-accion="${escapeHTML(accion)}" data-id="${escapeHTML(id)}" aria-label="${escapeHTML(etiqueta)}">${escapeHTML(texto)}</button>`;
-const demo = dato => dato.es_demo === true ? '<span class="badge badge-orange">DEMO · ficticio</span>' : '';
+const demo = dato => dato.es_demo === true ? '<span class="badge badge-orange">DEMO · no verificado como negocio real</span>' : '';
 const estadoSolicitud = estado => escapeHTML(ETIQUETAS_ESTADO_SOLICITUD[estado] ?? estado);
 const banderas = s => `${s.en_via_rapida ? '<span class="badge">Vía rápida</span>' : ''} ${s.hay_peligro ? '<span class="badge">Peligro reportado</span>' : ''} ${demo(s)}`;
 

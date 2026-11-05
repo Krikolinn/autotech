@@ -34,6 +34,8 @@ const ARCHIVOS = [
   ...SRV,
   'supabase/migrations/20261114_proteccion_negocios.sql',
   'supabase/migrations/20261115_alta_comercial.sql',
+  'supabase/migrations/20261116_importacion_inventario.sql',
+  'supabase/migrations/20261117_demo_y_publicacion.sql',
 ].map(p => path.join(RAIZ, p));
 const leer = p => readFileSync(path.join(RAIZ, p), 'utf8');
 const REVERSION = leer('supabase/operaciones/reversion_srv_20261110.sql');
@@ -103,6 +105,9 @@ function estadoCompleto(pg) {
 async function escenario(t, { demo = true, conTarifa = false } = {}) {
   const pg = await crearPostgresLocal({ binarios, archivos: ARCHIVOS });
   t.after(() => pg.detener());
+  // Retira primero AUTO/EXCEL: después este contrato aísla la reversión histórica SRV.
+  ejecutar(pg, leer('supabase/operaciones/reversion_demo_publicacion_20261117.sql'));
+  ejecutar(pg, leer('supabase/operaciones/reversion_importacion_20261116.sql'));
   ejecutar(pg, `
     INSERT INTO auth.users (id, email) VALUES ('${CLIENTE}', 'cliente@srv.test'),
       ('${PROVEEDOR}', 'proveedor@srv.test'), ('${SUPERADMIN}', 'super@srv.test');

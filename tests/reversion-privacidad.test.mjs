@@ -30,7 +30,8 @@ const BASE = [
   'supabase/migrations/20261111_solicitudes_servicio.sql',
   'supabase/migrations/20261112_srv_mantenimiento_cron.sql',
 ].map(p => path.join(RAIZ, p));
-const NUEVAS = ['20261113_srv_privacidad_columnas', '20261114_proteccion_negocios', '20261115_alta_comercial']
+const NUEVAS = ['20261113_srv_privacidad_columnas', '20261114_proteccion_negocios', '20261115_alta_comercial',
+  '20261116_importacion_inventario', '20261117_demo_y_publicacion']
   .map(n => leer(`supabase/migrations/${n}.sql`));
 const binarios = buscarBinarios();
 const omitir = binarios ? false : 'No hay binarios de PostgreSQL; define AUTOTECH_PG_BIN para ejecutarlas.';
@@ -56,12 +57,14 @@ const estado = pg => ejecutar(pg, `SELECT jsonb_build_object(
 const normalizar = salida => Object.fromEntries(Object.entries(JSON.parse(salida))
   .map(([clave, valores]) => [clave, (valores ?? []).map(v => JSON.stringify(v)).sort()]));
 
-test('[ACT] 20261113–15 se revierten en orden inverso sin residuos y se reaplican', { skip: omitir }, async (t) => {
+test('[ACT] 20261113–17 se revierten en orden inverso sin residuos y se reaplican', { skip: omitir }, async (t) => {
   const pg = await crearPostgresLocal({ binarios, archivos: BASE });
   t.after(() => pg.detener());
   const antes = estado(pg);
   for (const sql of NUEVAS) ejecutar(pg, sql);
   assert.notDeepEqual(normalizar(estado(pg)), normalizar(antes));
+  ejecutar(pg, leer('supabase/operaciones/reversion_demo_publicacion_20261117.sql'));
+  ejecutar(pg, leer('supabase/operaciones/reversion_importacion_20261116.sql'));
   ejecutar(pg, leer('supabase/operaciones/reversion_alta_20261115.sql'));
   ejecutar(pg, leer('supabase/operaciones/reversion_srv_privacidad_20261113.sql'));
   assert.deepEqual(normalizar(estado(pg)), normalizar(antes));

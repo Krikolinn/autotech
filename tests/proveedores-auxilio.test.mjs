@@ -31,6 +31,8 @@ const ARCHIVOS = [
   'supabase/migrations/20261113_srv_privacidad_columnas.sql',
   'supabase/migrations/20261114_proteccion_negocios.sql',
   'supabase/migrations/20261115_alta_comercial.sql',
+  'supabase/migrations/20261116_importacion_inventario.sql',
+  'supabase/migrations/20261117_demo_y_publicacion.sql',
 ].map(p => path.join(RAIZ, p));
 const usuarios = {
   empleado: '00000000-0000-0000-0000-000000000001',
@@ -52,12 +54,12 @@ const politicasEstablecimientos = `SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER B
   FROM pg_policies p WHERE schemaname = 'public' AND tablename = 'establecimientos_servicio';`;
 before(async () => {
   if (omitir) return;
-  pg = await crearPostgresLocal({ binarios, archivos: ARCHIVOS.slice(0, -6) });
+  pg = await crearPostgresLocal({ binarios, archivos: ARCHIVOS.slice(0, -8) });
   politicasAntes = sql(politicasEstablecimientos);
-  sql(readFileSync(ARCHIVOS.at(-6), 'utf8'));
+  sql(readFileSync(ARCHIVOS.at(-8), 'utf8'));
   // SRV-1a conserva las políticas previas; ALTA retira expresamente el alta directa.
   assert.equal(sql(politicasEstablecimientos), politicasAntes);
-  for (const archivo of ARCHIVOS.slice(-5)) sql(readFileSync(archivo, 'utf8'));
+  for (const archivo of ARCHIVOS.slice(-7)) sql(readFileSync(archivo, 'utf8'));
   // Solo se siembra el catálogo y la configuración, nunca declaraciones de negocios.
   for (const tabla of ['personal_establecimiento', 'capacidades_proveedor', 'cobertura_proveedor', 'disponibilidad_proveedor'])
     assert.equal(sql(`SELECT count(*) FROM public.${tabla};`), '0');
@@ -132,6 +134,7 @@ beforeEach(() => {
     UPDATE public.categorias_servicio SET nombre = 'Otro', activa = true WHERE clave = 'otro';
     DELETE FROM public.categorias_servicio WHERE clave = 'prueba';
   `);
+  sql('UPDATE public.refaccionarias SET publicado_en=now(); UPDATE public.establecimientos_servicio SET publicado_en=now();');
 });
 
 prueba('siete categorías públicas; solo superadmin guarda y audita', () => {
@@ -198,10 +201,14 @@ prueba('sin escrituras directas, incluso superadmin; secuencia e helpers privado
 prueba('RLS público solo capacidades activas y cobertura de negocios visibles; historial solo personal', () => {
   disponibilidad();
   disponibilidad(2, 'no_disponible', 1, 'adminB');
-  for (const n of ['anon', 'cliente', 'empleado', 'admin', 'superadmin']) {
-    assert.equal(sql('SELECT string_agg(establecimiento_id::text, \',\' ORDER BY establecimiento_id) FROM public.capacidades_proveedor;', n), '1,2,7,8');
-    assert.equal(sql('SELECT string_agg(establecimiento_id::text, \',\' ORDER BY establecimiento_id) FROM public.cobertura_proveedor;', n), '1,2,7,8,9');
+  const ids = (tabla, n) => sql(`SELECT string_agg(establecimiento_id::text, ',' ORDER BY establecimiento_id) FROM public.${tabla};`, n);
+  for (const n of ['anon', 'cliente', 'empleado', 'admin']) {
+    assert.equal(ids('capacidades_proveedor', n), '1,2,7,8', n);
+    assert.equal(ids('cobertura_proveedor', n), '1,2,7,8,9', n);
   }
+  // AUTO-1: el superadmin gestiona todos los establecimientos (incluida la preparación privada).
+  for (const tabla of ['capacidades_proveedor', 'cobertura_proveedor'])
+    assert.equal(ids(tabla, 'superadmin'), ids(tabla));
   rechaza('SELECT * FROM public.disponibilidad_proveedor;', 'anon');
   rechaza('SELECT * FROM public.personal_establecimiento;', 'anon');
   for (const n of ['empleado', 'admin'])
@@ -419,14 +426,19 @@ prueba('todas las declaraciones y verificaciones quedan auditadas sin permitir f
 prueba('compatibilidad en cadena completa: alta directa cerrada, checkout con servicios y personal refaccionaria', () => {
   const actuales = json(politicasEstablecimientos);
   const anteriores = JSON.parse(politicasAntes);
-  assert.deepEqual(actuales.filter(p => p.policyname !== 'alta_establecimiento_habilitado'),
-    anteriores.filter(p => p.policyname !== 'fase4_establecimientos_insert_propietario'));
+  // ALTA retira el alta directa; AUTO-1 rehace la lectura pública (publicación) y añade la del personal.
+  const cambiadas = ['alta_establecimiento_habilitado', 'publicacion_establecimiento_personal', 'fase4_establecimientos_lectura'];
+  assert.deepEqual(actuales.filter(p => !cambiadas.includes(p.policyname)),
+    anteriores.filter(p => !['fase4_establecimientos_insert_propietario', 'fase4_establecimientos_lectura'].includes(p.policyname)));
+  assert.match(actuales.find(p => p.policyname === 'fase4_establecimientos_lectura').qual, /negocio_publico/);
   assert.equal(sql("SELECT has_table_privilege('authenticated','public.establecimientos_servicio','INSERT');"), 'f');
   sql(`TRUNCATE public.refaccionarias, public.establecimientos_servicio, public.categorias,
       public.profiles, auth.users RESTART IDENTITY CASCADE;
     ${readFileSync(path.join(RAIZ, 'tests/sql/datos-checkout.sql'), 'utf8')}
     -- 20261109: un negocio real necesita horario (o 24 h) para recibir reservas.
-    UPDATE public.refaccionarias SET abierto_24h = true WHERE id = 1;`);
+    UPDATE public.refaccionarias SET abierto_24h = true WHERE id = 1;
+    -- AUTO-1: el fixture recrea negocios, que nacen sin publicar.
+    UPDATE public.refaccionarias SET publicado_en = now(); UPDATE public.establecimientos_servicio SET publicado_en = now();`);
   const sesion = { rol: 'authenticated', usuario: '00000000-0000-0000-0000-00000000000a' };
   const solicitud = { partidas: [{ producto_id: 1, cantidad: 1, destino: { tipo: 'recoger_tienda' } }],
     servicios: [{ tipo: 'grua', establecimiento_id: 6, origen: { lat: 25.68, lng: -100.32 },

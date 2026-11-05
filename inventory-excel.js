@@ -88,6 +88,7 @@ function limpiarDatosNegocioERP() {
 }
 
 function mostrarNegocioERP() {
+  globalThis.window?.PublicacionModule?.cargarPreparacionNegocio('erp-preparacion', 'refaccionaria', negocioActivo);
   const superadmin = currentRole === 'superadmin';
   document.getElementById('erp-tab-btn-horario')?.classList.toggle('hidden', !puedeEditarHorarioERP());
   if (!puedeEditarHorarioERP()) document.getElementById('erp-tab-horario')?.classList.add('hidden');
@@ -590,9 +591,12 @@ async function manejarAccionAltaERP(event) {
   const tarjeta = boton?.closest('[data-alta-id]');
   const solicitud = altasERP.find(s => String(s.id) === tarjeta?.dataset.altaId);
   const accion = boton?.dataset.altaAccion;
-  if (!solicitud || !accionesAlta(solicitud.estado, true).includes(accion)) return;
+  if (!solicitud || !(accionesAlta(solicitud.estado, true).includes(accion) || accion === 'demo' && ['borrador', 'enviada', 'en_revision'].includes(solicitud.estado))) return;
   let rpc, parametros = { p_id: solicitud.id };
-  if (accion === 'tomar') rpc = 'admin_tomar_alta';
+  if (accion === 'demo') {
+    rpc = 'admin_marcar_alta_demo';
+    parametros.p_es_demo = tarjeta.querySelector('[data-alta-demo]').checked;
+  } else if (accion === 'tomar') rpc = 'admin_tomar_alta';
   else if (accion === 'verificar') {
     const fila = boton.closest('[data-alta-aspecto]');
     if (!solicitud.verificaciones?.some(v => v.aspecto === fila?.dataset.altaAspecto)) return;

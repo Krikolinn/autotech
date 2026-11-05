@@ -34,6 +34,8 @@ const ARCHIVOS = [
   'supabase/migrations/20261112_srv_mantenimiento_cron.sql',
   'supabase/migrations/20261113_srv_privacidad_columnas.sql',
   ...ALTA,
+  'supabase/migrations/20261116_importacion_inventario.sql',
+  'supabase/migrations/20261117_demo_y_publicacion.sql',
 ].map(p => path.join(RAIZ, p));
 const leer = p => readFileSync(path.join(RAIZ, p), 'utf8');
 const REVERSION = leer('supabase/operaciones/reversion_alta_20261115.sql');
@@ -298,6 +300,8 @@ prueba('rechazo exige motivo y queda sin negocios, membresías ni cambio de rol'
 
 prueba('suspensión, reactivación, revocación definitiva, acceso, visibilidad, historial y auditoría', () => {
   const s = aprobar();
+  // Fixture ya publicado: este caso sigue aislando la vigencia administrativa.
+  sql(`UPDATE public.refaccionarias SET publicado_en=now(); UPDATE public.establecimientos_servicio SET publicado_en=now();`);
   for (const rpc of ['admin_suspender_alta', 'admin_revocar_alta'])
     rechaza(`SELECT public.${rpc}(${s.id},' ');`, 'superadmin');
   rechaza(`SELECT public.admin_suspender_alta(${s.id},'Motivo');`, 'cliente', '42501');
@@ -331,6 +335,7 @@ prueba('promoción mantiene checkout servidor y auxilio; historial de subórdene
   sql(`INSERT INTO public.categorias(id,nombre) VALUES(1,'Prueba');
     UPDATE public.refaccionarias SET abierto_24h=true WHERE id=${s.refaccionaria_id};
     INSERT INTO public.productos(refaccionaria_id,nombre,sku,precio,stock) VALUES(${s.refaccionaria_id},'Pieza','ALTA-1',100,10);`);
+  sql(`SELECT public.negocio_publicar('refaccionaria',${s.refaccionaria_id}); SELECT public.negocio_publicar('establecimiento',${s.establecimiento_id});`, 'cliente');
   const pedido = json(`SELECT public.checkout_crear_pedido(${literal({ partidas: [{ producto_id: 1, cantidad: 1, destino: { tipo: 'recoger_tienda' } }] })});`, 'cliente');
   assert.ok(pedido.pedido_id);
   const sub = Number(sql(`SELECT id FROM public.sub_ordenes_envio WHERE pedido_id=${pedido.pedido_id};`));
@@ -414,6 +419,8 @@ prueba('concurrencia: máximo cinco, una sola toma y una sola aprobación', asyn
 });
 
 prueba('reversión guardada, confirmación exacta, conservación de negocios/auditoría y reaplicación', () => {
+  sql(leer('supabase/operaciones/reversion_demo_publicacion_20261117.sql'));
+  sql(leer('supabase/operaciones/reversion_importacion_20261116.sql'));
   const s = aprobar();
   const rpcAntes = funciones();
   for (const estado of ['aprobada', 'suspendida']) {
@@ -447,4 +454,6 @@ prueba('reversión guardada, confirmación exacta, conservación de negocios/aud
   assert.equal(sql('SELECT count(*) FROM public.actividades_comerciales;'), '8');
   assert.equal(sql("SELECT has_column_privilege('authenticated','public.historial_estados_suborden','actor_id','SELECT');"), 'f');
   assert.deepEqual(permisos(s.refaccionaria_id, s.establecimiento_id), [true, true]);
+  sql(leer('supabase/migrations/20261116_importacion_inventario.sql'));
+  sql(leer('supabase/migrations/20261117_demo_y_publicacion.sql'));
 });

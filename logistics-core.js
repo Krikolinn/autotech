@@ -1284,7 +1284,7 @@ export function normalizarSucursal(fila) {
     telefono: textoOpcional(datos.telefono),
     direccion: textoOpcional(datos.direccion_base ?? datos.direccion),
     esDemo: esVerdadero(datos.es_demo ?? datos.esDemo),
-    visible: datos.activa !== false && datos.visible !== false,
+    visible: datos.activa !== false && datos.visible !== false && datos.publicado_en !== null,
   };
 }
 
@@ -1325,7 +1325,7 @@ export function normalizarEstablecimiento(fila) {
     esDemo: esVerdadero(datos.es_demo ?? datos.esDemo),
     // Un negocio de demostración nunca está verificado; el servidor solo lo envía con modo_demo encendido.
     visible: datos.activo !== false && (datos.verificado !== false || esVerdadero(datos.es_demo ?? datos.esDemo))
-      && datos.visible !== false,
+      && datos.visible !== false && datos.publicado_en !== null,
   };
 }
 

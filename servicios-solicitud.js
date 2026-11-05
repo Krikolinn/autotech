@@ -165,6 +165,7 @@ export async function actualizarBandeja(datosAvisos) {
   if (!usuario || usuario.id !== currentUser?.id || noActivado) return;
   const version = versionSesion;
   const id = establecimientoId();
+  window.PublicacionModule?.cargarPreparacionNegocio('servicios-preparacion', 'establecimiento', id);
   if (!id || !establecimientos.some(e => String(e.id) === id)) return;
   const consulta = ++consultaBandeja;
   const datos = Array.isArray(datosAvisos)
@@ -191,6 +192,7 @@ async function cambiarSesion(nuevoUsuario, forzar = false) {
   el('servicios-mis-solicitudes').replaceChildren();
   el('servicios-bandeja').replaceChildren();
   el('servicios-establecimiento').replaceChildren();
+  window.PublicacionModule?.cargarPreparacionNegocio('servicios-preparacion', 'establecimiento', null);
   el('servicios-panel').hidden = true;
   cerrarPanel();
   ponerResultado('servicios-resultado', '');

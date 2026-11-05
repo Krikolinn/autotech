@@ -30,6 +30,8 @@ const ARCHIVOS = [
   'supabase/migrations/20261113_srv_privacidad_columnas.sql',
   'supabase/migrations/20261114_proteccion_negocios.sql',
   'supabase/migrations/20261115_alta_comercial.sql',
+  'supabase/migrations/20261116_importacion_inventario.sql',
+  'supabase/migrations/20261117_demo_y_publicacion.sql',
 ].map(p => path.join(RAIZ, p));
 const usuarios = Object.fromEntries([
   'cliente', 'clienteB', 'proveedor', 'proveedorB', 'demo', 'sinVerificar', 'lejos',
@@ -149,6 +151,7 @@ beforeEach(() => {
   `);
   for (const [id, nombre] of [[1, 'proveedor'], [2, 'proveedorB'], [3, 'demo'], [4, 'sinVerificar'],
     [5, 'lejos'], [6, 'sinCapacidad'], [7, 'sinCobertura'], [8, 'inactivo']]) disponibilidad(id, nombre);
+  sql('UPDATE public.refaccionarias SET publicado_en=now(); UPDATE public.establecimientos_servicio SET publicado_en=now();');
 });
 
 prueba('creación abierta con conteo sin identidades; sin disponibilidad y fuera del piloto', () => {
