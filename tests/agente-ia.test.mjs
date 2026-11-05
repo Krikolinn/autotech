@@ -37,6 +37,9 @@ import {
   htmlTarjetaPreOrden,
   recortarHistorial,
   ejecutarCicloAgente,
+  textoPlanoParaChat,
+  quitarImagenesDelHistorial,
+  compatibilidadSegunCatalogo,
   textoDestinoAgente,
   INSTRUCCIONES_SISTEMA,
   ORDENES_BUSQUEDA,
@@ -213,6 +216,60 @@ test('Agente IA: filtrarFilasAgente — filtro por categoría', () => {
   const resultado = filtrarFilasAgente(filas, { categoria_id: 1 });
   assert.equal(resultado.length, 1);
   assert.equal(resultado[0].id, 1);
+});
+
+test('Agente IA: filtrarFilasAgente — el vehículo debe coincidir completo (Versa no trae piezas de Sentra)', () => {
+  const filas = [
+    filaProducto({ id: 1, marca_vehiculo: 'Nissan Versa' }),
+    filaProducto({ id: 2, marca_vehiculo: 'Nissan Sentra' }),
+    filaProducto({ id: 3, marca_vehiculo: 'Toyota Corolla' }),
+  ];
+  assert.deepEqual(filtrarFilasAgente(filas, { marca_auto: 'Nissan Versa' }).map((f) => f.id), [1]);
+  assert.deepEqual(filtrarFilasAgente(filas, { marca_auto: 'Nissan', modelo_auto: 'Versa' }).map((f) => f.id), [1]);
+  assert.deepEqual(filtrarFilasAgente(filas, { marca_auto: 'Nissan' }).map((f) => f.id), [1, 2]);
+  assert.deepEqual(filtrarFilasAgente(filas, { marca_auto: 'Nissan Versa 2019' }).map((f) => f.id), [1], 'el año suelto no se exige en el texto');
+});
+
+test('Agente IA: compatibilidad — solo «según catálogo» con vehículo y año dentro del rango; nunca confirmada', () => {
+  const fila = filaProducto({ marca_vehiculo: 'Nissan Versa', modelo_ano: '2015-2023' });
+  assert.equal(compatibilidadSegunCatalogo(fila, {}).nivel, 'sin_vehiculo');
+  assert.equal(compatibilidadSegunCatalogo(fila, { marca_auto: 'Nissan', modelo_auto: 'Versa' }).nivel, 'falta_ano');
+  assert.equal(compatibilidadSegunCatalogo(filaProducto({ modelo_ano: '' }), { modelo_auto: 'Versa', ano: 2019 }).nivel, 'falta_ano');
+  const segun = compatibilidadSegunCatalogo(fila, { modelo_auto: 'Versa', ano: 2019 });
+  assert.equal(segun.nivel, 'segun_catalogo');
+  assert.match(segun.detalle, /confirmar/);
+  const [pieza] = listarCandidatosPorPieza({ filas: [fila], sucursales: [{ id: 1, nombre_comercial: 'S1' }], destino: null, modalidad: 'directo', filtros: { modelo_auto: 'Versa', ano: 2019 } });
+  assert.equal(pieza.compatibilidad.nivel, 'segun_catalogo');
+  assert.match(INSTRUCCIONES_SISTEMA, /nunca digas que una pieza "es compatible"/);
+});
+
+test('Agente IA: diagnosticarFalla — «no arranca» a secas devuelve ambas causas de arranque y la pregunta que las separa', () => {
+  const r = diagnosticarFalla('Mi automóvil no arranca');
+  assert.equal(r.sinCoincidencias, false);
+  assert.deepEqual(r.posibles.map((p) => p.id).sort(), ['marcha_no_arranca', 'no_da_marcha']);
+  assert.match(r.preguntaClave, /da marcha/);
+  assert.equal(diagnosticarFalla('da marcha pero no arranca').preguntaClave, undefined, 'con el detalle ya no hace falta preguntar');
+  assert.equal(diagnosticarFalla('huele raro').sinCoincidencias, true);
+});
+
+test('Agente IA: quitarImagenesDelHistorial — la foto no se reenvía en turnos siguientes; el resto queda igual', () => {
+  const historial = [
+    { role: 'user', parts: [{ text: '¿Qué pieza es?' }, { inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } }] },
+    { role: 'model', parts: [{ functionCall: { name: 'reconocimiento_visual_pieza_o_vin', args: { tipo_pieza: 'bujía' } } }] },
+  ];
+  const limpio = quitarImagenesDelHistorial(historial);
+  assert.equal(JSON.stringify(limpio).includes('inlineData'), false);
+  assert.equal(limpio[0].parts[0].text, '¿Qué pieza es?');
+  assert.match(limpio[0].parts[1].text, /foto/);
+  assert.equal(limpio[1], historial[1], 'turnos sin foto no se copian');
+});
+
+test('Agente IA: textoPlanoParaChat — quita Markdown (negritas, encabezados, tablas, listas) sin perder datos', () => {
+  const md = '## Opciones\n\n| Pieza | Precio |\n|---|---:|\n| **Balatas** | $788.80 |\n\n- Bujías *NGK*\n* Filtro\nUsa `BAL-001`.';
+  const plano = textoPlanoParaChat(md);
+  assert.equal(plano, 'Opciones\n\nPieza · Precio\nBalatas · $788.80\n\n• Bujías NGK\n• Filtro\nUsa BAL-001.');
+  assert.equal(textoPlanoParaChat('Total 2 * 3 = 6 y 5*4'), 'Total 2 * 3 = 6 y 5*4', 'los asteriscos aritméticos se quedan');
+  assert.equal(textoPlanoParaChat('Texto normal.'), 'Texto normal.');
 });
 
 test('Agente IA: filtrarFilasAgente — filtro por precio máximo', () => {

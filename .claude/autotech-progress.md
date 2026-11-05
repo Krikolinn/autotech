@@ -76,6 +76,16 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Fixes: instrucción DEMO (se negaba a mostrarlos) y respuestas en texto plano (no Markdown).
 - Pendiente: medir MAX_PASOS_CICLO=6 con pedidos de varias piezas; respaldo real/Gemini solo con pruebas unitarias.
 
+## Bloque 6 (2026-11-03) — evaluación funcional del agente (commit tras revisión del usuario, 2026-11-04)
+- Pruebas en el chat real con Groq (ver AUDITORIA «Evaluación funcional del agente IA»). Edge Function v6 desplegada.
+- Bugs corregidos: el agente no veía la ubicación (obtenerOrigenActual/solicitarUbicacionGps no existían), la grúa usaba
+  otra fórmula que la app, envío Express con origen manual, Autorizar perdía cantidad/destino, la foto no se enviaba ni había
+  botón, Versa↔Sentra, Markdown, «no arranca» genérico, decía que cobraba con tarjeta.
+- Servidor: rate limit con cuota/espera en métricas, reintento con espera ≤15 s, Retry-After/reintentar_s, tokens_cache y
+  tpm_restantes. Navegador: reintento ≤30 s con aviso.
+- Medido: N piezas = N+3 llamadas → 6 pasos = 3 piezas. No se subió. Cuota de Groq 8k TPM = cuello de botella (NV-5).
+- Suite 321/0/0. Estado del navegador restaurado (carrito vacío, origen pendiente).
+
 ## Pendiente (orden)
 1. Decisiones del §5 de CHECKLIST_LANZAMIENTO_AUTOTECH.md (identidad, papel, datos semilla, IVA, tarifas).
 2. Técnico sin decisión: CK-3 (autoalojar CDN/Tailwind), AC-7 (ajustes ERP en movimientos), PR-10, A11Y-7, SMTP propio (NV-1).

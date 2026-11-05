@@ -33,13 +33,15 @@ export const FALLOS = Object.freeze({
 export class ErrorProveedor extends Error {
   /**
    * @param {keyof typeof FALLOS} codigo
-   * @param {{ estado?: number|null, detalle?: string }} [extra]
+   * @param {{ estado?: number|null, detalle?: string, limite?: string|null, reintentarS?: number|null }} [extra]
    */
-  constructor(codigo, { estado = null, detalle = '' } = {}) {
+  constructor(codigo, { estado = null, detalle = '', limite = null, reintentarS = null } = {}) {
     super(`${codigo}${detalle ? `: ${detalle}` : ''}`);
     this.name = 'ErrorProveedor';
     this.codigo = codigo;
     this.estado = estado;
+    this.limite = limite;           // rate limit: cuál cuota se agotó (TPM, RPM, TPD, RPD…)
+    this.reintentarS = reintentarS; // rate limit: segundos que pide esperar el proveedor
   }
 }
 
@@ -63,13 +65,30 @@ export function capacidadesDe(proveedor, modelo) {
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/**
+ * Datos de un rate limit sin nada identificable: el mensaje de Groq incluye el id de la
+ * organización, así que solo se extraen la cuota agotada y la espera sugerida.
+ * @param {{ get?: (nombre: string) => string | null } | undefined} cabeceras
+ */
+export function datosRateLimit(cabeceras, cuerpo) {
+  const mensaje = String(cuerpo?.error?.message ?? '');
+  const limite = mensaje.match(/\((TPM|RPM|TPD|RPD|ASH|ASD)\)/)?.[1] ?? null;
+  const cabecera = cabeceras?.get?.('retry-after');
+  let reintentarS = cabecera ? Number(cabecera) : NaN; // Number(null) sería 0
+  if (!Number.isFinite(reintentarS) || reintentarS < 0) {
+    const espera = mensaje.match(/try again in (?:(\d+)m)?([\d.]+)(ms|s)/i);
+    reintentarS = espera ? Number(espera[1] ?? 0) * 60 + Number(espera[2]) / (espera[3] === 'ms' ? 1000 : 1) : null;
+  }
+  return { limite, reintentarS: reintentarS === null ? null : Math.round(reintentarS * 10) / 10 };
+}
+
 /** Fallo normalizado a partir de una respuesta HTTP de error. */
-function falloHttp(estado, cuerpo) {
+function falloHttp(estado, cuerpo, cabeceras) {
   const codigo = String(cuerpo?.error?.code ?? '');
   if (estado === 401 || estado === 403) return new ErrorProveedor('auth', { estado });
   if (estado === 404) return new ErrorProveedor('modelo_no_disponible', { estado });
   if (estado === 413) return new ErrorProveedor('demasiado_grande', { estado });
-  if (estado === 429 || estado === 498) return new ErrorProveedor('rate_limit', { estado });
+  if (estado === 429 || estado === 498) return new ErrorProveedor('rate_limit', { estado, ...datosRateLimit(cabeceras, cuerpo) });
   if (codigo === 'tool_use_failed') return new ErrorProveedor('tool_call_invalido', { estado, detalle: 'tool_use_failed' });
   if (codigo === 'model_not_found' || codigo === 'model_decommissioned') return new ErrorProveedor('modelo_no_disponible', { estado });
   if (estado === 400 || estado === 422) return new ErrorProveedor('solicitud_rechazada', { estado, detalle: codigo });
@@ -95,10 +114,13 @@ async function pedir(fetchFn, url, init, timeoutMs) {
   try {
     cuerpo = await respuesta.json();
   } catch {
-    if (!respuesta.ok) throw falloHttp(respuesta.status, null);
+    if (!respuesta.ok) throw falloHttp(respuesta.status, null, respuesta.headers);
     throw new ErrorProveedor('respuesta_invalida', { estado: respuesta.status, detalle: 'json' });
   }
-  if (!respuesta.ok) throw falloHttp(respuesta.status, cuerpo);
+  if (!respuesta.ok) throw falloHttp(respuesta.status, cuerpo, respuesta.headers);
+  // Cuota de tokens por minuto que le queda a la organización (Groq la envía en cada respuesta).
+  const restantes = Number(respuesta.headers?.get?.('x-ratelimit-remaining-tokens') ?? NaN);
+  if (esObjeto(cuerpo) && Number.isFinite(restantes)) Object.defineProperty(cuerpo, 'tpmRestantes', { value: restantes });
   return cuerpo;
 }
 
@@ -216,7 +238,12 @@ export function deRespuestaOpenAI(cuerpo, declaradas) {
   return {
     content: { role: 'model', parts },
     finishReason: eleccion.finish_reason === 'length' ? 'MAX_TOKENS' : 'STOP',
-    uso: { entrada: cuerpo.usage?.prompt_tokens ?? null, salida: cuerpo.usage?.completion_tokens ?? null },
+    uso: {
+      entrada: cuerpo.usage?.prompt_tokens ?? null,
+      salida: cuerpo.usage?.completion_tokens ?? null,
+      cache: cuerpo.usage?.prompt_tokens_details?.cached_tokens ?? null, // no cuentan para el límite de Groq
+      tpmRestantes: cuerpo.tpmRestantes ?? null,
+    },
   };
 }
 
@@ -324,22 +351,37 @@ export function construirCadena(leerEnv) {
  * Prueba los candidatos en orden hasta que uno responda.
  * - Si la solicitud trae imágenes, salta los modelos que no las aceptan.
  * - Tras un fallo `auth`, no vuelve a usar ese proveedor (misma clave).
+ * - Si TODOS los candidatos responden rate limit y el proveedor pide esperar poco (≤ esperaMaxS),
+ *   espera ese tiempo y recorre la cadena una vez más: las cuotas por minuto se recuperan en segundos
+ *   y un ciclo del agente de varios pasos las agota a mitad del ciclo.
  * - Respeta un presupuesto total de tiempo.
  * - Registra una métrica por intento: proveedor, modelo, latencia, éxito, código y tokens.
  *   Nunca registra el contenido ni la clave.
- * @returns {Promise<{ ok: true, respuesta: object, candidato: object } | { ok: false, codigo: string }>}
+ * @returns {Promise<{ ok: true, respuesta: object, candidato: object } | { ok: false, codigo: string, reintentarS?: number }>}
  */
-export async function ejecutarConRespaldo(solicitud, {
-  candidatos, fetch: fetchFn, ahora = () => Date.now(), registrar = () => {},
-  timeoutMs = 20000, presupuestoMs = 45000, maxTokens = 1024, esfuerzoRazonamiento = 'low',
+export async function ejecutarConRespaldo(solicitud, opciones) {
+  const { ahora = () => Date.now(), esperar = (ms) => new Promise((r) => setTimeout(r, ms)), esperaMaxS = 15, presupuestoMs = 45000 } = opciones;
+  const inicio = ahora();
+  const primera = await recorrerCadena(solicitud, { ...opciones, ahora, presupuestoMs, inicio, ronda: 1 });
+  if (primera.ok || primera.codigo !== 'rate_limit' || primera.reintentarS === null || primera.reintentarS > esperaMaxS) return primera;
+  const esperaMs = Math.ceil(primera.reintentarS * 1000) + 250;
+  if (presupuestoMs - (ahora() - inicio) - esperaMs < 5000) return primera;
+  await esperar(esperaMs);
+  return recorrerCadena(solicitud, { ...opciones, ahora, presupuestoMs, inicio, ronda: 2 });
+}
+
+async function recorrerCadena(solicitud, {
+  candidatos, fetch: fetchFn, ahora, registrar = () => {}, inicio, ronda,
+  timeoutMs = 20000, presupuestoMs, maxTokens = 1024, esfuerzoRazonamiento = 'low',
 }) {
   if (candidatos.length === 0) return { ok: false, codigo: 'sin_proveedor' };
-  const inicio = ahora();
   const conImagenes = tieneImagenes(solicitud);
   const proveedoresSinAcceso = new Set();
   let ultimoCodigo = 'sin_proveedor';
+  let soloRateLimit = true;
+  let menorEsperaS = null;
   for (const [intento, candidato] of candidatos.entries()) {
-    const base = { evento: 'asesor_ia.intento', intento: intento + 1, proveedor: candidato.proveedor, modelo: candidato.modelo };
+    const base = { evento: 'asesor_ia.intento', ronda, intento: intento + 1, proveedor: candidato.proveedor, modelo: candidato.modelo };
     if (proveedoresSinAcceso.has(candidato.proveedor)) continue;
     if (conImagenes && !capacidadesDe(candidato.proveedor, candidato.modelo).imagenes) {
       registrar({ ...base, ok: false, codigo: 'imagen_no_soportada', latencia_ms: 0 });
@@ -354,15 +396,26 @@ export async function ejecutarConRespaldo(solicitud, {
         modelo: candidato.modelo, clave: candidato.clave, fetch: fetchFn,
         timeoutMs: Math.min(timeoutMs, restante), maxTokens, esfuerzoRazonamiento,
       });
-      registrar({ ...base, ok: true, codigo: null, latencia_ms: ahora() - t0, tokens_entrada: respuesta.uso?.entrada ?? null, tokens_salida: respuesta.uso?.salida ?? null });
+      registrar({
+        ...base, ok: true, codigo: null, latencia_ms: ahora() - t0,
+        tokens_entrada: respuesta.uso?.entrada ?? null, tokens_salida: respuesta.uso?.salida ?? null,
+        ...(respuesta.uso?.cache != null ? { tokens_cache: respuesta.uso.cache } : {}),
+        ...(respuesta.uso?.tpmRestantes != null ? { tpm_restantes: respuesta.uso.tpmRestantes } : {}),
+      });
       return { ok: true, respuesta, candidato: { proveedor: candidato.proveedor, modelo: candidato.modelo } };
     } catch (err) {
       const fallo = err instanceof ErrorProveedor ? err : new ErrorProveedor('respuesta_invalida', { detalle: 'excepción' });
-      registrar({ ...base, ok: false, codigo: fallo.codigo, estado_http: fallo.estado, latencia_ms: ahora() - t0 });
+      registrar({
+        ...base, ok: false, codigo: fallo.codigo, estado_http: fallo.estado, latencia_ms: ahora() - t0,
+        ...(fallo.codigo === 'rate_limit' ? { limite: fallo.limite, reintentar_s: fallo.reintentarS } : {}),
+      });
       ultimoCodigo = fallo.codigo;
+      if (fallo.codigo !== 'rate_limit') soloRateLimit = false;
+      else if (fallo.reintentarS !== null) menorEsperaS = Math.min(menorEsperaS ?? Infinity, fallo.reintentarS);
       if (FALLOS[fallo.codigo]?.saltarProveedor) proveedoresSinAcceso.add(candidato.proveedor);
       if (!FALLOS[fallo.codigo]?.siguiente) break;
     }
   }
+  if (ultimoCodigo === 'rate_limit') return { ok: false, codigo: 'rate_limit', reintentarS: soloRateLimit ? menorEsperaS : null };
   return { ok: false, codigo: ultimoCodigo };
 }

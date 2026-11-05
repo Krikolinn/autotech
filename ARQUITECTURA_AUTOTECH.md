@@ -95,6 +95,9 @@ ai-agent.js ──(formato generateContent, sin claves)──▶ Edge Function a
 - Reintentar es seguro: la Edge Function solo consulta al modelo; las herramientas (incluida la compra) se ejecutan en el navegador después de la respuesta y con botones de confirmación, así que un respaldo nunca repite una acción.
 - Métricas por intento en los logs de la función: proveedor, modelo, latencia, éxito, código, estado HTTP y tokens. Sin contenido, sin claves, sin datos de la persona.
 - Agregar un proveedor = un adaptador en `ADAPTADORES` + su secret; `index.ts` no conoce proveedores por nombre.
+- Rate limit: si toda la cadena responde 429 y el proveedor pide esperar ≤ 15 s, el servidor espera y reintenta una vez; si no, responde 429 con `reintentar_s`, y el navegador reintenta una vez si son ≤ 30 s y muestra el aviso. Las métricas registran la cuota agotada (`limite`) y `tpm_restantes`.
+- Las herramientas del agente reutilizan las funciones de la app, no copias: origen con `obtenerCoordenadasCliente`, destino y modalidad de envío con `resolverDestinoPredeterminado` / `MODALIDAD_POR_DESTINO` (igual que el carrito), cotización de servicios con `cotizarServicio` + `calcularRutaRecta` (igual que Auxilio Vial). `tests/contratos-modulos.test.mjs` verifica que cada función que el agente llama en otro módulo exista, también a través de alias (`const LM = window.LogisticsModule`).
+- Fotos: viajan solo en la primera llamada del ciclo y después se quitan del historial (`quitarImagenesDelHistorial`).
 
 ## Dónde agregar cosas
 

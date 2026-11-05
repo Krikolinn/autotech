@@ -58,6 +58,9 @@ const ID = '[A-Za-z_$][\\w$]*';
 const NOMBRES_MODULO = Object.keys(MODULOS).join('|');
 const RE_REFERENCIA_MODULO = new RegExp(`\\bwindow\\s*\\.\\s*(${NOMBRES_MODULO})\\b(?:\\s*(?:\\?\\.|\\.)\\s*(${ID}))?`, 'g');
 const RE_DESESTRUCTURACION_MODULO = new RegExp(`\\{([^{}]*)\\}\\s*=\\s*window\\s*\\.\\s*(${NOMBRES_MODULO})\\b(?!\\s*(?:\\?\\.|\\.))`, 'g');
+// `const LM = window.LogisticsModule;` → los `LM.fn` / `LM?.fn` del mismo archivo también son referencias
+// (así se coló LM.obtenerOrigenActual, que no existía y dejaba al agente IA sin ubicación).
+const RE_ALIAS_MODULO = new RegExp(`\\b(?:const|let|var)\\s+(${ID})\\s*=\\s*window\\s*\\.\\s*(${NOMBRES_MODULO})\\b(?!\\s*(?:\\?\\.|\\.))`, 'g');
 const RE_ASIGNACION_WINDOW = new RegExp(`\\bwindow\\s*\\.\\s*(${ID})\\s*=(?!=)`, 'g');
 const RE_LLAMADA_WINDOW = new RegExp(`\\bwindow\\s*\\.\\s*(${ID})\\s*(?:\\?\\.\\s*)?\\(`, 'g');
 const RE_HANDLER_MARCADO = /(?<=\s)on([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
@@ -203,6 +206,12 @@ for (const { archivo, codigo, linea } of fuentesConHTML) {
       asignaMiembro: m[2] !== undefined && /^\s*=(?!=)/.test(codigo.slice(fin, fin + 40)),
       donde: `${archivo}:${linea(m.index)}`,
     });
+  }
+  for (const m of codigo.matchAll(RE_ALIAS_MODULO)) {
+    const usoAlias = new RegExp(`(?<![\\w$.])${escaparRegExp(m[1])}\\s*(?:\\?\\.|\\.)\\s*(${ID})`, 'g');
+    for (const uso of codigo.matchAll(usoAlias)) {
+      referencias.push({ modulo: m[2], miembro: uso[1], asignaMiembro: false, donde: `${archivo}:${linea(uso.index)} (alias ${m[1]})` });
+    }
   }
   for (const m of codigo.matchAll(RE_DESESTRUCTURACION_MODULO)) {
     for (const parte of m[1].split(',')) {

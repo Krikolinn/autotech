@@ -58,8 +58,8 @@ function cabecerasCors(origen: string | null): Record<string, string> {
   return cabeceras;
 }
 
-function responder(estado: number, cuerpo: unknown, origen: string | null): Response {
-  return new Response(JSON.stringify(cuerpo), { status: estado, headers: { ...cabecerasCors(origen), 'Content-Type': 'application/json' } });
+function responder(estado: number, cuerpo: unknown, origen: string | null, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(cuerpo), { status: estado, headers: { ...cabecerasCors(origen), 'Content-Type': 'application/json', ...extra } });
 }
 
 /** Estado HTTP y mensaje para la persona según el último fallo de la cadena. */
@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
   });
   const { data: { user }, error: errorAuth } = await supabase.auth.getUser();
   if (errorAuth || !user) return responder(401, { error: 'Inicia sesión para usar el asesor IA.' }, origen);
-  if (excedeLimite(user.id, Date.now())) return responder(429, { error: 'Hiciste muchas consultas seguidas. Espera un minuto.' }, origen);
+  if (excedeLimite(user.id, Date.now())) return responder(429, { error: 'Hiciste muchas consultas seguidas. Espera un minuto.', codigo: 'limite_usuario', reintentar_s: 60 }, origen, { 'Retry-After': '60' });
 
   // Después de la sesión: quien no está autenticado no debe conocer la configuración del servidor.
   const candidatos = construirCadena((nombre: string) => Deno.env.get(nombre));
@@ -130,12 +130,15 @@ Deno.serve(async (req) => {
   console.log(JSON.stringify({
     evento: 'asesor_ia.resultado', ok: resultado.ok, codigo: resultado.ok ? null : resultado.codigo,
     proveedor: resultado.ok ? resultado.candidato.proveedor : null, modelo: resultado.ok ? resultado.candidato.modelo : null,
-    latencia_ms: Date.now() - inicio,
+    reintentar_s: resultado.ok ? null : resultado.reintentarS ?? null, latencia_ms: Date.now() - inicio,
   }));
 
   if (resultado.ok) {
     return responder(200, { content: resultado.respuesta.content, finishReason: resultado.respuesta.finishReason }, origen);
   }
   const [estado, mensaje] = RESULTADO_FALLIDO[resultado.codigo] ?? [502, 'El servicio de IA no respondió. Inténtalo de nuevo en unos momentos.'];
-  return responder(estado, { error: mensaje, codigo: resultado.codigo }, origen);
+  // Espera sugerida por el proveedor: el navegador la muestra en vez de un «espera un momento» genérico.
+  const reintentarS = resultado.codigo === 'rate_limit' && resultado.reintentarS ? Math.ceil(resultado.reintentarS) : null;
+  return responder(estado, { error: mensaje, codigo: resultado.codigo, reintentar_s: reintentarS }, origen,
+    reintentarS ? { 'Retry-After': String(reintentarS) } : {});
 });

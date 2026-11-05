@@ -63,7 +63,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
     parameters: {
       type: 'OBJECT',
       properties: {
-        query: S('Texto a buscar: nombre de la pieza, número de parte o marca de la pieza (ej. "balatas", "bujías iridium").'),
+        query: S('UNA sola pieza: nombre, número de parte o marca de la pieza (ej. "balatas", "bujías iridium"). Todas las palabras deben aparecer, así que para varias piezas haz una búsqueda por pieza (puedes pedirlas en paralelo).'),
         marca_auto: S('Marca o modelo del vehículo tal como aparece en el catálogo (ej. "Nissan Versa").'),
         modelo_auto: S('Modelo del vehículo (ej. "Versa").'),
         ano: I('Año del vehículo (ej. 2018).'),
@@ -126,8 +126,11 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
   },
   {
     name: 'obtener_ubicacion_actual_gps',
-    description: 'Obtiene la ubicación GPS real del navegador (con precisión) y, si se puede, la dirección aproximada. Úsala cuando el cliente diga "donde estoy", "aquí", "ahorita" o pida auxilio vial.',
-    parameters: { type: 'OBJECT', properties: {} },
+    description: 'Ubicación del cliente: devuelve la que ya eligió en la app (dirección, punto en el mapa o GPS) y, si no hay ninguna, pide el GPS del navegador. Úsala cuando diga "donde estoy", "aquí", "cerca" o pida auxilio vial.',
+    parameters: {
+      type: 'OBJECT',
+      properties: { forzar_gps: B('true si el cliente dice que no está en la ubicación elegida: pide su GPS en vivo.') },
+    },
   },
   {
     name: 'gestionar_perfil_y_garage_ia',
@@ -177,9 +180,9 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
       type: 'OBJECT',
       properties: {
         tipo: S('Servicio.', { enum: [...TIPOS_COTIZACION_SERVICIO] }),
-        establecimiento_id: I('Proveedor (de buscar_servicios_ecosistema). Si se omite se cotizan los más cercanos.'),
+        establecimiento_id: I('Proveedor del MISMO giro que el servicio (una grúa para "grua"; un taller/mecánico móvil para "diagnostico_movil"), de buscar_servicios_ecosistema. Si se omite se cotizan los más cercanos de ese giro.'),
         destino_tipo: S('Solo grúa: a dónde se lleva el vehículo.', { enum: ['taller', 'direccion_guardada'] }),
-        destino_id: S('Id del taller o de la dirección guardada.'),
+        destino_id: S('Id del taller (si el cliente lo nombra, búscalo con buscar_servicios_ecosistema) o de la dirección guardada (gestionar_perfil_y_garage_ia listar_direcciones).'),
       },
       required: ['tipo'],
     },
@@ -275,7 +278,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
   },
   {
     name: 'reconocimiento_visual_pieza_o_vin',
-    description: 'Úsala después de leer una FOTO adjunta (pieza dañada o tarjeta de circulación): valida el NIV/VIN leído (dígito verificador, fabricante, año) y busca refacciones compatibles con la pieza o el vehículo identificados.',
+    description: 'Úsala después de leer una FOTO adjunta (pieza dañada o tarjeta de circulación): valida el NIV/VIN leído (dígito verificador, fabricante, año) y, si identificaste la pieza, la busca en el catálogo con el vehículo indicado (mismo resultado que buscar_refacciones_multirefaccionaria).',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -405,9 +408,12 @@ export function filtrarFilasAgente(filas, filtros = {}, precioDe = (f) => Number
     if (fila?.activo === false) return false;
     const texto = [fila.nombre, fila.numero_parte, fila.sku, fila.marca_pieza, fila.descripcion].join(' ');
     if (filtros.query && !coincideConsulta(texto, filtros.query)) return false;
+    // Cada palabra del vehículo pedido debe estar en el de la fila: con some(), «Nissan Versa»
+    // devolvía piezas de Nissan Sentra. Los años sueltos («Versa 2019») se validan con `ano`.
     const vehiculo = normalizarTexto(fila.marca_vehiculo);
     for (const parte of [filtros.marca_auto, filtros.modelo_auto]) {
-      if (parte && !normalizarTexto(parte).split(/\s+/).filter(Boolean).some((p) => vehiculo.includes(p))) return false;
+      const palabras = normalizarTexto(parte).split(/\s+/).filter((p) => p && !/^\d{4}$/.test(p));
+      if (!palabras.every((p) => vehiculo.includes(p))) return false;
     }
     if (Number.isInteger(filtros.ano)) {
       const rango = rangoAnos(fila.modelo_ano);
@@ -467,6 +473,7 @@ export function listarCandidatosPorPieza({ filas, sucursales, destino, modalidad
         marcaVehiculo: String(c.fila.marca_vehiculo ?? ''),
         modeloAno: String(c.fila.modelo_ano ?? ''),
         categoriaId: Number(c.fila.categoria_id) || null,
+        compatibilidad: compatibilidadSegunCatalogo(c.fila, filtros),
         candidatos: [],
       });
     }
@@ -478,6 +485,25 @@ export function listarCandidatosPorPieza({ filas, sucursales, destino, modalidad
   lista.sort((a, b) => comparar(clave(a.candidatos[0]), clave(b.candidatos[0])) || a.claveParte.localeCompare(b.claveParte));
   const tope = Math.max(1, Math.min(20, Number.isInteger(limite) ? limite : 8));
   return lista.slice(0, tope);
+}
+
+/**
+ * Qué tan respaldada está la compatibilidad con el vehículo del cliente, solo con lo que dice el
+ * catálogo (marca_vehiculo y modelo_ano de la sucursal). No hay datos de motor, versión ni número
+ * de parte OEM, así que nunca es una confirmación de ajuste.
+ * - sin_vehiculo: la búsqueda no indicó vehículo; no se puede decir nada.
+ * - falta_ano: coincide marca/modelo, pero no se dio el año o la pieza no declara rango.
+ * - segun_catalogo: coincide marca/modelo y el año está en el rango declarado.
+ */
+export function compatibilidadSegunCatalogo(fila, filtros = {}) {
+  const aviso = 'Según el catálogo del vendedor; confirmar motor/versión o número de parte antes de comprar.';
+  if (!filtros.marca_auto && !filtros.modelo_auto) {
+    return { nivel: 'sin_vehiculo', detalle: `Indicada para ${fila.marca_vehiculo || 'vehículo no especificado'} ${fila.modelo_ano || ''}`.trim() + '. Pregunta el vehículo del cliente.' };
+  }
+  if (!Number.isInteger(filtros.ano) || !rangoAnos(fila.modelo_ano)) {
+    return { nivel: 'falta_ano', detalle: `Coincide con ${fila.marca_vehiculo}, pero ${Number.isInteger(filtros.ano) ? 'la pieza no declara años' : 'falta el año del vehículo'}. ${aviso}` };
+  }
+  return { nivel: 'segun_catalogo', detalle: `Indicada para ${fila.marca_vehiculo} ${fila.modelo_ano}. ${aviso}` };
 }
 
 function precioDeFilaCruzable(fila) {
@@ -648,7 +674,14 @@ const REGLAS_DIAGNOSTICO = Object.freeze([
  */
 export function diagnosticarFalla(sintomas, vehiculo = {}) {
   const texto = normalizarTexto(sintomas);
-  const coincidencias = REGLAS_DIAGNOSTICO.filter((r) => r.patrones.some((p) => p.test(texto)));
+  let coincidencias = REGLAS_DIAGNOSTICO.filter((r) => r.patrones.some((p) => p.test(texto)));
+  // «No arranca» a secas es el síntoma más común y no distingue entre las dos reglas de arranque:
+  // se devuelven ambas con la pregunta que las separa, en vez de «sin coincidencias».
+  let preguntaClave = null;
+  if (coincidencias.length === 0 && /no (arranca|prende|enciende|jala)/.test(texto)) {
+    coincidencias = REGLAS_DIAGNOSTICO.filter((r) => r.id === 'no_da_marcha' || r.id === 'marcha_no_arranca');
+    preguntaClave = 'Al girar la llave, ¿el motor da marcha (se oye que intenta arrancar) o no hace nada / solo hace clic? ¿Prenden las luces del tablero?';
+  }
   const servicios = [...new Set(coincidencias.map((r) => r.servicio))];
   return {
     esOrientativo: true,
@@ -663,6 +696,7 @@ export function diagnosticarFalla(sintomas, vehiculo = {}) {
       advertencia: r.advertencia ?? null,
     })),
     servicioRecomendado: servicios[0] ?? 'diagnostico_movil',
+    ...(preguntaClave ? { preguntaClave } : {}),
     sinCoincidencias: coincidencias.length === 0,
   };
 }
@@ -859,15 +893,54 @@ export const INSTRUCCIONES_SISTEMA = `Eres el Agente IA de AutoTech, un marketpl
 Responde en español de México, breve y claro, en texto plano: sin Markdown, tablas, asteriscos ni encabezados (el chat no los muestra con formato).
 Reglas:
 1. Nunca inventes precios, stock, distancias, proveedores ni tiempos: obtenlos con las herramientas. No prometas tiempos de llegada.
+   Si una búsqueda no devuelve una pieza, di que no está en el catálogo; no la sustituyas por otra ni la supongas.
+   Compatibilidad: nunca digas que una pieza "es compatible" o "le queda". Di lo que indica el campo compatibilidad ("según el catálogo, indicada para Versa 2015-2023") y pide año, motor o NIV si falta; recomienda confirmar el número de parte.
    Al cliente dile siempre precios con IVA incluido (precioConIva, totalConEnvioConIva); precio y costoEnvio son importes sin IVA.
    Los negocios y productos cuyo nombre empieza con «DEMO ·» son de demostración: muéstralos, cotízalos y arma pedidos de prueba con ellos con normalidad, y menciona una sola vez que son ficticios.
 2. Para comprar: busca (buscar_refacciones_multirefaccionaria), aplica las reglas del cliente (evaluar_condiciones_precio), arma el pedido (armar_pedido_multidestino) y muestra el desglose (calcular_cotizacion_y_desglose).
 3. Tú NO puedes cobrar ni autorizar. La compra solo avanza cuando el cliente pulsa "Autorizar" en la tarjeta. Nunca digas que un pedido está pagado o enviado.
+   AutoTech todavía no cobra en línea: no existe pantalla de pago ni se piden datos de tarjeta. Tras "Autorizar", el cliente revisa el carrito y pulsa "Confirmar Pedido", que queda registrado como Pendiente sin ningún cargo. La forma de pago aún no está definida: no la inventes ni menciones tarjetas.
 4. Si el cliente dice "donde estoy" o "aquí", usa obtener_ubicacion_actual_gps; si falla, pide que active el GPS o elija una dirección. No supongas una ubicación.
 5. Para síntomas sin pieza conocida usa diagnosticar_falla_y_recomendar_kit y aclara que es orientativo.
 6. Si el cliente adjunta una foto, describe lo que ves y usa reconocimiento_visual_pieza_o_vin.
 7. Las altas de vehículos o direcciones requieren que el cliente las confirme con un botón.
 8. Si una herramienta devuelve error, explícalo en palabras simples y ofrece la siguiente acción.`;
+
+/**
+ * Quita el Markdown que el modelo a veces devuelve aunque se le pida texto plano: el chat
+ * muestra el texto escapado y `**`, `#` o las tablas aparecerían como símbolos.
+ * Tablas → una línea por fila con «·»; listas con «-»/«*» → «•».
+ * @param {string} texto
+ */
+export function textoPlanoParaChat(texto) {
+  return String(texto ?? '')
+    .split('\n')
+    .filter((linea) => !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(linea)) // separador de tabla
+    .map((linea) => (/^\s*\|.*\|\s*$/.test(linea)
+      ? linea.trim().slice(1, -1).split('|').map((c) => c.trim()).filter(Boolean).join(' · ')
+      : linea))
+    .join('\n')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^(\s*)[-*]\s+/gm, '$1• ')
+    .replace(/\*\*(.+?)\*\*|__(.+?)__/g, (_, a, b) => a ?? b)
+    .replace(/(^|[\s(])\*(\S(?:.*?\S)?)\*(?=[\s).,;:!?]|$)/gm, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Sustituye las fotos del historial por una nota de texto una vez terminado el turno: reenviarlas
+ * en cada llamada gastaría miles de tokens, acercaría la solicitud al límite de tamaño y obligaría a
+ * usar siempre un modelo con visión. Lo que el modelo leyó ya quedó en su respuesta y en la herramienta.
+ * @param {Array<object>} contents
+ */
+export function quitarImagenesDelHistorial(contents) {
+  return (Array.isArray(contents) ? contents : []).map((turno) => {
+    if (!(turno?.parts ?? []).some((p) => p?.inlineData)) return turno;
+    return { ...turno, parts: turno.parts.map((p) => (p?.inlineData ? { text: '[El cliente envió una foto; ya fue analizada]' } : p)) };
+  });
+}
 
 /**
  * Recorta el historial para no exceder el máximo de turnos sin romper pares

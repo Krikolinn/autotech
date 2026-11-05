@@ -25,6 +25,7 @@ import {
   escapeHTML,
   formatearMXN,
   MODALIDADES,
+  precioConIva,
 } from './logistics-core.js';
 import {
   INSTRUCCIONES_SISTEMA,
@@ -32,6 +33,8 @@ import {
   herramientasParaGemini,
   validarArgumentosHerramienta,
   ejecutarCicloAgente,
+  textoPlanoParaChat,
+  quitarImagenesDelHistorial,
   recortarHistorial,
   listarCandidatosPorPieza,
   evaluarCondicionesPrecio,
@@ -40,6 +43,7 @@ import {
   construirPedidoTemporal,
   calcularDesglosePedido,
   htmlTarjetaPreOrden,
+  modalidadDeDestino,
 } from './ai-agent-core.js';
 
 // ── ESTADO DE LA SESIÓN DEL CHAT ──────────
@@ -208,6 +212,21 @@ class ErrorAsesorIA extends Error {
   }
 }
 
+/** Espera máxima (s) que el navegador acepta para reintentar una vez tras un rate limit del proveedor. */
+const ESPERA_MAX_REINTENTO_S = 30;
+
+/** Aviso visible mientras se espera cupo del proveedor (lo fija enviarMensajeAgente). */
+let alEsperarCupo = () => {};
+
+/** setTimeout que se corta si la persona cancela la respuesta. */
+function esperarCancelable(ms, signal) {
+  return new Promise((resolver, rechazar) => {
+    if (signal?.aborted) return rechazar(new DOMException('Cancelado', 'AbortError'));
+    const t = setTimeout(resolver, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); rechazar(new DOMException('Cancelado', 'AbortError')); }, { once: true });
+  });
+}
+
 const MENSAJES_ESTADO_ASESOR = Object.freeze({
   401: 'Tu sesión expiró. Vuelve a iniciar sesión para usar el Agente IA.',
   403: 'El Agente IA no acepta solicitudes desde este sitio.',
@@ -228,7 +247,7 @@ const MENSAJES_ESTADO_ASESOR = Object.freeze({
  * @param {AbortSignal} [signal]
  * @returns {Promise<{ role: string, parts: Array<object> }>}
  */
-async function llamarModelo(contents, signal) {
+async function llamarModelo(contents, signal, { reintento = false } = {}) {
   const { data: { session } } = await supabaseClient.auth.getSession();
   if (!session?.access_token) throw new ErrorAsesorIA(MENSAJES_ESTADO_ASESOR[401], 401);
 
@@ -255,7 +274,17 @@ async function llamarModelo(contents, signal) {
   }
   if (!respuesta.ok) {
     console.error('[AgenteIA] asesor-ia respondió', respuesta.status, cuerpo);
-    const mensaje = MENSAJES_ESTADO_ASESOR[respuesta.status] ?? 'El Agente IA no está disponible en este momento.';
+    const espera = Math.ceil(Number(cuerpo?.reintentar_s));
+    // Cuota por minuto del proveedor con espera corta: se reintenta una vez para no perder un ciclo de
+    // varios pasos a la mitad (el límite propio por usuario, codigo limite_usuario, no se reintenta).
+    if (respuesta.status === 429 && !reintento && cuerpo?.codigo === 'rate_limit' && espera > 0 && espera <= ESPERA_MAX_REINTENTO_S) {
+      alEsperarCupo(espera);
+      await esperarCancelable(espera * 1000 + 250, signal);
+      return llamarModelo(contents, signal, { reintento: true });
+    }
+    const mensaje = respuesta.status === 429 && espera > 0
+      ? `El Agente IA alcanzó su límite de uso por minuto. Intenta de nuevo en ${espera} ${espera === 1 ? 'segundo' : 'segundos'}.`
+      : MENSAJES_ESTADO_ASESOR[respuesta.status] ?? 'El Agente IA no está disponible en este momento.';
     throw new ErrorAsesorIA(mensaje, respuesta.status);
   }
   const contenido = cuerpo?.content;
@@ -284,14 +313,16 @@ async function ejecutarHerramienta(nombre, args) {
       if (!LM) throw new Error('El motor logístico no está disponible.');
 
       const { filas, sucursales } = await obtenerFilasYSucursales();
-      const origenActual = LM.obtenerOrigenActual?.() ?? null;
-      const destino = resolverDestinoParaAgente(args.destino_tipo, args.destino_id, origenActual);
-      const modalidad = modalidadParaTipo(args.destino_tipo ?? 'gps');
+      const origenActual = await origenDelCliente();
+      // Sin destino explícito se cotiza a la ubicación elegida, con la misma modalidad que usará el
+      // carrito (GPS → Express; dirección o punto del mapa → envío directo).
+      const destino = resolverDestinoParaAgente(args.destino_tipo ?? 'gps', args.destino_id, origenActual);
+      const modalidad = destino ? modalidadDeDestino(destino.tipo) : MODALIDADES.DIRECTO;
 
       const resultado = listarCandidatosPorPieza({
         filas,
         sucursales,
-        destino: destino?.lat !== undefined ? { lat: destino.lat, lng: destino.lng } : (origenActual?.estado === 'confirmada' ? { lat: origenActual.lat, lng: origenActual.lng } : null),
+        destino: destino?.lat !== undefined ? { lat: destino.lat, lng: destino.lng } : null,
         modalidad,
         filtros: {
           query: args.query,
@@ -325,6 +356,7 @@ async function ejecutarHerramienta(nombre, args) {
         nombre: p.nombre,
         marcaVehiculo: p.marcaVehiculo,
         modeloAno: p.modeloAno,
+        compatibilidad: p.compatibilidad,
         categoriaId: p.categoriaId,
         candidatos: p.candidatos,
       })) };
@@ -360,17 +392,34 @@ async function ejecutarHerramienta(nombre, args) {
     case 'obtener_ubicacion_actual_gps': {
       const LM = window.LogisticsModule;
       if (!LM) throw new Error('El motor logístico no está disponible.');
-      // Pide la ubicación GPS al adaptador del ecosistema.
-      const resultado = await LM.solicitarUbicacionGps?.({ solicitarPermiso: true });
+      // Primero el origen que el cliente ya eligió (dirección, punto manual o GPS vigente): pedir el
+      // GPS sin necesidad cambiaría su elección y, si el permiso está negado, lo dejaría sin origen.
+      const elegido = await origenDelCliente();
+      if (elegido?.estado === 'confirmada' && !(args.forzar_gps === true && elegido.fuente !== 'gps')) {
+        return {
+          obtenido: true,
+          fuente: elegido.fuente,
+          lat: elegido.lat,
+          lng: elegido.lng,
+          precisionM: elegido.precisionM ?? null,
+          etiqueta: elegido.etiqueta,
+          ...(elegido.fuente !== 'gps' ? { confirmar_con_cliente: 'Es la ubicación que el cliente eligió en la app, no su GPS en vivo. Si el cliente todavía no dijo que el vehículo está ahí, pregúntaselo antes de cotizar grúa o servicio móvil; si dice que no, vuelve a llamar con forzar_gps.' } : {}),
+        };
+      }
+      // Igual que el botón «Usar mi GPS»: fija el modo GPS, pide el permiso y actualiza el catálogo.
+      if (typeof window.usarMiGPS === 'function') await window.usarMiGPS();
+      else LM.establecerModoOrigen?.('gps');
+      const resultado = await origenDelCliente();
       if (resultado?.estado !== 'confirmada') {
         return {
           obtenido: false,
           motivo: resultado?.motivo ?? 'No se pudo obtener la ubicación GPS.',
-          instruccion: 'El cliente debe activar el GPS en la configuración del navegador o elegir una dirección guardada.',
+          instruccion: 'El cliente debe activar el GPS en la configuración del navegador, elegir una dirección guardada o marcar su ubicación en el mapa.',
         };
       }
       return {
         obtenido: true,
+        fuente: resultado.fuente,
         lat: resultado.lat,
         lng: resultado.lng,
         precisionM: resultado.precisionM ?? null,
@@ -429,7 +478,7 @@ async function ejecutarHerramienta(nombre, args) {
       if (args.recibe_piezas === true) lista = lista.filter((e) => e.recibePiezas === true);
 
       // Orden por distancia si hay coordenadas.
-      const origenActual = LM.obtenerOrigenActual?.() ?? null;
+      const origenActual = await origenDelCliente();
       const refLat = args.lat_cliente ?? (origenActual?.estado === 'confirmada' ? origenActual.lat : null);
       const refLng = args.lng_cliente ?? (origenActual?.estado === 'confirmada' ? origenActual.lng : null);
       if (coordenadaValida(refLat, refLng)) {
@@ -463,50 +512,84 @@ async function ejecutarHerramienta(nombre, args) {
       const LM = window.LogisticsModule;
       if (!LM) throw new Error('El motor logístico no está disponible.');
 
-      const origenActual = LM.obtenerOrigenActual?.() ?? null;
+      const origenActual = await origenDelCliente();
       if (!origenActual || origenActual.estado !== 'confirmada') {
         return { error: 'Se necesita la ubicación GPS del vehículo para cotizar. Pídele al cliente que la active.' };
       }
-      const origenCoord = { lat: origenActual.lat, lng: origenActual.lng };
+      const vehiculo = { lat: origenActual.lat, lng: origenActual.lng, etiqueta: origenActual.etiqueta || 'Ubicación del vehículo' };
 
-      const { establecimientos } = await window.LogisticsModule.cargarDatosEcosistema?.() ?? { establecimientos: [] };
-      let candidatos = establecimientos.filter((e) => {
-        if (args.establecimiento_id && e.id !== args.establecimiento_id) return false;
-        const giro = tipoAGiro(args.tipo === 'grua' ? 'grua' : 'taller_mecanico');
-        return e.giro === giro && e.visible !== false;
-      });
-      if (candidatos.length === 0) return { error: `No se encontró ningún proveedor disponible para "${args.tipo}".` };
-
-      const cotizaciones = [];
-      for (const est of candidatos.slice(0, 5)) {
-        if (est.lat === null || est.lng === null) continue;
-        const distExacta = calcularDistanciaKm(origenCoord.lat, origenCoord.lng, est.lat, est.lng);
-        const tarifa = LM.cotizarServicio?.(est, distExacta) ?? null;
-        if (!tarifa) continue;
-        const uid = `cot-${args.tipo}-${est.id}-${Date.now()}`;
-        const cotizacion = {
-          uid,
-          tipo: args.tipo,
-          establecimientoId: est.id,
-          nombreProveedor: est.nombre,
-          tarifaBase: est.tarifaBase,
-          costoPorKm: est.costoPorKm,
-          kmFacturable: tarifa.kmFacturable,
-          total: tarifa.total,
-          distanciaKm: Math.round(distExacta * 10) / 10,
-        };
-        cotizacionesServicio.set(uid, cotizacion);
-        cotizaciones.push(cotizacion);
+      // Mismas reglas que los caminos de Auxilio Vial (cotizarCamino1/2/3), para que el agente y la
+      // pantalla den el mismo precio: un servicio móvil cobra del proveedor al vehículo; una grúa,
+      // del vehículo al destino. El destino de la grúa es obligatorio.
+      const { establecimientos } = await LM.cargarDatosEcosistema?.() ?? { establecimientos: [] };
+      const giro = args.tipo === 'grua' ? 'grua' : args.tipo === 'vulcanizadora_movil' ? 'vulcanizadora' : 'taller';
+      let proveedores = establecimientos.filter((e) => e.giro === giro && e.visible !== false && coordenadaValida(e.lat, e.lng)
+        && (args.tipo === 'grua' || e.movil === true));
+      // Un id de otro giro (p. ej. el taller destino pasado como grúa) no detiene la cotización: se
+      // cotizan los del giro correcto y se avisa, para no gastar otro paso del ciclo en corregirlo.
+      let nota = null;
+      if (args.establecimiento_id) {
+        const elegido = proveedores.filter((e) => e.id === args.establecimiento_id);
+        if (elegido.length > 0) proveedores = elegido;
+        else nota = `El establecimiento ${args.establecimiento_id} no ofrece "${args.tipo}"${args.tipo === 'grua' ? '' : ' a domicilio'}; se cotizan los que sí lo ofrecen.`;
       }
-      cotizaciones.sort((a, b) => a.total - b.total);
-      return { cotizaciones };
+      if (proveedores.length === 0) return { error: `No hay proveedores registrados para "${args.tipo}".` };
+
+      let destino = { tipo: 'gps', lat: vehiculo.lat, lng: vehiculo.lng, etiqueta: vehiculo.etiqueta };
+      let kmServicio = null;
+      if (args.tipo === 'grua') {
+        if (args.destino_tipo === 'taller') {
+          const taller = establecimientos.find((e) => String(e.id) === String(args.destino_id) && e.giro === 'taller');
+          if (!taller || !coordenadaValida(taller.lat, taller.lng)) return { error: 'Indica un taller registrado (id de buscar_servicios_ecosistema) como destino de la grúa.' };
+          destino = { tipo: 'taller', establecimientoId: Number(taller.id), lat: taller.lat, lng: taller.lng, etiqueta: taller.nombre };
+        } else if (args.destino_tipo === 'direccion_guardada') {
+          const dirs = await window.ProfileModule?.obtenerDireccionesUsuario?.() ?? [];
+          const dir = dirs.find((d) => String(d.id) === String(args.destino_id));
+          const lat = Number(dir?.latitud ?? dir?.lat);
+          const lng = Number(dir?.longitud ?? dir?.lng);
+          if (!dir || !coordenadaValida(lat, lng)) return { error: 'La dirección guardada no existe o no tiene coordenadas; pide al cliente elegir otra.' };
+          destino = { tipo: 'direccion_guardada', direccionId: dir.id, lat, lng, etiqueta: dir.alias ?? 'Dirección guardada' };
+        } else {
+          return { error: 'Para cotizar una grúa falta el destino: pregunta si va a un taller o a una dirección guardada.' };
+        }
+        kmServicio = LM.calcularRutaRecta(vehiculo, destino).km;
+      }
+
+      const cotizaciones = proveedores.map((est) => {
+        const km = kmServicio ?? LM.calcularRutaRecta(est, vehiculo).km;
+        const cot = LM.cotizarServicio(est, km);
+        const servicio = {
+          uid: `cot-${args.tipo}-${est.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          tipo: args.tipo,
+          establecimientoId: Number(est.id),
+          nombreProveedor: est.nombre,
+          origen: args.tipo === 'grua' ? { lat: vehiculo.lat, lng: vehiculo.lng, etiqueta: vehiculo.etiqueta } : { lat: est.lat, lng: est.lng, etiqueta: 'Base del proveedor' },
+          destino,
+          kmFacturable: cot.kmFacturable,
+          tarifaBase: cot.banderazo,
+          costoPorKm: cot.costoPorKm,
+          costoKm: cot.costoKm,
+          total: cot.total,
+          creadoEn: new Date().toISOString(),
+        };
+        cotizacionesServicio.set(servicio.uid, servicio);
+        return servicio;
+      }).sort((a, b) => a.total - b.total || a.kmFacturable - b.kmFacturable).slice(0, 5);
+
+      return {
+        aviso: 'Distancia en línea recta (la ruta real puede ser mayor). Al cliente dile totalConIva.',
+        ...(nota ? { nota } : {}),
+        cotizaciones: cotizaciones.map(({ uid, nombreProveedor, establecimientoId, kmFacturable, tarifaBase, costoPorKm, total, destino: d }) => ({
+          id_cotizacion: uid, nombreProveedor, establecimientoId, kmFacturable, tarifaBase, costoPorKm, total, totalConIva: precioConIva(total), destino: d.etiqueta,
+        })),
+      };
     }
 
     // ── 8. armar_pedido_multidestino ──────────────────────────────────────
     case 'armar_pedido_multidestino': {
       const LM = window.LogisticsModule;
       if (!LM) throw new Error('El motor logístico no está disponible.');
-      const origenActual = LM.obtenerOrigenActual?.() ?? null;
+      const origenActual = await origenDelCliente();
 
       const { items, servicios, errores } = construirPedidoTemporal({
         grupos: args.grupos_envio ?? [],
@@ -536,7 +619,7 @@ async function ejecutarHerramienta(nombre, args) {
       if (!pedido) return { error: `No se encontró el pedido ${args.pedido_temporal_id}. Vuelve a armarlo.` };
 
       const LM = window.LogisticsModule;
-      const origenActual = LM?.obtenerOrigenActual?.() ?? null;
+      const origenActual = await origenDelCliente();
       const { sucursales } = await window.LogisticsModule?.cargarDatosEcosistema?.() ?? { sucursales: [] };
       const coordGps = origenActual?.estado === 'confirmada' ? { lat: origenActual.lat, lng: origenActual.lng } : null;
 
@@ -674,6 +757,26 @@ async function ejecutarHerramienta(nombre, args) {
           descripcion: args.descripcion ?? null,
         };
       }
+      // Lo leído en la foto se contrasta con el catálogo real: el modelo no puede afirmar que existe.
+      if (args.tipo_pieza) {
+        // El año del NIV es probable, no seguro (ciclo de 30 años): no se usa para filtrar.
+        const { piezas } = await ejecutarHerramienta('buscar_refacciones_multirefaccionaria', {
+          query: args.tipo_pieza, marca_auto: args.marca, modelo_auto: args.modelo, ano: args.ano, limite: 5,
+        });
+        resultado.catalogo = { piezas, encontrada: piezas.length > 0 };
+        // Lo leído en una caja suele traer marca y número de parte que el catálogo no repite: si no hay
+        // coincidencia exacta, se busca solo el tipo de pieza y se marca como similar, no como la misma.
+        const generico = String(args.tipo_pieza).trim().split(/\s+/)[0];
+        if (piezas.length === 0 && generico && generico.length >= 4 && generico !== args.tipo_pieza.trim()) {
+          const similares = await ejecutarHerramienta('buscar_refacciones_multirefaccionaria', {
+            query: generico, marca_auto: args.marca, modelo_auto: args.modelo, ano: args.ano, limite: 5,
+          });
+          if (similares.piezas.length > 0) {
+            resultado.catalogo.similares = similares.piezas;
+            resultado.catalogo.aviso = `No hay coincidencia exacta con "${args.tipo_pieza}". Las similares son del mismo tipo de pieza, no necesariamente el mismo número de parte: dilo y pide confirmar la equivalencia.`;
+          }
+        }
+      }
       return resultado;
     }
 
@@ -683,6 +786,20 @@ async function ejecutarHerramienta(nombre, args) {
 }
 
 // ── HELPERS DE HERRAMIENTAS ───────────────
+
+/**
+ * Origen del cliente según el modo elegido en la app (GPS, dirección guardada o punto manual),
+ * sin pedir permisos. El módulo logístico no tiene un getter síncrono: antes se llamaba a
+ * obtenerOrigenActual(), que no existe, y el agente nunca veía la ubicación.
+ * @returns {Promise<{ estado: string, lat?: number, lng?: number, etiqueta?: string, motivo?: string } | null>}
+ */
+async function origenDelCliente() {
+  try {
+    return await window.LogisticsModule?.obtenerCoordenadasCliente?.({ silencioso: true }) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** Obtiene las filas de productos y sucursales del catálogo actual. */
 async function obtenerFilasYSucursales() {
@@ -699,24 +816,18 @@ function tipoAGiro(tipo) {
   return 'taller'; // taller_mecanico y electrico_automotriz
 }
 
-/** Modalidad de envío según el tipo de destino del agente. */
-function modalidadParaTipo(tipo) {
-  if (tipo === 'recoger_tienda') return MODALIDADES.RECOGER;
-  if (tipo === 'gps') return MODALIDADES.AUXILIO;
-  return MODALIDADES.DIRECTO;
-}
-
 /**
  * Resuelve un destino de agente a un objeto de destino del carrito.
  * @returns {object | null}
  */
 function resolverDestinoParaAgente(tipo, id, origenActual) {
   switch (tipo) {
-    case 'gps':
-      if (origenActual?.estado === 'confirmada' && origenActual.fuente === 'gps') {
-        return { tipo: 'gps', lat: origenActual.lat, lng: origenActual.lng, etiqueta: 'Ubicación GPS' };
-      }
-      return null;
+    case 'gps': {
+      // «Mi ubicación» = el origen confirmado, con el mismo snapshot que crea el carrito
+      // (gps, direccion_guardada o punto_mapa).
+      const d = window.LogisticsModule?.resolverDestinoPredeterminado?.({ origen: origenActual });
+      return d && d.tipo !== 'pendiente' ? d : null;
+    }
     case 'recoger_tienda':
       return { tipo: 'recoger_tienda' };
     case 'taller':
@@ -772,7 +883,12 @@ export async function enviarMensajeAgente() {
   }
 
   input.value = '';
-  agregarBurbuja('usuario', texto);
+  // La foto adjunta viaja en este turno junto al texto (el modelo la ve) y después se quita del historial.
+  const foto = imagenPendiente;
+  let fotoEnviada = false;
+  imagenPendiente = null;
+  actualizarAvisoFoto();
+  agregarBurbuja('usuario', foto ? `📷 ${texto}` : texto);
 
   procesando = true;
   actualizarEstadoBoton();
@@ -780,15 +896,27 @@ export async function enviarMensajeAgente() {
   const indicador = mostrarIndicadorCarga();
   controladorActual = new AbortController();
   const signal = controladorActual.signal;
+  alEsperarCupo = (segundos) => {
+    if (!indicador) return;
+    indicador.className = 'chat-bubble-ai mr-6 p-3 rounded-2xl';
+    indicador.innerHTML = `<span class="block text-[9px] font-black uppercase tracking-wider mb-1 text-orange-500">${escapeHTML(ROL_AGENTE)}</span><span class="text-zinc-400 text-[11px] italic">${escapeHTML(`El servicio de IA está ocupado; continúo en ${segundos} s…`)}</span>`;
+    scrollAlFinal();
+  };
 
   try {
     // Añadir el turno del usuario al historial.
-    historialContents.push({ role: 'user', parts: [{ text: texto }] });
+    historialContents.push({ role: 'user', parts: foto ? [{ text: texto }, { inlineData: { mimeType: foto.mimeType, data: foto.data } }] : [{ text: texto }] });
     historialContents = recortarHistorial(historialContents, MAX_TURNOS_HISTORIAL);
 
     const { texto: respuesta, contents: nuevoHistorial, llamadas, agotado } = await ejecutarCicloAgente({
       contents: historialContents,
-      llamarModelo: (c) => llamarModelo(c, signal),
+      // La foto solo viaja en la primera llamada del ciclo: el modelo ya la leyó y la pasó a la
+      // herramienta; reenviarla en cada paso cuesta miles de tokens y obliga a usar el modelo con visión.
+      llamarModelo: (c) => {
+        const enviar = foto && fotoEnviada ? quitarImagenesDelHistorial(c) : c;
+        fotoEnviada = true;
+        return llamarModelo(enviar, signal);
+      },
       ejecutarHerramienta,
       maxPasos: MAX_PASOS_CICLO,
       alLlamarHerramienta: (nombre) => {
@@ -805,7 +933,7 @@ export async function enviarMensajeAgente() {
       },
     });
 
-    historialContents = nuevoHistorial;
+    historialContents = quitarImagenesDelHistorial(nuevoHistorial);
 
     // Buscar si el último resultado de herramienta incluye htmlTarjeta.
     let htmlTarjeta = '';
@@ -819,7 +947,7 @@ export async function enviarMensajeAgente() {
       indicador.className = 'chat-bubble-ai mr-6 p-3 rounded-2xl';
       indicador.innerHTML = `
         <span class="block text-[9px] font-black uppercase tracking-wider mb-1 text-orange-500">${escapeHTML(ROL_AGENTE)}</span>
-        <span class="text-zinc-200 leading-relaxed text-[11px] whitespace-pre-wrap">${escapeHTML(respuesta)}</span>
+        <span class="text-zinc-200 leading-relaxed text-[11px] whitespace-pre-wrap">${escapeHTML(textoPlanoParaChat(respuesta))}</span>
         ${htmlTarjeta}`;
       scrollAlFinal();
     }
@@ -845,6 +973,7 @@ export async function enviarMensajeAgente() {
   } finally {
     procesando = false;
     controladorActual = null;
+    alEsperarCupo = () => {};
     actualizarEstadoBoton();
   }
 }
@@ -903,10 +1032,15 @@ export async function autorizarPreOrden(idPedido) {
   }
 
   try {
-    // Vaciar carrito y añadir los ítems del pedido temporal.
-    CM.vaciarCarrito?.();
+    // Lo que ya estaba en el carrito se conserva (vaciarlo sin preguntar borraría la elección del cliente).
+    // addToCart suma una unidad y asigna el destino inicial, así que la cantidad y el destino del
+    // pedido se aplican después; ambos pasos vuelven a validar stock y dirección en el carrito.
     for (const item of pedido.items ?? []) {
-      await CM.addToCart?.({ ...item, destino: item.destino });
+      await CM.addToCart?.(item);
+      const cantidad = Number(item.cantidad) || 1;
+      if (cantidad > 1) await CM.updateQuantity?.(item.id, cantidad - 1);
+      const valorDestino = valorDestinoCarrito(item.destino);
+      if (valorDestino) await CM.cambiarDestinoItem?.(item.id, valorDestino);
     }
     // Añadir servicios.
     for (const servicio of pedido.servicios ?? []) {
@@ -918,10 +1052,22 @@ export async function autorizarPreOrden(idPedido) {
     actualizarTarjetaPreOrdenEnDOM(idPedido, 'autorizada');
 
     CM.toggleCart?.();
-    agregarBurbuja('sistema', '✅ Pedido movido al carrito. Revisa el resumen y confirma el pago.');
+    agregarBurbuja('sistema', '✅ Pedido movido al carrito (lo que ya tenías se conserva). Revisa el resumen y pulsa «Confirmar Pedido»; todavía no hay cobro en línea.');
   } catch (err) {
     console.error('[AIAgent] Error al autorizar pre-orden:', err);
     showToast('No se pudo mover el pedido al carrito: ' + (err?.message ?? err), 'error', DURACION_MS_TOAST_AVISO);
+  }
+}
+
+/** Destino del pedido temporal → valor del selector de destino del carrito (parsearDestino). */
+function valorDestinoCarrito(destino) {
+  switch (destino?.tipo) {
+    case 'gps': return 'gps';
+    case 'punto_mapa': return 'manual';
+    case 'recoger_tienda': return 'recoger';
+    case 'direccion_guardada': return destino.direccionId ? `dir:${destino.direccionId}` : null;
+    case 'taller': return destino.establecimientoId ? `taller:${destino.establecimientoId}` : null;
+    default: return null;
   }
 }
 
@@ -1087,10 +1233,19 @@ export function adjuntarImagen(file) {
     const base64 = reader.result?.split(',')[1];
     if (base64) {
       imagenPendiente = { mimeType: file.type, data: base64, nombre: file.name };
+      actualizarAvisoFoto();
       showToast(`Imagen "${file.name}" lista. Escribe tu mensaje y envía.`, 'info', DURACION_MS_TOAST_AVISO);
     }
   };
   reader.readAsDataURL(file);
+}
+
+/** Marca el botón de foto mientras hay una imagen lista para el siguiente mensaje. */
+function actualizarAvisoFoto() {
+  const btn = document.getElementById('chat-foto-btn');
+  if (!btn) return;
+  btn.classList.toggle('text-orange-400', Boolean(imagenPendiente));
+  btn.setAttribute('aria-label', imagenPendiente ? `Foto lista: ${imagenPendiente.nombre}. Pulsa para cambiarla` : 'Adjuntar foto de la pieza o de la tarjeta de circulación');
 }
 
 // ── INICIALIZACIÓN ────────────────────────

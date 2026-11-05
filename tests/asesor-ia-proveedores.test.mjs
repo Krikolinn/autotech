@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  construirCadena, ejecutarConRespaldo, aMensajesOpenAI, deRespuestaOpenAI, esquemaJson, capacidadesDe, ErrorProveedor,
+  construirCadena, ejecutarConRespaldo, aMensajesOpenAI, deRespuestaOpenAI, esquemaJson, capacidadesDe, ErrorProveedor, datosRateLimit,
 } from '../supabase/functions/asesor-ia/proveedores.js';
 import { herramientasParaGemini, ejecutarCicloAgente, HERRAMIENTAS_AGENTE } from '../ai-agent-core.js';
 
@@ -22,7 +22,10 @@ const SOLICITUD = {
   tools: herramientasParaGemini(),
 };
 
-const json = (estado, cuerpo) => ({ ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo });
+const json = (estado, cuerpo, cabeceras = {}) => ({
+  ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo,
+  headers: { get: (n) => cabeceras[n.toLowerCase()] ?? null },
+});
 const respuestaGroq = (mensaje, uso = { prompt_tokens: 120, completion_tokens: 15 }) =>
   json(200, { choices: [{ message: mensaje, finish_reason: mensaje.tool_calls ? 'tool_calls' : 'stop' }], usage: uso });
 const respuestaGemini = (parts) => json(200, { candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 90, candidatesTokenCount: 9 } });
@@ -45,6 +48,7 @@ async function ejecutar(guion, opciones = {}) {
   const resultado = await ejecutarConRespaldo(opciones.solicitud ?? SOLICITUD, {
     candidatos: opciones.candidatos ?? CADENA_COMPLETA, fetch: fn, registrar: (m) => metricas.push(m),
     timeoutMs: opciones.timeoutMs ?? 2000, presupuestoMs: opciones.presupuestoMs ?? 10000,
+    esperar: opciones.esperar ?? (async () => {}), ahora: opciones.ahora,
   });
   return { resultado, llamadas, metricas };
 }
@@ -86,7 +90,7 @@ test('[asesor-ia] proveedor principal: Groq gpt-oss responde texto; petición co
   assert.equal(peticion.cuerpo.tools.length, HERRAMIENTAS_AGENTE.length, 'se conservan las 14 herramientas');
   assert.deepEqual(peticion.cuerpo.messages.map((m) => m.role), ['system', 'user']);
 
-  assert.deepEqual(metricas, [{ evento: 'asesor_ia.intento', intento: 1, proveedor: 'groq', modelo: 'openai/gpt-oss-120b', ok: true, codigo: null, latencia_ms: metricas[0].latencia_ms, tokens_entrada: 120, tokens_salida: 15 }]);
+  assert.deepEqual(metricas, [{ evento: 'asesor_ia.intento', ronda: 1, intento: 1, proveedor: 'groq', modelo: 'openai/gpt-oss-120b', ok: true, codigo: null, latencia_ms: metricas[0].latencia_ms, tokens_entrada: 120, tokens_salida: 15 }]);
   const textoMetricas = JSON.stringify(metricas);
   assert.doesNotMatch(textoMetricas, /balatas|Versa|clave-groq|AutoTech/, 'las métricas no llevan contenido ni claves');
 });
@@ -185,7 +189,57 @@ test('[asesor-ia] rate limit (429 y 498) del principal usa el respaldo; si todos
   assert.equal(conRespaldo.resultado.ok, true);
   assert.equal(conRespaldo.metricas[0].codigo, 'rate_limit');
   const todos = await ejecutar([json(429, {}), json(498, {}), json(429, {})]);
-  assert.deepEqual(todos.resultado, { ok: false, codigo: 'rate_limit' });
+  assert.deepEqual(todos.resultado, { ok: false, codigo: 'rate_limit', reintentarS: null });
+});
+
+// Mensaje real de Groq (con el id de organización sustituido): nunca debe llegar a las métricas.
+const LIMITE_TPM_GROQ = { error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_PRIVADO123` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Used 7210, Requested 2950. Please try again in 1.62s. Need more tokens? Upgrade to Dev Tier today.' } };
+
+test('[asesor-ia] rate limit: se registra la cuota agotada y la espera, sin el id de organización', async () => {
+  assert.deepEqual(datosRateLimit(undefined, LIMITE_TPM_GROQ), { limite: 'TPM', reintentarS: 1.6 });
+  assert.deepEqual(datosRateLimit({ get: (n) => (n === 'retry-after' ? '7' : null) }, {}), { limite: null, reintentarS: 7 });
+  assert.deepEqual(datosRateLimit(undefined, { error: { message: '... (RPD) ... try again in 2m5.5s.' } }), { limite: 'RPD', reintentarS: 125.5 });
+  const { metricas } = await ejecutar([json(429, LIMITE_TPM_GROQ), respuestaGroq({ role: 'assistant', content: 'ok' })]);
+  assert.equal(metricas[0].limite, 'TPM');
+  assert.equal(metricas[0].reintentar_s, 1.6);
+  assert.ok(!JSON.stringify(metricas).includes('org_'), 'el id de organización no se registra');
+});
+
+test('[asesor-ia] métricas: tokens en caché y cuota TPM restante (sin contenido)', async () => {
+  const conUso = json(200, {
+    choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 3000, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 2560 } },
+  }, { 'x-ratelimit-remaining-tokens': '4960' });
+  const { metricas } = await ejecutar([conUso]);
+  assert.equal(metricas[0].tokens_cache, 2560);
+  assert.equal(metricas[0].tpm_restantes, 4960);
+});
+
+test('[asesor-ia] rate limit en toda la cadena con espera corta: espera una vez y reintenta', async () => {
+  const esperas = [];
+  const { resultado, metricas } = await ejecutar(
+    [json(429, LIMITE_TPM_GROQ), json(429, LIMITE_TPM_GROQ), json(429, LIMITE_TPM_GROQ), respuestaGroq({ role: 'assistant', content: 'tras esperar' })],
+    { esperar: async (ms) => { esperas.push(ms); } },
+  );
+  assert.equal(resultado.ok, true);
+  assert.equal(resultado.respuesta.content.parts[0].text, 'tras esperar');
+  assert.deepEqual(esperas, [1850], 'espera lo que pide el proveedor + margen, una sola vez');
+  assert.deepEqual(metricas.map((m) => [m.ronda, m.modelo]), [
+    [1, 'openai/gpt-oss-120b'], [1, 'qwen/qwen3.8-27b'], [1, 'gemini-2.5-flash'], [2, 'openai/gpt-oss-120b'],
+  ]);
+});
+
+test('[asesor-ia] rate limit con espera larga (cuota diaria) o sin presupuesto: no reintenta y devuelve la espera', async () => {
+  const diario = { error: { message: 'on requests per day (RPD): Limit 1000, Used 1000. Please try again in 14m2s.' } };
+  const esperas = [];
+  const largo = await ejecutar([json(429, diario), json(429, diario), json(429, diario)], { esperar: async (ms) => { esperas.push(ms); } });
+  assert.deepEqual(largo.resultado, { ok: false, codigo: 'rate_limit', reintentarS: 842 });
+  assert.deepEqual(esperas, []);
+  let reloj = 0;
+  const sinTiempo = await ejecutar([json(429, LIMITE_TPM_GROQ), json(429, LIMITE_TPM_GROQ), json(429, LIMITE_TPM_GROQ)],
+    { presupuestoMs: 6000, ahora: () => (reloj += 400), esperar: async (ms) => { esperas.push(ms); } });
+  assert.equal(sinTiempo.resultado.codigo, 'rate_limit');
+  assert.deepEqual(esperas, [], 'no espera si después no quedaría tiempo para responder');
 });
 
 test('[asesor-ia] timeout: un proveedor que no responde se aborta y se pasa al siguiente', async () => {

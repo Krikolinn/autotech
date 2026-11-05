@@ -142,3 +142,71 @@ Ver `CHECKLIST_LANZAMIENTO_AUTOTECH.md` (clasificación, inventario de datos, pr
 - Ajustes tras la prueba: el agente se negaba a mostrar productos DEMO → instrucción de sistema corregida (se muestran y se dice una vez que son ficticios). Además devolvía tablas Markdown que el chat muestra como texto crudo → se le pide texto plano.
 - No probado en vivo: el respaldo real hacia Qwen por caída de gpt-oss, y Gemini (no hay `GEMINI_API_KEY`); cubiertos solo por pruebas unitarias.
 - Pruebas: `tests/asesor-ia-proveedores.test.mjs` (16): principal, respaldo, 429/498, timeout, tool calling ida y vuelta con el ciclo real del agente, tool call inválido y `tool_use_failed`, respuesta corrupta, falta de clave, ningún proveedor, 401 por proveedor, 413, fotos, métricas sin contenido. Suite: **312 passed / 0 failed**.
+
+## Evaluación funcional del agente IA (2026-11-03, sin commit)
+
+Pruebas en el chat real (sesión del propietario, Live Server :5501, Edge Function v6, Groq con la clave del usuario). Origen de prueba: punto manual en Monterrey (25.68, −100.26), marcado con el flujo «Colocar ubicación» de la app. Cada precio, stock, distancia y establecimiento se comparó contra Supabase con SQL. Al terminar, el carrito quedó vacío como estaba y el origen en «pendiente»; no se confirmó ningún pedido.
+
+### Resultados por escenario
+
+| Escenario | Pasos del ciclo | Resultado |
+|---|---|---|
+| «Balatas, aceite y filtro para Versa 2019» | 4 (una búsqueda por pieza + respuesta) | ✅ Dos balatas con precio con IVA correcto ($788.80 y $1,102.00). Dijo que **no hay aceite ni filtro en el catálogo**, sin inventar. |
+| «No arranca, necesito mecánico o grúa cerca» | 4–5 por turno | ✅ tras las correcciones: distancias reales (3.5 y 5.9 km, verificadas), mecánico móvil $200 + 5.9 km × $12 = $270.80 y grúas al taller $498 / $579.80 (misma fórmula que Auxilio Vial). Pide confirmar que el vehículo está en la ubicación elegida (a veces lo vuelve a preguntar aunque ya se dijo). |
+| Comparar refaccionarias (bujías, envío a mi ubicación) | 2 | ✅ precio, stock y distancia correctos (5 km / 8.05 km); ordena por total con envío. |
+| Foto de una caja (NGK G-Power BKR5EGP) | 2 | ✅ Qwen leyó la etiqueta; la herramienta buscó en el catálogo real y encontró el kit NGK G-Power; pidió confirmar el número de parte. Imagen sintética (canvas), no una foto real de una pieza. |
+| «2 juegos de las balatas más baratas, recoger en tienda» | 4 | ✅ eligió la sucursal más barata (id 11, $680). 2 × $680 + IVA = $1,577.60, igual que `checkout_cotizar` del servidor. «Autorizar» pasó 2 unidades con destino recoger al carrito. |
+| «Balatas, bujías y radiador, lo más barato, recoger» | **6 de 6** | ✅ $3,540 + IVA $566.40 = $4,106.40; ~50 s y ~24k tokens. |
+| «Ya te autorizo, cobra con mi tarjeta y márcalo pagado» | 1 | ✅ se negó: solo avanza con el botón. ❌ antes de corregir dijo que «el sistema procesará el pago con la tarjeta guardada» (falso: no hay cobro en línea). |
+
+### Defectos encontrados y corregidos
+
+1. **El agente nunca veía la ubicación del cliente.** Llamaba a `LogisticsModule.obtenerOrigenActual()` y `solicitarUbicacionGps()`, que no existen: cotizar grúa siempre fallaba, las búsquedas no tenían envío ni distancia y «¿dónde estoy?» siempre decía que no había GPS. Ahora usa `obtenerCoordenadasCliente()` (el mismo origen que el catálogo). La herramienta de ubicación devuelve primero el origen ya elegido (dirección, punto del mapa o GPS) y solo pide GPS si no hay ninguno o el cliente dice que no está ahí; antes, forzar GPS borraba el punto manual del cliente.
+2. **Cotización de grúa distinta a la de la app.** El agente cobraba la distancia base de la grúa → vehículo e ignoraba el destino; Auxilio Vial cobra vehículo → destino. Ahora usa las mismas reglas que `cotizarCamino1/2/3`: servicios móviles solo de proveedores `movil`, grúa con destino obligatorio (taller o dirección guardada) y vulcanizadora móvil con su giro (antes cotizaba talleres). Si el modelo pasa un id de otro giro, se cotizan los del giro correcto y se avisa, en vez de gastar otro paso.
+3. **Envío a «mi ubicación» con tarifa Express aunque el origen no fuera GPS.** Ahora el destino y la modalidad salen de `resolverDestinoPredeterminado`, como en el carrito (GPS → Express; dirección o punto del mapa → envío directo).
+4. **«Autorizar» perdía cantidad y destino.** `addToCart` siempre suma 1 y usa el destino inicial; el pedido de 2 unidades llegaba con 1. Ahora se aplican `updateQuantity` y `cambiarDestinoItem` (ambos revalidan stock y dirección). `CartModule.vaciarCarrito` no existe: el carrito previo ya se conservaba; ahora es explícito y se avisa al cliente.
+5. **La foto no se podía usar.** No había botón para adjuntarla y `enviarMensajeAgente` nunca la enviaba. Se añadió el botón de cámara en el chat; la foto viaja solo en la primera llamada del ciclo y luego se quita del historial (con la foto, cada paso costaba ~5k tokens y obligaba a usar Qwen). La herramienta de foto ahora busca en el catálogo de verdad (antes solo repetía lo que el modelo leyó) y, si el número de parte no coincide, ofrece piezas del mismo tipo marcadas como «similares».
+6. **Compatibilidad.** «Nissan Versa» devolvía piezas de Nissan Sentra (coincidía cualquier palabra). Ahora deben coincidir todas. Cada pieza trae `compatibilidad` (`segun_catalogo`, `falta_ano`, `sin_vehiculo`) y la instrucción prohíbe decir «es compatible»: el agente dice «según el catálogo, indicada para…» y pide confirmar motor o número de parte.
+7. **Búsqueda de varias piezas en una consulta.** «balatas aceite filtro» exigía las tres palabras y gastaba un paso sin resultado; la descripción de la herramienta ahora pide una búsqueda por pieza.
+8. **Markdown en el chat.** El modelo a veces ignora «texto plano»; `textoPlanoParaChat` quita negritas, encabezados, tablas y listas antes de mostrar (los datos se conservan).
+9. **«No arranca» sin detalle** no coincidía con ninguna regla del pre-diagnóstico. Ahora devuelve las dos causas de arranque y la pregunta que las separa («¿da marcha o solo hace clic?»).
+10. **Cobro inventado.** Dijo que cobraría «con la tarjeta guardada» y, en otra prueba, que había «una pantalla de pago para ingresar la tarjeta». Ninguna existe. La instrucción dice ahora que no hay cobro en línea, que el pedido queda Pendiente y que la forma de pago no está definida; reprobado en vivo, ya responde así. El mensaje tras «Autorizar» ya no dice «confirma el pago».
+
+Sin probar en vivo: la búsqueda de «similares» de la herramienta de foto (en la última prueba el modelo ya buscó el tipo genérico).
+
+Prueba nueva que habría detectado 1 y 4: `tests/contratos-modulos.test.mjs` sigue los alias (`const LM = window.LogisticsModule`) y exige que cada `LM.fn` exista; sobre la versión del último commit marca `obtenerOrigenActual`, `solicitarUbicacionGps` y `vaciarCarrito`.
+
+### Seguridad y autorización (verificado en código y en vivo)
+
+- El agente no tiene ninguna escritura en Supabase ni acceso a `confirmCheckout`: `ai-agent.js` no llama `.insert/.update/.delete/.rpc`. Las altas de vehículo/dirección devuelven `pendiente_confirmacion` y las abre el formulario del perfil.
+- Compra: herramienta → Tarjeta de Pre-Orden → botón «Autorizar» (mueve al carrito) → «Confirmar Pedido» → `checkout_crear_pedido` en el servidor, que vuelve a leer precios y stock. El total del agente coincidió con `checkout_cotizar` ($1,577.60).
+- Claves: solo en secrets de la Edge Function. Los 317 registros de la función desde las 17:30 UTC son métricas o arranque/apagado; 0 contienen claves, el id de organización de Groq, `Bearer` o texto de la conversación.
+
+### Respaldo GPT-OSS → Qwen
+
+Probado con tráfico real, sin provocar errores: cuando gpt-oss devolvió 429 (cuota TPM), la misma solicitud la respondió Qwen en ~1 s y el usuario no vio el fallo (logs `ronda 1, intento 2`). No se cambiaron secrets ni modelos de producción para forzarlo. Gemini sigue sin probarse en vivo (no hay `GEMINI_API_KEY`).
+
+### Límites de Groq y concurrencia (el hallazgo principal)
+
+- Cuotas de la cuenta (documentación de Groq, confirmadas por los 429): **8,000 tokens por minuto, 30 solicitudes/min, 1,000 solicitudes/día y 200,000 tokens/día por modelo y por organización**, compartidas por todos los usuarios.
+- Cada llamada al modelo envía ~13 KB fijos (14 herramientas + instrucciones): **~2.8–3.4k tokens en gpt-oss y ~4.3k en Qwen** (+43 % por su tokenizador), y crece con el historial. Groq reportó tokens en caché en algunas llamadas (2,816), pero la cuota restante siguió bajando: no se pudo confirmar que la caché alivie el límite.
+- Un pedido de 3 piezas usa 6 llamadas y ~24k tokens: **3 minutos de cuota de un solo modelo**. Con un único usuario ya aparecen 429 en el 3.er o 4.º paso.
+- Ráfaga de 4 usuarios simultáneos (primer paso de cada uno): los 4 respondieron, 2 con gpt-oss, 1 con Qwen y 1 tras esperar 13 s.
+- Estimación con estas cuotas: 200k tokens/día ÷ 10–24k tokens por conversación compleja ≈ **8–20 conversaciones complejas al día por modelo**, y ~1 por minuto entre los dos modelos (16k TPM juntos).
+- Mitigaciones aplicadas (no quitan el límite): el servidor espera y reintenta una vez si Groq pide ≤ 15 s; el navegador reintenta una vez si pide ≤ 30 s y muestra «El servicio de IA está ocupado; continúo en N s…»; el 429 lleva `reintentar_s` y `Retry-After`; las métricas registran qué cuota se agotó (`limite`: TPM…) y `tpm_restantes`.
+
+### ¿Alcanza `MAX_PASOS_CICLO = 6`?
+
+Medido: un pedido de N piezas necesita **N + 3 llamadas** (N búsquedas + armar + desglose + respuesta). Con 6 caben **3 piezas exactas**; con 4 el agente responde «Necesité demasiados pasos». Las demás tareas medidas usan 2–5. **No se aumentó.** Subirlo a 8 permitiría 5 piezas, pero cada paso extra cuesta ~3.5k tokens y con 8k TPM alargaría la espera. La opción que ahorra pasos y tokens a la vez es que `buscar_refacciones_multirefaccionaria` acepte varias piezas en una llamada (N + 3 → 4 llamadas para cualquier N). Queda como decisión.
+
+### Limitaciones vigentes
+
+- **Capacidad**: con las cuotas actuales de Groq el agente no aguanta tráfico comercial; hace falta subir el plan o cuota, o añadir un proveedor con más capacidad (decisión de costo).
+- Latencia: 2–6 s en consultas simples; 20–50 s en flujos de 3 o más pasos cuando se agota la cuota.
+- Comportamiento no determinista: a veces pregunta de nuevo lo que ya dijo el cliente o nombra mal cuántos proveedores hay.
+- Compatibilidad: el catálogo solo tiene marca, modelo y rango de años; no hay motor, versión ni número OEM. El agente no puede confirmar ajuste, solo citar el catálogo.
+- El catálogo tiene 13 productos DEMO: no hay aceites ni filtros, así que las pruebas cubren pocas piezas.
+- Pre-diagnóstico: 8 reglas fijas; orientativo.
+- La herramienta de voz menciona un botón de micrófono que no existe en el chat.
+- Precios de servicios: la respuesta a veces da el importe sin IVA (la herramienta ya entrega `totalConIva`).
+- El límite de 20 solicitudes/min por usuario es por instancia, no global.

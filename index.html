@@ -1362,6 +1362,13 @@
           placeholder="Pregunta por precio, compatibilidad..."
           class="search-input flex-1 px-3.5 py-2.5 rounded-xl text-xs"
           onkeydown="if(event.key==='Enter') enviarMensaje()">
+        <input type="file" id="chat-foto-input" accept="image/png,image/jpeg,image/webp" class="hidden"
+          onchange="window.AIAgentModule?.adjuntarImagen(this.files[0]); this.value=''">
+        <button id="chat-foto-btn" type="button" aria-label="Adjuntar foto de la pieza o de la tarjeta de circulación"
+          onclick="document.getElementById('chat-foto-input').click()"
+          class="btn-secondary px-3 py-2.5 rounded-xl text-xs flex items-center justify-center">
+          <i class="fa-solid fa-camera" aria-hidden="true"></i>
+        </button>
         <button id="chat-send-btn" type="button" aria-label="Enviar mensaje" onclick="enviarMensaje()"
           class="btn-primary text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center transition active:scale-95">
           <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
