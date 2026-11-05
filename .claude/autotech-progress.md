@@ -307,3 +307,8 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - Socket Unix del scratchpad excede 107 bytes: usar TCP 127.0.0.1.
 - Base en vivo: 2 perfiles (ambos empleado, legítimos), 13 productos, 3 refaccionarias, 7 establecimientos verificados, 0 pedidos.
 - Tarifas duplicadas JS/SQL a propósito; checkout-servidor.test.mjs las compara.
+- AUTOSERVICIO (2026-11-05, todo LOCAL, 755/755): 8f07261 Excel atómico (20261116), 22f0799 DEMO + publicación
+  diferida (20261117: publicado_en, negocio_publico en políticas/checkout/SRV), bcdd153 invitaciones de personal
+  (20261118, token SHA-256, sin envío de correo), efb1661 motor de reglas/operadores internos/doble aprobación
+  (20261119, autoaprobación apagada). Pendiente: autorización para aplicar 20261116–20261119 en orden, con el mismo
+  procedimiento de ACTIVACION_ALTA_PRODUCCION.md (respaldo, ensayo, huella md5). Diseño: docs/AUTOSERVICIO_COMERCIAL.md.
