@@ -268,3 +268,28 @@ CREATE POLICY "Acceso a mensajes_chat" ON public.mensajes_chat FOR ALL TO anon, 
 CREATE POLICY "Lectura pública de reseñas" ON public.resenas_ecosistema FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "Crear reseñas autenticado" ON public.resenas_ecosistema FOR INSERT TO authenticated WITH CHECK (true);
 CREATE POLICY "fase4_resenas_lectura_publica" ON public.resenas_ecosistema FOR SELECT TO anon, authenticated USING (true);
+
+-- Objetos mínimos que ya existen en vivo y requiere 20261103_rls_rendimiento.sql.
+-- Sin ellos esa migración aborta antes de poder probar NEG-1 / NEG-2.
+CREATE TABLE public.conversaciones_agente_ia (id bigserial PRIMARY KEY, user_id uuid);
+CREATE TABLE public.garage_vehiculos (id bigserial PRIMARY KEY, user_id uuid);
+CREATE TABLE public.historial_busquedas (id bigserial PRIMARY KEY, user_id uuid);
+CREATE TABLE public.productos_vistos (id bigserial PRIMARY KEY, user_id uuid);
+ALTER TABLE public.conversaciones_agente_ia ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.garage_vehiculos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.historial_busquedas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.productos_vistos ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Usuarios gestionan conversaciones IA" ON public.conversaciones_agente_ia
+  FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+CREATE POLICY "Usuarios gestionan su garage" ON public.garage_vehiculos
+  FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+CREATE POLICY "Usuarios gestionan su historial" ON public.historial_busquedas
+  FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+CREATE POLICY "Usuarios gestionan productos vistos" ON public.productos_vistos
+  FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+CREATE POLICY "fase4_establecimientos_insert_propietario" ON public.establecimientos_servicio
+  FOR INSERT TO authenticated WITH CHECK (propietario_id = auth.uid() AND verificado = false
+    AND COALESCE(total_resenas, 0) = 0 AND COALESCE(calificacion_promedio, 0) = 0
+    AND resenas_base_total = 0 AND resenas_base_suma = 0);
+CREATE POLICY "fase4_resenas_insert_autenticado" ON public.resenas_ecosistema
+  FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid() AND estrellas BETWEEN 1 AND 5);

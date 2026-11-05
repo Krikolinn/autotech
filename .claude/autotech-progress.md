@@ -19,8 +19,37 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- T3 terminada (commit abajo). DECISIÓN DEL USUARIO: no empezar T4 ni más optimizaciones del agente IA. Prioridad:
-  AutoTech 1.0, empezando por refaccionarias, personal y permisos por negocio. Backlog: `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
+- Modelo comercial provisional (D-2/D-3, 2026-11-04): marketplace intermediario multi-negocio + software de gestión.
+  Sin cobro en línea; el negocio confirma y cobra. Backlog: `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
+- NEG-1/NEG-2 y NEG-3/AC-7: implementados por Codex, revisados por Claude, SIN COMMIT y SIN APLICAR EN PRODUCCIÓN.
+- BLOQUEO para aplicar la migración: confirmar a qué refaccionaria pertenece cada una de las 2 cuentas actuales (ambas
+  `empleado`) y si alguna será `superadmin`. Las 3 refaccionarias actuales son DEMO y no tienen propietario.
+- OJO: el código del ERP (NEG-3) falla cerrado sin la tabla `personal_refaccionaria`; mientras la migración no esté aplicada,
+  el ERP muestra «Tu cuenta no está asignada…» y no carga ni escribe. Código y migración deben publicarse juntos.
+
+## NEG-1/NEG-2 (2026-11-04) — personal por refaccionaria y aislamiento — SIN COMMIT, SIN APLICAR
+- Migración `supabase/migrations/20261104_personal_por_refaccionaria.sql`: tabla `personal_refaccionaria` (sin escritura
+  desde el navegador), helpers `privado.es_superadmin / gestiona_refaccionaria / administra_refaccionaria`, políticas por
+  negocio en productos, costos, movimientos y lotes; alta de negocios solo superadmin; edición por admin del negocio con
+  trigger que protege propietario, es_demo y calificaciones; `refaccionaria_id` NOT NULL sin default (y se quitó el respaldo
+  a la refaccionaria 1 del trigger `sync_productos_columns`); `vista_dashboard_refaccionaria` con security_invoker y sin
+  SELECT para authenticated (no la usa la app).
+- Revisión Claude: Codex señaló 3 riesgos (trigger con respaldo a 1, vista, orden de migraciones); Claude confirmó en vivo,
+  añadió la protección de columnas de refaccionarias y pidió las correcciones (resume). Orden de migraciones en pruebas =
+  orden real en vivo (rendimiento antes de modo demo).
+- Pruebas: `tests/rls-negocio.test.mjs` (13 casos) + rls-erp + checkout + modo demo = 48/48 en PostgreSQL local (fuera del
+  sandbox de Codex, que no puede escuchar en 127.0.0.1).
+- Codex: 557k tokens de entrada acumulados (502k en caché), 12.8k de salida.
+
+## NEG-3 + AC-7 (2026-11-04) — ERP por negocio — SIN COMMIT
+- `erp-negocio-core.js` (puro): membresías, negocio activo, ajuste de stock → movimiento.
+- `inventory-excel.js`: selector de negocio (`#erp-negocio-select`), aviso si no hay negocio, lecturas y escrituras filtradas
+  por `refaccionaria_id` (el personal sigue viendo por la política pública los productos activos de otros negocios),
+  `refaccionaria_id` en altas y lotes, ajustes de stock en `movimientos_inventario`.
+- Revisión Claude: corregido `.eq('activo')` → `.eq('activa')` en la consulta de refaccionarias del superadmin.
+- Pruebas: 21/21 relacionadas; suite completa 373/373. Navegador (base sin migrar): aviso visible, sin métricas ni escrituras.
+- Pendiente fuera de alcance: el botón del ERP solo se muestra a empleado/admin_refaccionaria (auth.js:339), no a superadmin.
+- Codex: 435k de entrada (393k en caché), 8.2k de salida.
 
 ## T3 (2026-11-04) — pre-orden sin HTML al modelo + IVA en precios por línea y topes — commit
 - Codex implementó (2 rondas: T3 y corrección T3-b vía `codex exec resume <id> -c sandbox_mode="workspace-write"`;

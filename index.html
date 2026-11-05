@@ -1393,6 +1393,12 @@
           <div>
             <h2 class="text-xl font-black gradient-text">Sistema ERP</h2>
             <p class="text-zinc-500 text-xs">Gestión de Inventario AutoTech Pro</p>
+            <div id="erp-negocio" class="hidden mt-3">
+              <label for="erp-negocio-select" class="text-zinc-500 text-xs">Refaccionaria</label>
+              <select id="erp-negocio-select" class="input-field text-sm rounded-xl px-3 py-2" onchange="window.ERPModule?.cambiarNegocioERP(this.value)"></select>
+              <span id="erp-negocio-nombre" class="hidden text-zinc-400 text-sm"></span>
+            </div>
+            <p id="erp-negocio-aviso" class="hidden" role="status"></p>
           </div>
         </div>
         <button type="button" aria-label="Cerrar" onclick="window.ERPModule?.cerrarModal()"

@@ -7,11 +7,130 @@
 import { supabaseClient, showToast, getProductById } from './app.js';
 import { currentUser, currentRole } from './auth.js';
 import { escapeHTML, argumentoInline } from './logistics-core.js';
+import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste } from './erp-negocio-core.js';
 
 // ── STATE MANAGEMENT ───────────────────────
 let dashboardData = null;      // Cached financial metrics
 let previewData = [];          // Staged import data
 let currentProducts = [];      // Inventory table data
+let negocioActivo = null;
+let negociosDisponibles = [];
+let usuarioNegocios = null;
+let pestañaActivaERP = 'dashboard';
+let escriturasERP = 0;
+const AVISO_NEGOCIO_ERP = 'Tu cuenta no está asignada a ninguna refaccionaria. Pide a AutoTech que te asigne.';
+
+function limpiarDatosNegocioERP() {
+  dashboardData = null;
+  currentProducts = [];
+  previewData = [];
+  for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview']) {
+    const elemento = document.getElementById(id);
+    if (elemento) elemento.innerHTML = '';
+  }
+  const archivo = document.getElementById('file-input-excel');
+  if (archivo) archivo.value = '';
+  cerrarModalEdicion();
+}
+
+function mostrarNegocioERP() {
+  const contenedor = document.getElementById('erp-negocio');
+  const selector = document.getElementById('erp-negocio-select');
+  const nombre = document.getElementById('erp-negocio-nombre');
+  const aviso = document.getElementById('erp-negocio-aviso');
+  if (contenedor) contenedor.classList.toggle('hidden', !negocioActivo);
+  if (selector) {
+    selector.innerHTML = negociosDisponibles.map(negocio =>
+      `<option value="${escapeHTML(String(negocio.refaccionariaId))}">${escapeHTML(negocio.nombre)}</option>`
+    ).join('');
+    selector.value = String(negocioActivo ?? '');
+    selector.classList.toggle('hidden', negociosDisponibles.length <= 1);
+  }
+  if (nombre) {
+    nombre.textContent = negociosDisponibles.find(n => n.refaccionariaId === negocioActivo)?.nombre ?? '';
+    nombre.classList.toggle('hidden', negociosDisponibles.length !== 1);
+  }
+  if (aviso) {
+    aviso.textContent = AVISO_NEGOCIO_ERP;
+    aviso.classList.toggle('hidden', Boolean(negocioActivo));
+  }
+}
+
+function recordarNegocioERP() {
+  try {
+    if (negocioActivo !== null) localStorage.setItem('autotech_erp_negocio', String(negocioActivo));
+  } catch (error) {
+    console.warn('[ERP] No se pudo recordar el negocio:', error);
+  }
+}
+
+function requerirNegocioERP() {
+  if (negocioActivo !== null && usuarioNegocios === currentUser?.id) return negocioActivo;
+  negocioActivo = null;
+  limpiarDatosNegocioERP();
+  mostrarNegocioERP();
+  showToast(AVISO_NEGOCIO_ERP, 'warning');
+  return null;
+}
+
+export async function cargarNegociosERP() {
+  const usuarioId = currentUser?.id;
+  const rol = currentRole;
+  try {
+    if (!usuarioId) throw new Error('Usuario no autenticado');
+    let negocios;
+    if (rol === 'superadmin') {
+      const { data, error } = await supabaseClient.from('refaccionarias')
+        .select('id, nombre_comercial').eq('activa', true);
+      if (error) throw error;
+      negocios = (data ?? []).map(fila => ({
+        refaccionariaId: fila.id, rolNegocio: 'admin', nombre: fila.nombre_comercial ?? '',
+      })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    } else {
+      const { data, error } = await supabaseClient.from('personal_refaccionaria')
+        .select('refaccionaria_id, rol_negocio, activo, usuario_id, refaccionarias(nombre_comercial)');
+      if (error) throw error;
+      negocios = normalizarMembresias(data, usuarioId);
+    }
+    if (usuarioId !== currentUser?.id || rol !== currentRole) return null;
+    let guardadoId = usuarioNegocios === usuarioId ? negocioActivo : null;
+    if (guardadoId === null) {
+      try { guardadoId = localStorage.getItem('autotech_erp_negocio'); } catch { /* Almacenamiento no disponible. */ }
+    }
+    const elegido = elegirNegocioActivo(negocios, guardadoId);
+    if (usuarioNegocios !== usuarioId || negocioActivo !== (elegido?.refaccionariaId ?? null)) limpiarDatosNegocioERP();
+    negociosDisponibles = negocios;
+    negocioActivo = elegido?.refaccionariaId ?? null;
+    usuarioNegocios = usuarioId;
+    recordarNegocioERP();
+  } catch (error) {
+    if (usuarioId !== currentUser?.id || rol !== currentRole) return null;
+    console.error('[ERP] Error al cargar negocios:', error);
+    negociosDisponibles = [];
+    negocioActivo = null;
+    usuarioNegocios = usuarioId;
+    limpiarDatosNegocioERP();
+  }
+  mostrarNegocioERP();
+  return negocioActivo;
+}
+
+export async function cambiarNegocioERP(valor) {
+  if (usuarioNegocios !== currentUser?.id) return;
+  if (escriturasERP > 0) {
+    mostrarNegocioERP();
+    showToast('Espera a que termine el guardado antes de cambiar de refaccionaria', 'warning');
+    return;
+  }
+  const elegido = negociosDisponibles.find(n => String(n.refaccionariaId) === String(valor));
+  if (!elegido || elegido.refaccionariaId === negocioActivo) return;
+  negocioActivo = elegido.refaccionariaId;
+  limpiarDatosNegocioERP();
+  recordarNegocioERP();
+  mostrarNegocioERP();
+  await switchERPTab(pestañaActivaERP);
+}
+
 // Respaldo local cuando un producto no tiene foto (el servicio externo de marcadores que se usaba ya no existe).
 const IMAGEN_SIN_FOTO_ERP = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22%3E%3Crect width=%2280%22 height=%2280%22 fill=%22%2327272a%22/%3E%3Ctext x=%2240%22 y=%2244%22 font-size=%2210%22 fill=%22%23a1a1aa%22 text-anchor=%22middle%22 font-family=%22sans-serif%22%3ESin imagen%3C/text%3E%3C/svg%3E';
 // Accesible desde onerror en línea.
@@ -32,7 +151,8 @@ function restaurarBotonGuardarEdicion() {
 
 // ── PUBLIC API ─────────────────────────────
 // Tab Management
-export function switchERPTab(tabName) {
+export async function switchERPTab(tabName, cargar = true) {
+  pestañaActivaERP = tabName;
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
@@ -70,9 +190,11 @@ export function switchERPTab(tabName) {
   }
   
   // Load data for specific tabs when switched to
-  if (tabName === 'inventory' && currentProducts.length === 0) {
-    loadInventoryTable();
-  }
+  if (!cargar) return;
+  // Las dos vistas cargan los negocios antes de consultar sus productos.
+  if (tabName === 'inventory') await loadInventoryTable();
+  else if (tabName === 'dashboard') await loadDashboard();
+  else await cargarNegociosERP();
   
   console.log(`[ERP] ✅ Switched to ${tabName} tab`);
 }
@@ -108,16 +230,19 @@ export function cerrarModal() {
   }
   
   // Reset active tab to Dashboard
-  switchERPTab('dashboard');
+  switchERPTab('dashboard', false);
   console.log('[ERP] 🔄 Active tab reset to Dashboard');
 }
 
 // Dashboard
 export async function loadDashboard() {
+  const negocioActivo = await cargarNegociosERP();
+  if (negocioActivo === null) return;
+  const usuarioId = currentUser?.id;
   console.log('[ERP] 📊 Loading dashboard...');
   
   // Verify role permissions (empleado or admin_refaccionaria only)
-  if (currentRole !== 'empleado' && currentRole !== 'admin_refaccionaria') {
+  if (currentRole !== 'empleado' && currentRole !== 'admin_refaccionaria' && currentRole !== 'superadmin') {
     console.warn('[ERP] ⚠️  Unauthorized access attempt');
     showToast('No tienes permisos para acceder al ERP', 'warning');
     return;
@@ -140,6 +265,7 @@ export async function loadDashboard() {
     const { data: productos, error: productosError } = await supabaseClient
       .from('productos')
       .select('id, nombre, stock, precio, activo, stock_minimo')
+      .eq('refaccionaria_id', negocioActivo)
       .eq('activo', true);
     
     if (productosError) {
@@ -195,6 +321,8 @@ export async function loadDashboard() {
     // Count piezasStockBajo: products where stock ≤ stock_minimo
     const piezasStockBajo = productos.filter(p => (p.stock || 0) <= (p.stock_minimo || 0)).length;
     
+    if (negocioActivo !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
+
     // Store all metrics in dashboardData object
     dashboardData = {
       totalPiezas,
@@ -977,6 +1105,9 @@ function showValidationErrorsModal(errors, validCount, totalCount) {
 }
 
 async function processExcelData(jsonData, fileInputEvent) {
+  const negocioActivo = requerirNegocioERP();
+  if (negocioActivo === null) return;
+  const usuarioId = currentUser?.id;
   console.log('[ERP] 🔄 Processing Excel data...');
   
   try {
@@ -992,7 +1123,8 @@ async function processExcelData(jsonData, fileInputEvent) {
     // Fetch all existing products from productos table
     const { data: productosActuales, error: productosError } = await supabaseClient
       .from('productos')
-      .select('id, numero_parte, nombre, stock, precio, precio_venta_publico');
+      .select('id, numero_parte, nombre, stock, precio, precio_venta_publico')
+      .eq('refaccionaria_id', negocioActivo);
     
     if (productosError) {
       console.error('[ERP] ❌ Error fetching existing products:', productosError);
@@ -1001,6 +1133,8 @@ async function processExcelData(jsonData, fileInputEvent) {
     
     console.log(`[ERP] ✅ Fetched ${productosActuales?.length || 0} existing products from database`);
     
+    if (negocioActivo !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
+
     // Build productosMap: { SKU_UPPERCASE: product_data }
     const productosMap = {};
     (productosActuales || []).forEach(p => {
@@ -1414,10 +1548,12 @@ export function cancelarImportacion() {
 }
 
 export async function confirmarImportacion() {
+  const negocioActivo = requerirNegocioERP();
+  if (negocioActivo === null) return;
   console.log('[ERP] ✅ Confirming import...');
   
   // Verify role permissions (empleado or admin_refaccionaria only)
-  if (currentRole !== 'empleado' && currentRole !== 'admin_refaccionaria') {
+  if (currentRole !== 'empleado' && currentRole !== 'admin_refaccionaria' && currentRole !== 'superadmin') {
     console.warn('[ERP] ⚠️  Unauthorized access attempt to confirmarImportacion');
     showToast('No tienes permisos para acceder al ERP', 'warning');
     return;
@@ -1440,6 +1576,7 @@ export async function confirmarImportacion() {
   // Find and disable the confirm button with loading state
   const btnConfirmar = document.querySelector('button[onclick="window.ERPModule.confirmarImportacion()"]');
   
+  escriturasERP++;
   try {
     // Disable confirm button and show loading state
     if (btnConfirmar) {
@@ -1469,6 +1606,7 @@ export async function confirmarImportacion() {
           const { data: newProduct, error: productInsertError } = await supabaseClient
             .from('productos')
             .insert([{
+              refaccionaria_id: negocioActivo,
               numero_parte: item.sku,
               nombre: item.nombre,
               marca_pieza: item.marca_pieza,
@@ -1545,7 +1683,9 @@ export async function confirmarImportacion() {
               precio: item.precio_venta,
               precio_venta_publico: item.precio_venta
             })
-            .eq('id', item.producto_id);
+            .eq('id', item.producto_id)
+            .eq('refaccionaria_id', negocioActivo)
+            .select('id').single();
           
           if (productUpdateError) {
             console.error(`[ERP] ❌ Error updating product ${item.sku}:`, productUpdateError);
@@ -1607,6 +1747,7 @@ export async function confirmarImportacion() {
     const { error: loteInsertError } = await supabaseClient
       .from('lotes_importacion_excel')
       .insert([{
+        refaccionaria_id: negocioActivo,
         nombre_archivo: nombreArchivo,
         usuario_id: currentUser.id,
         piezas_nuevas: piezasNuevas,
@@ -1694,15 +1835,20 @@ export async function confirmarImportacion() {
       btnConfirmar.disabled = false;
       btnConfirmar.innerHTML = '<i class="fa-solid fa-check mr-2"></i>Confirmar Importación';
     }
+  } finally {
+    escriturasERP--;
   }
 }
 
 // Product CRUD
 export async function loadInventoryTable() {
+  const negocioActivo = await cargarNegociosERP();
+  if (negocioActivo === null) return;
+  const usuarioId = currentUser?.id;
   console.log('[ERP] 📦 Loading inventory table...');
   
   // Verify role permissions
-  if (currentRole !== 'empleado' && currentRole !== 'admin_refaccionaria') {
+  if (currentRole !== 'empleado' && currentRole !== 'admin_refaccionaria' && currentRole !== 'superadmin') {
     console.warn('[ERP] ⚠️  Unauthorized access attempt');
     showToast('No tienes permisos para acceder al ERP', 'warning');
     return;
@@ -1725,6 +1871,7 @@ export async function loadInventoryTable() {
     const { data: productos, error: productosError } = await supabaseClient
       .from('productos')
       .select('*')
+      .eq('refaccionaria_id', negocioActivo)
       .order('id', { ascending: false });
     
     if (productosError) {
@@ -1754,6 +1901,8 @@ export async function loadInventoryTable() {
       costosMap[c.producto_id] = c.precio_compra_mayorista;
     });
     
+    if (negocioActivo !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
+
     // Merge products with costs: add precio_compra field to each product
     currentProducts = productos.map(p => ({
       ...p,
@@ -2026,6 +2175,8 @@ export function buscarInventario() {
 }
 
 export function editarProducto(productId) {
+  const negocioActivo = requerirNegocioERP();
+  if (negocioActivo === null) return;
   console.log('[ERP] ✏️  Editing product:', productId);
   
   // Find product in currentProducts by productId
@@ -2192,11 +2343,15 @@ export async function guardarEdicionProducto(event) {
     event.preventDefault();
   }
   
+  const negocioActivo = requerirNegocioERP();
+  if (negocioActivo === null) return;
+
   console.log('[ERP] 💾 Saving product edits...');
   
   // Get the save button and show loading state immediately
   const btnGuardar = document.getElementById('btn-guardar-edicion');
   
+  escriturasERP++;
   try {
     // Get productId from #edit-producto-id hidden field
     const productId = Number(document.getElementById('edit-producto-id').value);
@@ -2207,6 +2362,13 @@ export async function guardarEdicionProducto(event) {
       return;
     }
     
+    const originalProduct = currentProducts.find(p => p.id === productId && String(p.refaccionaria_id) === String(negocioActivo));
+    if (!originalProduct || !currentUser?.id) {
+      showToast('Producto no encontrado en el negocio activo', 'error');
+      return;
+    }
+    const usuarioId = currentUser.id;
+
     console.log(`[ERP] 📝 Editing product ID: ${productId}`);
     
     // Gather all form values into datosActualizados object
@@ -2272,7 +2434,9 @@ export async function guardarEdicionProducto(event) {
     const { error: updateError } = await supabaseClient
       .from('productos')
       .update(datosActualizados)
-      .eq('id', productId);
+      .eq('id', productId)
+      .eq('refaccionaria_id', negocioActivo)
+      .select('id').single();
     
     if (updateError) {
       console.error('[ERP] ❌ Error updating product:', updateError);
@@ -2280,7 +2444,21 @@ export async function guardarEdicionProducto(event) {
     }
     
     console.log('[ERP] ✅ Product updated in productos table');
-    
+
+    const movimiento = movimientoPorAjuste({
+      productoId: productId, stockAnterior: originalProduct.stock,
+      stockNuevo: datosActualizados.stock, usuarioId, precioUnitario: datosActualizados.precio,
+    });
+    if (movimiento) {
+      try {
+        const { error } = await supabaseClient.from('movimientos_inventario').insert([movimiento]);
+        if (error) throw error;
+      } catch (error) {
+        console.error('[ERP] Error al registrar ajuste (producto actualizado):', error);
+        showToast('Producto actualizado, pero no se pudo registrar el ajuste: ' + error.message, 'warning');
+      }
+    }
+
     // Get precio_compra value
     const precioCompra = Number(document.getElementById('edit-precio-compra').value);
     
@@ -2300,7 +2478,6 @@ export async function guardarEdicionProducto(event) {
     console.log('[ERP] ✅ Wholesale cost upserted in productos_costos table');
     
     // Calculate changes for logging
-    const originalProduct = currentProducts.find(p => p.id === productId);
     const changes = {
       stockChanged: originalProduct && originalProduct.stock !== datosActualizados.stock,
       priceChanged: originalProduct && originalProduct.precio !== datosActualizados.precio,
@@ -2357,6 +2534,7 @@ export async function guardarEdicionProducto(event) {
       showToast('Error al guardar cambios: ' + error.message, 'error');
     }
   } finally {
+    escriturasERP--;
     // Always leave the submit button enabled with its original content
     if (btnGuardar) {
       btnGuardar.disabled = false;
@@ -2366,6 +2544,8 @@ export async function guardarEdicionProducto(event) {
 }
 
 export async function eliminarProducto(productId, nombreProducto) {
+  const negocioActivo = requerirNegocioERP();
+  if (negocioActivo === null) return;
   console.log('[ERP] 🗑️  Attempting to delete product:', productId, nombreProducto);
   
   // Show confirmation dialog with product name
@@ -2378,6 +2558,7 @@ export async function eliminarProducto(productId, nombreProducto) {
     return;
   }
   
+  escriturasERP++;
   try {
     console.log(`[ERP] 🗑️  Performing soft delete on product ID: ${productId}`);
     
@@ -2385,7 +2566,8 @@ export async function eliminarProducto(productId, nombreProducto) {
     const { error } = await supabaseClient
       .from('productos')
       .update({ activo: false })
-      .eq('id', productId);
+      .eq('id', productId)
+      .eq('refaccionaria_id', negocioActivo);
     
     if (error) {
       console.error('[ERP] ❌ Error deleting product:', error);
@@ -2419,6 +2601,8 @@ export async function eliminarProducto(productId, nombreProducto) {
     } else {
       showToast('Error al eliminar producto: ' + error.message, 'error');
     }
+  } finally {
+    escriturasERP--;
   }
 }
 
@@ -2484,9 +2668,13 @@ export async function guardarNuevaRefaccionERP(event) {
     event.preventDefault();
   }
   
+  const negocioActivo = requerirNegocioERP();
+  if (negocioActivo === null) return;
+
   // Get the save button and show loading state
   const btn = document.getElementById('btn-guardar-pieza');
   
+  escriturasERP++;
   try {
     // Disable button and show loading state
     if (btn) {
@@ -2564,6 +2752,7 @@ export async function guardarNuevaRefaccionERP(event) {
     const { data: newProduct, error: productError } = await supabaseClient
       .from('productos')
       .insert([{
+        refaccionaria_id: negocioActivo,
         nombre: nombre,
         numero_parte: numero_parte,
         categoria_id: categoria_id,
@@ -2691,6 +2880,7 @@ export async function guardarNuevaRefaccionERP(event) {
       showToast('Error inesperado al guardar: ' + error.message, 'error');
     }
   } finally {
+    escriturasERP--;
     // Restore button state
     if (btn) {
       btn.disabled = false;

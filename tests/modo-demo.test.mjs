@@ -21,7 +21,9 @@ const ARCHIVOS = [
   'tests/sql/esquema-base.sql',
   'supabase/migrations/20261102_endurecimiento_rls.sql',
   'supabase/migrations/20261103_checkout_servidor.sql',
+  'supabase/migrations/20261103_rls_rendimiento.sql',
   'supabase/migrations/20261103_modo_demo.sql',
+  'supabase/migrations/20261104_personal_por_refaccionaria.sql',
 ].map((relativa) => path.join(RAIZ, relativa));
 
 const CLIENTE = '00000000-0000-0000-0000-00000000000a';
