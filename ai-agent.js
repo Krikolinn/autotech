@@ -38,6 +38,7 @@ import {
   quitarImagenesDelHistorial,
   recortarHistorial,
   listarCandidatosPorPieza,
+  buscarVariasPiezas,
   evaluarCondicionesPrecio,
   diagnosticarFalla,
   decodificarVIN,
@@ -320,25 +321,24 @@ async function ejecutarHerramienta(nombre, args) {
       const destino = resolverDestinoParaAgente(args.destino_tipo ?? 'gps', args.destino_id, origenActual);
       const modalidad = destino ? modalidadDeDestino(destino.tipo) : MODALIDADES.DIRECTO;
 
-      const resultado = listarCandidatosPorPieza({
+      // Sin piezas se conserva la búsqueda individual; query es opcional (p. ej. todo lo de un vehículo o categoría).
+      const agrupada = Array.isArray(args.piezas) && args.piezas.length > 0;
+      const entrada = {
         filas,
         sucursales,
         destino: destino?.lat !== undefined ? { lat: destino.lat, lng: destino.lng } : null,
         modalidad,
-        filtros: {
-          query: args.query,
-          marca_auto: args.marca_auto,
-          modelo_auto: args.modelo_auto,
-          ano: args.ano,
-          categoria_id: args.categoria_id,
-          precio_maximo: args.precio_maximo,
-        },
         ordenarPor: args.ordenar_por ?? 'menor_costo_total_con_envio',
-        limite: args.limite ?? 8,
-      });
-
-      // Indexar los candidatos para armar_pedido_multidestino.
-      for (const pieza of resultado) {
+      };
+      const filtrosComunes = {
+        marca_auto: args.marca_auto,
+        modelo_auto: args.modelo_auto,
+        ano: args.ano,
+        categoria_id: args.categoria_id,
+        precio_maximo: args.precio_maximo,
+      };
+      // Compactar e indexar todos los candidatos para armar_pedido_multidestino.
+      const compactarPieza = (pieza) => {
         for (const c of pieza.candidatos) {
           productosConocidos.set(String(c.productoId), {
             productoId: c.productoId,
@@ -350,17 +350,32 @@ async function ejecutarHerramienta(nombre, args) {
             claveParte: pieza.claveParte,
           });
         }
+        return {
+          claveParte: pieza.claveParte,
+          nombre: pieza.nombre,
+          marcaVehiculo: pieza.marcaVehiculo,
+          modeloAno: pieza.modeloAno,
+          compatibilidad: pieza.compatibilidad,
+          categoriaId: pieza.categoriaId,
+          candidatos: pieza.candidatos,
+        };
+      };
+      if (agrupada) {
+        const { resultados, avisos } = buscarVariasPiezas({
+          ...entrada,
+          consultas: args.piezas.map((p) => p?.query),
+          filtrosComunes,
+          limitePorPieza: args.limite ?? 3,
+        });
+        if (!resultados.length) return { error: 'Indica al menos una pieza en piezas[].query.' };
+        return { resultados: resultados.map((r) => ({ ...r, piezas: r.piezas.map(compactarPieza) })), avisos };
       }
-
-      return { piezas: resultado.map((p) => ({
-        claveParte: p.claveParte,
-        nombre: p.nombre,
-        marcaVehiculo: p.marcaVehiculo,
-        modeloAno: p.modeloAno,
-        compatibilidad: p.compatibilidad,
-        categoriaId: p.categoriaId,
-        candidatos: p.candidatos,
-      })) };
+      const resultado = listarCandidatosPorPieza({
+        ...entrada,
+        filtros: { ...filtrosComunes, query: args.query },
+        limite: args.limite ?? 8,
+      });
+      return { piezas: resultado.map(compactarPieza) };
     }
 
     // ── 2. evaluar_condiciones_precio ─────────────────────────────────────

@@ -19,11 +19,28 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- Tarea: ninguna en curso. Esperando revisión/commit del usuario de T1.
-- Codex: conexión verificada 2026-11-04 (v0.166.0, modelo gpt-6.1-sol, sandbox read-only, salida 0, ~15k tokens por
-  una pregunta corta que leyó un archivo completo → dar a Codex archivos y líneas concretos).
+- Tarea: T2 búsqueda agrupada. Responsable: Codex implementó; Claude revisó, corrigió y midió. Estado: commit (ver T2).
+  Plan: `.claude/tareas/T2-busqueda-agrupada.md`. Último commit: e4f99dd.
 
-## T1 (2026-11-04) — primera delegación a Codex — LISTA, SIN COMMIT
+## T2 (2026-11-04) — búsqueda agrupada de refacciones — commit
+- Codex (workspace-write, effort medium, salida 0; 433k tokens de entrada / 408k en caché, 6.3k de salida):
+  `buscarVariasPiezas` + `MAX_PIEZAS_BUSQUEDA` en ai-agent-core.js, parámetro `piezas` (máx. 5) en
+  `buscar_refacciones_multirefaccionaria`, regla 2 de instrucciones, caso 1 de ai-agent.js, 12 pruebas nuevas.
+- Claude corrigió: (1) regresión causada por el brief — sin `piezas` ni `query` devolvía error; se restauró la búsqueda
+  individual sin query (vehículo/categoría); (2) el aviso usa la constante en vez de «5».
+- Pruebas: 334/334 (322 + 12). Parte fija 14,135 bytes (+207).
+- Groq en vivo (logs de la Edge Function, mismo prompt antes/después):
+  | Prompt | Antes | Después |
+  |---|---|---|
+  | balatas+aceite+filtro Versa 2019 | 4 llamadas, 15,277 entrada / 354 salida, 24.3 s, 429 + Qwen, respuesta FALSA («no hay balatas») | 2 llamadas, 6,686 / 317, 2.8 s, correcta (788.80 y 1,102 con IVA; aceite y filtro «sin resultados») |
+  | pedido 3 piezas (balatas, bujías, radiador) | NO terminó: 4 llamadas, 16,287 / 372, 429 de 31 s > 30 s | terminó: 4 llamadas, 17,511 / 555, 34.6 s (28 s de espera), total $4,106.40 correcto |
+- Objetivo ≤16k no alcanzado en el pedido (17.5k): la 3.ª llamada cayó a Qwen por TPM (5,590 tokens, ~+1.2k frente a
+  gpt-oss) y la llamada final arrastra `htmlTarjeta` (~350-400 tokens, lo que ataca T3). Con 8k TPM, un pedido de 3 piezas
+  sigue necesitando una espera; T2 no resuelve la cuota (NV-5).
+- Limitación previa observada: en el pedido el agente dijo los precios por línea sin IVA (el total con IVA es correcto).
+- Estado del navegador restaurado: carrito vacío, clave de medición borrada, servidor detenido. Supabase sin cambios.
+
+## T1 (2026-11-04) — primera delegación a Codex — commit e4f99dd
 - Problema: la herramienta `entrada_por_voz_manos_sucias` decía «El botón de micrófono está activo», pero index.html no
   tiene `.chat-voice-btn` (`activarMicrofono()` existe y nadie la llama).
 - Responsable: Codex implementó (workspace-write, salida 0, 146k tokens de entrada / 135k en caché, 1.9k de salida);

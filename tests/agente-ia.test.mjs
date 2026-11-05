@@ -30,6 +30,8 @@ import {
   coincideConsulta,
   filtrarFilasAgente,
   listarCandidatosPorPieza,
+  buscarVariasPiezas,
+  MAX_PIEZAS_BUSQUEDA,
   evaluarCondicionesPrecio,
   diagnosticarFalla,
   decodificarVIN,
@@ -297,6 +299,163 @@ test(`${ETIQUETA_SIMULADA} Agente IA: Property filtrarFilasAgente — activo=fal
     },
     { casos: CASOS, semilla: SEMILLA_BASE },
   );
+});
+
+// ── BÚSQUEDA AGRUPADA ─────────────────────
+
+function catalogoBusquedaAgrupada() {
+  const consultas = ['Balatas', 'Bujías', 'Amortiguadores', 'Filtro aceite', 'Bomba agua', 'Alternador', 'Radiador'];
+  const sucursales = [sucursalBasica(), sucursalBasica({ id: 2, lat: 25.75, lng: -100.31 }), sucursalBasica({ id: 3, lat: 25.70, lng: -100.35 })];
+  const filas = consultas.flatMap((nombre, i) => sucursales.map((sucursal, j) => filaProducto({
+    id: i * 3 + j + 1, nombre, numero_parte: `PIEZA-${i}`, refaccionaria_id: sucursal.id,
+    precio: 200 + i * 100 + j * 25, stock: 2 + i + j,
+  })));
+  return { filas, sucursales, consultas, destino: { lat: 25.7485, lng: -100.3015 }, modalidad: 'envio_directo', filtrosComunes: { marca_auto: 'Nissan', modelo_auto: 'Versa', ano: 2018 } };
+}
+
+for (const cantidad of [1, 3, 5]) {
+  test(`${ETIQUETA_SIMULADA} Agente IA: buscarVariasPiezas — ${cantidad} piezas`, () => {
+    const entrada = catalogoBusquedaAgrupada();
+    const consultas = entrada.consultas.slice(0, cantidad);
+    const { resultados, avisos } = buscarVariasPiezas({ ...entrada, consultas });
+    assert.deepEqual(resultados.map((r) => r.query), consultas);
+    assert.ok(resultados.every((r) => r.piezas.length === 1 && r.piezas[0].candidatos.length === 3 && !('sinResultados' in r)));
+    assert.deepEqual(avisos, []);
+  });
+}
+
+test('Agente IA: buscarVariasPiezas — inexistente entre disponibles', () => {
+  const { resultados, avisos } = buscarVariasPiezas({ ...catalogoBusquedaAgrupada(), consultas: ['Balatas', 'Inexistente', 'Bujías'] });
+  assert.deepEqual(resultados[1], { query: 'Inexistente', piezas: [], sinResultados: true });
+  assert.ok(!resultados[0].sinResultados && !resultados[2].sinResultados);
+  assert.deepEqual(avisos, ['Sin resultados en el catálogo: Inexistente.']);
+});
+
+test('Agente IA: buscarVariasPiezas — ninguna encontrada', () => {
+  const { resultados, avisos } = buscarVariasPiezas({ ...catalogoBusquedaAgrupada(), consultas: ['Inexistente', 'Turbina espacial'] });
+  assert.deepEqual(resultados, ['Inexistente', 'Turbina espacial'].map((query) => ({ query, piezas: [], sinResultados: true })));
+  assert.deepEqual(avisos, ['Sin resultados en el catálogo: Inexistente, Turbina espacial.']);
+});
+
+test('Agente IA: buscarVariasPiezas — siete únicas, descarta vacías, duplicadas y no texto', () => {
+  const entrada = catalogoBusquedaAgrupada();
+  const { resultados, avisos } = buscarVariasPiezas({ ...entrada, consultas: [null, 12, {}, undefined, '', '  ', ' Balatas ', 'BALATAS', ' Bujías ', 'bujias', ...entrada.consultas.slice(2), 'radiador'] });
+  assert.equal(MAX_PIEZAS_BUSQUEDA, 5);
+  assert.deepEqual(resultados.map((r) => r.query), entrada.consultas.slice(0, 5));
+  assert.deepEqual(avisos, ['Solo se buscan 5 piezas por llamada; se omitieron: Alternador, Radiador.']);
+  assert.deepEqual(buscarVariasPiezas({ ...entrada, consultas: [null, '', '  ', 42] }), { resultados: [], avisos: [] });
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: buscarVariasPiezas — equivalencia individual con filtros, orden y límite`, () => {
+  const entrada = catalogoBusquedaAgrupada();
+  // Dos claves distintas para verificar también el límite por consulta.
+  entrada.filas.push(filaProducto({ id: 99, nombre: 'Balatas premium', numero_parte: 'BAL-PREMIUM', precio: 100, stock: 4 }));
+  for (const ordenarPor of ORDENES_BUSQUEDA) {
+    for (const limitePorPieza of [1, 2, 3]) {
+      const filtrosComunes = { ...entrada.filtrosComunes, categoria_id: 1, precio_maximo: 650, query: 'ignorar' };
+      const { resultados } = buscarVariasPiezas({ ...entrada, filtrosComunes, ordenarPor, limitePorPieza });
+      for (const { query, piezas } of resultados) {
+        assert.deepEqual(piezas, listarCandidatosPorPieza({ ...entrada, filtros: { ...filtrosComunes, query }, ordenarPor, limite: limitePorPieza }));
+      }
+      assert.equal(resultados[0].piezas.length, Math.min(limitePorPieza, 2));
+    }
+  }
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: buscarVariasPiezas — preserva precio, IVA, stock y sucursal`, () => {
+  const entrada = catalogoBusquedaAgrupada();
+  const { resultados } = buscarVariasPiezas(entrada);
+  for (const { piezas } of resultados) {
+    for (const pieza of piezas) {
+      for (const c of pieza.candidatos) {
+        const fila = entrada.filas.find((f) => String(f.id) === String(c.productoId));
+        assert.equal(c.precio, fila.precio);
+        assert.equal(c.precioConIva, Math.round(fila.precio * 1.16 * 100) / 100);
+        assert.equal(c.stock, fila.stock);
+        assert.equal(c.refaccionariaId, fila.refaccionaria_id);
+        assert.equal(c.sucursalNombre, `Sucursal ${fila.refaccionaria_id}`);
+      }
+    }
+  }
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: buscarVariasPiezas — compatibilidad con/sin año y envío`, () => {
+  const entrada = catalogoBusquedaAgrupada();
+  for (const ano of [2018, undefined]) {
+    const filtrosComunes = { ...entrada.filtrosComunes, ano };
+    const { resultados } = buscarVariasPiezas({ ...entrada, filtrosComunes });
+    for (const { query, piezas } of resultados) {
+      const individual = listarCandidatosPorPieza({ ...entrada, filtros: { ...filtrosComunes, query }, limite: 3 });
+      for (const [i, pieza] of piezas.entries()) {
+        assert.deepEqual(pieza.compatibilidad, individual[i].compatibilidad);
+        assert.equal(pieza.compatibilidad.nivel, ano ? 'segun_catalogo' : 'falta_ano');
+        for (const [j, candidato] of pieza.candidatos.entries()) {
+          for (const campo of ['distanciaKm', 'costoEnvio', 'totalConEnvioConIva']) {
+            assert.equal(candidato[campo], individual[i].candidatos[j][campo]);
+            assert.ok(Number.isFinite(candidato[campo]) && candidato[campo] > 0);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('Agente IA: búsqueda agrupada valida query requerido en cada objeto', () => {
+  assert.equal(validarArgumentosHerramienta('buscar_refacciones_multirefaccionaria', { piezas: [{ query: 'balatas' }] }).ok, true);
+  assert.equal(validarArgumentosHerramienta('buscar_refacciones_multirefaccionaria', { piezas: [{}] }).ok, false);
+});
+
+test('Agente IA: presupuesto fijo de herramientas e instrucciones ≤ 14,300', () => {
+  assert.ok(JSON.stringify(herramientasParaGemini()).length + INSTRUCCIONES_SISTEMA.length <= 14300);
+});
+
+test(`${ETIQUETA_SIMULADA} Agente IA: compra de tres piezas en cuatro llamadas al modelo`, async () => {
+  const entrada = catalogoBusquedaAgrupada();
+  const productos = new Map();
+  let pedido;
+  let resultados;
+  let turno = 0;
+  const ejecutadas = [];
+  const llamada = (name, args) => ({ role: 'model', parts: [{ functionCall: { name, args } }] });
+  const ciclo = await ejecutarCicloAgente({
+    contents: [{ role: 'user', parts: [{ text: 'Quiero balatas, bujías y amortiguadores para Nissan Versa 2018.' }] }],
+    llamarModelo: async () => {
+      turno++;
+      if (turno === 1) return llamada('buscar_refacciones_multirefaccionaria', { piezas: entrada.consultas.slice(0, 3).map((query) => ({ query })), marca_auto: 'Nissan', modelo_auto: 'Versa', ano: 2018 });
+      if (turno === 2) return llamada('armar_pedido_multidestino', { grupos_envio: [{ destino_tipo: 'gps', items: resultados.map((r) => ({ producto_id: String(r.piezas[0].candidatos[0].productoId), cantidad: 1 })) }] });
+      if (turno === 3) return llamada('calcular_cotizacion_y_desglose', { pedido_temporal_id: 'pedido-prueba' });
+      assert.equal(turno, 4);
+      return { role: 'model', parts: [{ text: 'Cotización lista para las tres piezas.' }] };
+    },
+    ejecutarHerramienta: async (nombre, args) => {
+      ejecutadas.push(nombre);
+      if (nombre === 'buscar_refacciones_multirefaccionaria') {
+        const busqueda = buscarVariasPiezas({ ...entrada, consultas: args.piezas.map((p) => p.query), filtrosComunes: { marca_auto: args.marca_auto, modelo_auto: args.modelo_auto, ano: args.ano } });
+        resultados = busqueda.resultados;
+        for (const { piezas } of resultados) {
+          for (const pieza of piezas) {
+            for (const c of pieza.candidatos) productos.set(String(c.productoId), { ...c, nombre: pieza.nombre, claveParte: pieza.claveParte });
+          }
+        }
+        return busqueda;
+      }
+      if (nombre === 'armar_pedido_multidestino') {
+        const { items, errores } = construirPedidoTemporal({ grupos: args.grupos_envio, productos, resolverDestino: () => ({ tipo: 'gps', ...entrada.destino }) });
+        assert.deepEqual(errores, []);
+        pedido = { id: 'pedido-prueba', items, servicios: [] };
+        return { pedido_temporal_id: pedido.id };
+      }
+      assert.equal(nombre, 'calcular_cotizacion_y_desglose');
+      assert.equal(args.pedido_temporal_id, pedido.id);
+      return calcularDesglosePedido(pedido, { sucursales: entrada.sucursales, coordenadasGps: entrada.destino });
+    },
+  });
+  assert.ok(turno <= 4);
+  assert.equal(ciclo.agotado, false);
+  assert.equal(pedido.items.length, 3);
+  assert.equal(ciclo.llamadas.length, 3);
+  assert.deepEqual(ejecutadas, ['buscar_refacciones_multirefaccionaria', 'armar_pedido_multidestino', 'calcular_cotizacion_y_desglose']);
+  assert.equal(ciclo.texto, 'Cotización lista para las tres piezas.');
 });
 
 // ── LISTAR CANDIDATOS POR PIEZA ───────────

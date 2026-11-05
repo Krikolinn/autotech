@@ -41,6 +41,7 @@ const I = (description) => ({ type: 'INTEGER', description });
 const B = (description) => ({ type: 'BOOLEAN', description });
 
 export const ORDENES_BUSQUEDA = Object.freeze(['menor_costo_total_con_envio', 'mas_cercana_rapida', 'menor_precio_pieza']);
+export const MAX_PIEZAS_BUSQUEDA = 5;
 export const TIPOS_SERVICIO_ECOSISTEMA = Object.freeze(['taller_mecanico', 'electrico_automotriz', 'vulcanizadora', 'grua']);
 export const TIPOS_COTIZACION_SERVICIO = Object.freeze(['diagnostico_movil', 'vulcanizadora_movil', 'grua']);
 export const TIPOS_DESTINO_AGENTE = Object.freeze(['gps', 'direccion_guardada', 'taller', 'recoger_tienda']);
@@ -64,7 +65,12 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
     parameters: {
       type: 'OBJECT',
       properties: {
-        query: S('UNA sola pieza: nombre, número de parte o marca de la pieza (ej. "balatas", "bujías iridium"). Todas las palabras deben aparecer, así que para varias piezas haz una búsqueda por pieza (puedes pedirlas en paralelo).'),
+        query: S('UNA pieza: nombre, número de parte o marca. Todas las palabras deben aparecer. Para varias usa piezas.'),
+        piezas: {
+          type: 'ARRAY',
+          description: 'Varias piezas (máx. 5) en UNA sola llamada; cada una con su query. Úsalo en vez de buscar pieza por pieza.',
+          items: { type: 'OBJECT', properties: { query: S('Una sola pieza.') }, required: ['query'] },
+        },
         marca_auto: S('Marca o modelo del vehículo tal como aparece en el catálogo (ej. "Nissan Versa").'),
         modelo_auto: S('Modelo del vehículo (ej. "Versa").'),
         ano: I('Año del vehículo (ej. 2018).'),
@@ -73,7 +79,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
         ordenar_por: S('Criterio de orden.', { enum: [...ORDENES_BUSQUEDA] }),
         destino_tipo: S('Dónde se entregaría, para cotizar el envío. Por defecto el origen elegido por el cliente.', { enum: [...TIPOS_DESTINO_AGENTE] }),
         destino_id: S('Id de la dirección guardada o del taller cuando destino_tipo lo requiere.'),
-        limite: I('Máximo de piezas distintas a devolver (1 a 20, por defecto 8).'),
+        limite: I('Máximo de resultados por pieza (1 a 20; defecto 3 agrupadas, 8 individual).'),
       },
     },
   },
@@ -502,6 +508,32 @@ export function listarCandidatosPorPieza({ filas, sucursales, destino, modalidad
   return lista.slice(0, tope);
 }
 
+/** Busca hasta cinco consultas únicas delegando catálogo, compatibilidad y envío a la búsqueda individual. */
+export function buscarVariasPiezas({ filas, sucursales, destino, modalidad, consultas, filtrosComunes = {}, ordenarPor, limitePorPieza = 3 }) {
+  const vistas = new Set();
+  const unicas = [];
+  for (const consulta of consultas) {
+    if (typeof consulta !== 'string' || !consulta.trim()) continue;
+    const query = consulta.trim();
+    const clave = normalizarTexto(query);
+    if (vistas.has(clave)) continue;
+    vistas.add(clave);
+    unicas.push(query);
+  }
+  const avisos = [];
+  const omitidas = unicas.slice(MAX_PIEZAS_BUSQUEDA);
+  if (omitidas.length) avisos.push(`Solo se buscan ${MAX_PIEZAS_BUSQUEDA} piezas por llamada; se omitieron: ${omitidas.join(', ')}.`);
+  const resultados = unicas.slice(0, MAX_PIEZAS_BUSQUEDA).map((query) => {
+    const piezas = listarCandidatosPorPieza({
+      filas, sucursales, destino, modalidad, filtros: { ...filtrosComunes, query }, ordenarPor, limite: limitePorPieza,
+    });
+    return piezas.length ? { query, piezas } : { query, piezas, sinResultados: true };
+  });
+  const faltantes = resultados.filter((r) => r.sinResultados).map((r) => r.query);
+  if (faltantes.length) avisos.push(`Sin resultados en el catálogo: ${faltantes.join(', ')}.`);
+  return { resultados, avisos };
+}
+
 /**
  * Qué tan respaldada está la compatibilidad con el vehículo del cliente, solo con lo que dice el
  * catálogo (marca_vehiculo y modelo_ano de la sucursal). No hay datos de motor, versión ni número
@@ -912,7 +944,7 @@ Reglas:
    Compatibilidad: nunca digas que una pieza "es compatible" o "le queda". Di lo que indica el campo compatibilidad ("según el catálogo, indicada para Versa 2015-2023") y pide año, motor o NIV si falta; recomienda confirmar el número de parte.
    Al cliente dile siempre precios con IVA incluido (precioConIva, totalConEnvioConIva); precio y costoEnvio son importes sin IVA.
    Los negocios y productos cuyo nombre empieza con «DEMO ·» son de demostración: muéstralos, cotízalos y arma pedidos de prueba con ellos con normalidad, y menciona una sola vez que son ficticios.
-2. Para comprar: busca (buscar_refacciones_multirefaccionaria), aplica las reglas del cliente (evaluar_condiciones_precio), arma el pedido (armar_pedido_multidestino) y muestra el desglose (calcular_cotizacion_y_desglose).
+2. Para comprar: busca (buscar_refacciones_multirefaccionaria; varias piezas con piezas en UNA llamada), aplica las reglas del cliente (evaluar_condiciones_precio), arma el pedido (armar_pedido_multidestino) y muestra el desglose (calcular_cotizacion_y_desglose).
 3. Tú NO puedes cobrar ni autorizar. La compra solo avanza cuando el cliente pulsa "Autorizar" en la tarjeta. Nunca digas que un pedido está pagado o enviado.
    AutoTech todavía no cobra en línea: no existe pantalla de pago ni se piden datos de tarjeta. Tras "Autorizar", el cliente revisa el carrito y pulsa "Confirmar Pedido", que queda registrado como Pendiente sin ningún cargo. La forma de pago aún no está definida: no la inventes ni menciones tarjetas.
 4. Si el cliente dice "donde estoy" o "aquí", usa obtener_ubicacion_actual_gps; si falla, pide que active el GPS o elija una dirección. No supongas una ubicación.
