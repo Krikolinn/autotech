@@ -85,9 +85,27 @@ export function resumenAprobacionAlta(claves, catalogo) {
   if (seleccion.some(a => a.destino === 'establecimiento')) destinos.push('un establecimiento, su acceso de administración, capacidades y cobertura');
   return `Actividades: ${seleccion.map(a => a.nombre).join(', ')}. Se creará ${destinos.join(' y ')}. Los negocios nacerán sin publicar para preparar sus datos en privado. El servidor comprobará las verificaciones requeridas. ¿Aprobar seleccionadas?`;
 }
+export function htmlHechosAlta(hechos = {}) {
+  const niveles = { formato: 'formato', declaracion: 'declarado', verificacion_independiente: 'verificado independiente' };
+  return `<dl>${Object.entries(hechos ?? {}).map(([clave, hecho]) => `<div><dt>${e(clave === 'telefono_formato_valido' ? 'Teléfono con formato válido (no verificado)' : clave.replaceAll('_', ' '))}</dt><dd>${e(typeof hecho?.valor === 'object' ? JSON.stringify(hecho.valor) : hecho?.valor ?? 'Sin dato')} · ${e(etiqueta(niveles, hecho?.nivel, 'Nivel desconocido'))}</dd></div>`).join('')}</dl>`;
+}
+export function htmlMotorAlta(s) {
+  const aprobaciones = lista(s.aprobaciones);
+  return `<section aria-label="Motor de verificación"><p>${s.autoaprobacion_activa === true ? 'La ejecución automática sigue inhabilitada en esta versión' : 'La autoaprobación está desactivada'}</p>
+    ${s.restriccion_autoaprobacion ? `<p>${e(s.restriccion_autoaprobacion)}</p>` : ''}
+    <p>Motor: ${e(s.motor?.mensaje ?? s.motor?.resultado ?? 'Sin evaluación')} · Riesgo: ${e(s.riesgo ?? 'Sin evaluar')}</p>
+    ${htmlHechosAlta(s.hechos)}
+    <details><summary>Reglas aplicadas y versiones</summary><ul>${lista(s.decisiones).map(d => `<li>${e(d.regla_clave)} · v${e(d.regla_version)} · ${e(d.resultado)}</li>`).join('') || '<li>Sin reglas aplicadas.</li>'}</ul></details>
+    ${aprobaciones.length ? `<p>${s.estado === 'en_revision' ? 'Falta segunda aprobación' : 'Aprobaciones registradas'}</p><ul>${aprobaciones.map(a => `<li>${e(lista(a.actividades).join(', '))} · ${fecha(a.creada_en)}</li>`).join('')}</ul>` : ''}</section>`;
+}
+export const PERMISOS_INTERNOS = Object.freeze(['revisar_negocios', 'revisar_prestadores', 'soporte_pedidos', 'disputas', 'supervisor_operaciones']);
+export function htmlOperadoresInternos(operadores = [], reglas = []) {
+  return `<h4>Permisos internos</h4><ul>${lista(operadores).map(o => `<li>${e(o.correo)} · ${e(o.permiso)} · ${o.revocado_en ? 'Revocado' : 'Vigente'}</li>`).join('') || '<li>Sin operadores.</li>'}</ul>
+    <h4>Reglas activas (última versión)</h4><ul>${lista(reglas).map(r => `<li>${e(r.clave)} · v${e(r.version)} · ${e(r.descripcion)} · ${e(r.resultado)} · ${r.es_riesgo === false ? 'Sin señal de riesgo alto' : 'Señal de riesgo'}<pre>${e(JSON.stringify({ aplica_a: r.aplica_a, condicion: r.condicion }, null, 2))}</pre></li>`).join('') || '<li>Sin reglas activas.</li>'}</ul>`;
+}
 export function htmlPanelAltas(solicitudes, catalogo = []) {
   return lista(solicitudes).map(s => {
-    const acciones = accionesAlta(s.estado, true);
+    const acciones = accionesAlta(s.estado, true).filter(a => ['suspender', 'reactivar', 'revocar'].includes(a) ? s.puede_cambiar_vigencia !== false : s.puede_revisar !== false);
     const lat = numero(s.latitud), lng = numero(s.longitud);
     const mapa = lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
       ? `<a href="https://www.openstreetmap.org/?mlat=${lat}&amp;mlon=${lng}#map=17/${lat}/${lng}" target="_blank" rel="noopener noreferrer" class="underline">Ver punto en OpenStreetMap</a>` : '';
@@ -104,12 +122,12 @@ export function htmlPanelAltas(solicitudes, catalogo = []) {
       return `<label class="block"><input type="checkbox" data-aprobar-actividad value="${e(clave)}" ${habilitada ? '' : 'disabled data-no-operativa'}> ${e(a?.nombre ?? clave)} (declarada)${!habilitada ? ' — sin módulo operativo o actividad inactiva; no se puede aprobar' : ''}</label>`;
     }).join('')}</fieldset>` : '';
     return `<article class="border border-white/10 rounded-xl p-4 my-4" data-alta-id="${e(s.id)}">${datosSolicitud(s, catalogo)}
-      ${['borrador','enviada','en_revision'].includes(s.estado) ? `<label class="block"><input type="checkbox" data-alta-demo ${s.es_demo === true ? 'checked' : ''}> Solicitud de prueba (DEMO)</label>${boton('demo','Guardar marca DEMO')}` : s.es_demo === true ? '<p>DEMO · no verificado como negocio real</p>' : ''}
+      ${s.puede_revisar !== false && ['borrador','enviada','en_revision'].includes(s.estado) ? `<label class="block"><input type="checkbox" data-alta-demo ${s.es_demo === true ? 'checked' : ''}> Solicitud de prueba (DEMO)</label>${boton('demo','Guardar marca DEMO')}` : s.es_demo === true ? '<p>DEMO · no verificado como negocio real</p>' : ''}
       <p>Solicitante: ${e(s.correo_solicitante)}</p><p>Relación: ${e(etiqueta(RELACIONES, s.relacion_negocio, s.relacion_negocio))}</p>
       <p>Teléfono: ${e(s.telefono_contacto)}</p><p>Dirección: ${e(s.direccion)}</p><p>Ubicación: ${e(s.latitud)}, ${e(s.longitud)} ${mapa}</p>
       <p>Cobertura: ${e(s.radio_cobertura_km ?? 'Sin radio declarado')} ${s.radio_cobertura_km != null ? 'km' : ''}</p><p>${e(s.descripcion)}</p>
       <p>Creada: ${fecha(s.creada_en)} · Enviada: ${fecha(s.enviada_en)} · Resuelta: ${fecha(s.resuelta_en)}</p>
-      ${historialHTML(s.historial)}<div>${verificaciones}</div>${aprobacion}
-      ${acciones.filter(a => a !== 'verificar').map(a => boton(a, { tomar: 'Tomar para revisión', aprobar: 'Aprobar seleccionadas', rechazar: 'Rechazar', suspender: 'Suspender', reactivar: 'Reactivar', revocar: 'Revocar' }[a])).join('')}</article>`;
+      ${htmlMotorAlta(s)}${historialHTML(s.historial)}<div>${verificaciones}</div>${aprobacion}
+      ${s.puede_revisar !== false && ['enviada','en_revision'].includes(s.estado) ? boton('evaluar', 'Evaluar reglas') : ''}${acciones.filter(a => a !== 'verificar').map(a => boton(a, { tomar: 'Tomar para revisión', aprobar: 'Aprobar seleccionadas', rechazar: 'Rechazar', suspender: 'Suspender', reactivar: 'Reactivar', revocar: 'Revocar' }[a])).join('')}</article>`;
   }).join('') || '<p>No hay solicitudes en este filtro.</p>';
 }

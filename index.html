@@ -448,6 +448,7 @@
     </div>
   </div>
 
+  <div class="px-4 py-3"><button id="operaciones-acceso" type="button" class="hidden btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.abrirAltasOperacionesERP()">Altas comerciales · Operaciones</button></div>
   <!-- ══ EMPLOYEE ADMIN BAR ══ -->
   <section id="admin-panel" class="hidden relative z-10 border-b border-amber-500/20 px-4 py-3" style="background:rgba(245,158,11,0.05);">
     <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
@@ -1470,8 +1471,38 @@
         <button id="erp-tab-btn-equipo" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('equipo')">Equipo</button>
         <button id="erp-tab-btn-personal" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
         <button id="erp-tab-btn-altas" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('altas')">Altas comerciales</button>
+        <button id="erp-tab-btn-operadores" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('operadores')">Operadores</button>
       </div>
 
+      <div id="erp-tab-operadores" class="erp-tab-content hidden">
+        <h3 class="font-bold mb-3">Operadores</h3>
+        <p>Permisos internos independientes del rol del perfil. Solo superadmin; nunca a sí mismo.</p>
+        <label for="erp-operador-correo">Correo de la cuenta</label><input id="erp-operador-correo" type="email" class="search-input" autocomplete="off">
+        <label for="erp-operador-permiso">Permiso</label><select id="erp-operador-permiso" class="select-control">
+          <option>revisar_negocios</option><option>revisar_prestadores</option><option>soporte_pedidos</option><option>disputas</option><option>supervisor_operaciones</option>
+        </select>
+        <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP()">Otorgar permiso</button>
+        <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP(true)">Revocar permiso</button>
+        <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.cargarOperadoresERP()">Actualizar</button>
+        <div id="erp-operadores-lista" aria-live="polite"></div>
+        <form onsubmit="window.ERPModule?.guardarReglaERP(event)" class="space-y-3">
+          <h4>Crear nueva versión de regla</h4><p>Las versiones anteriores se conservan. La versión más reciente sustituye a la anterior.</p>
+          <label for="erp-regla-clave">Clave</label><input id="erp-regla-clave" class="search-input" required pattern="[a-z][a-z0-9_]{0,79}" maxlength="80">
+          <label for="erp-regla-descripcion">Descripción</label><input id="erp-regla-descripcion" class="search-input" required maxlength="500">
+          <label for="erp-regla-actividades">Actividades (claves separadas por coma; vacío: todas)</label><input id="erp-regla-actividades" class="search-input">
+          <label for="erp-regla-hecho">Hecho</label><select id="erp-regla-hecho" class="select-control">
+            <option>correo_confirmado</option><option>telefono_formato_valido</option><option>campos_completos</option><option>en_zona_piloto</option><option>duplicado_probable</option><option>duplicado_prohibido</option><option>actividad_regulada</option><option>suspensiones_previas</option><option>revocaciones_previas</option><option>solicitudes_recientes</option>
+          </select>
+          <label for="erp-regla-operador">Operador</label><select id="erp-regla-operador" class="select-control"><option>=</option><option>en</option><option>&gt;=</option></select>
+          <label for="erp-regla-valor">Valor JSON (true, false, número, texto entre comillas o lista)</label><input id="erp-regla-valor" class="search-input" value="true" required>
+          <label for="erp-regla-resultado">Resultado</label><select id="erp-regla-resultado" class="select-control"><option>revisar</option><option>bloquear</option><option>autoaprobar</option></select>
+          <label for="erp-regla-prioridad">Prioridad</label><input id="erp-regla-prioridad" class="search-input" type="number" value="100" required>
+          <label><input id="erp-regla-activa" type="checkbox" checked> Versión activa</label>
+          <label><input id="erp-regla-riesgo" type="checkbox" checked> Señal de riesgo (una coincidencia de revisión exige doble aprobación)</label>
+          <p>La autoaprobación está desactivada. Crear una regla no habilita la aprobación automática.</p>
+          <button class="btn-primary px-3 py-2" type="submit">Crear versión nueva</button>
+        </form>
+      </div>
       <div id="erp-tab-altas" class="erp-tab-content hidden">
         <h3 class="font-bold mb-3">Altas comerciales</h3>
         <label for="erp-altas-estado">Estado</label>

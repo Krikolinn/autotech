@@ -93,6 +93,7 @@ function navegador(modulo = 'logistics-ecosystem.js') {
   const elementos = new Map();
   let marcadas = [];
   const toasts = [], llamadas = [], consolas = [], eventos = new Map(), dialogos = [];
+  let permisosRespuesta = false;
   let responder = (tipo, nombre) => ({ data: tipo === 'tabla' && nombre === 'actividades_comerciales' ? catalogo : [], error: null });
   const clase = () => { const valores = new Set(['hidden']); return { add: c => valores.add(c), remove: c => valores.delete(c), contains: c => valores.has(c), toggle(c, si) { if (si ?? !valores.has(c)) valores.add(c); else valores.delete(c); } }; };
   function elemento(id) {
@@ -114,7 +115,13 @@ function navegador(modulo = 'logistics-ecosystem.js') {
         then(ok, mal) { return Promise.resolve().then(() => responder('tabla', tabla, llamada)).then(ok, mal); } };
       return consulta;
     },
-    rpc(nombre, parametros) { llamadas.push({ tipo: 'rpc', nombre, parametros }); return Promise.resolve().then(() => responder('rpc', nombre, parametros)); },
+    rpc(nombre, parametros) {
+      llamadas.push({ tipo: 'rpc', nombre, parametros });
+      return Promise.resolve().then(() => {
+        if (nombre === 'mis_permisos_internos' && !permisosRespuesta) return { data: { permisos: contexto.currentRole === 'superadmin' ? ['revisar_negocios', 'revisar_prestadores', 'supervisor_operaciones'] : [] } };
+        return responder('rpc', nombre, parametros);
+      });
+    },
   };
   const contexto = { currentUser: { id: 'u1' }, currentRole: modulo === 'inventory-excel.js' ? 'superadmin' : 'cliente',
     setTimeout, clearTimeout, URL, AbortController,
@@ -131,11 +138,11 @@ function navegador(modulo = 'logistics-ecosystem.js') {
   };
   const fuente = leer(modulo).replace(/^import\s+\{([\s\S]*?)\}\s+from\s+['"]([^'"]+)['"];\s*$/gm, (_, nombres, ruta) => ruta === './auth.js' ? '' : `const { ${nombres} } = dependencias[${JSON.stringify(ruta)}];\n`)
     .replace(/^export \* from .*;\s*$/gm, '').replace(/^export (?=(?:async )?function\b|const\b)/gm, '');
-  const api = modulo === 'inventory-excel.js' ? 'cargarAltasERP,manejarAccionAltaERP' : 'abrirRegistroNegocio,cargarSolicitudesAlta,registrarNegocio,nuevaSolicitudAlta,actualizarCoberturaAlta,manejarAccionAltaUsuario,limpiarSesionAlta';
+  const api = modulo === 'inventory-excel.js' ? 'cargarAltasERP,manejarAccionAltaERP,cargarPermisosInternosERP,cargarOperadoresERP,guardarPermisoInternoERP,guardarReglaERP' : 'abrirRegistroNegocio,cargarSolicitudesAlta,registrarNegocio,nuevaSolicitudAlta,actualizarCoberturaAlta,manejarAccionAltaUsuario,limpiarSesionAlta';
   runInNewContext(fuente + `\nglobalThis.api = { ${api} };`, contexto);
   elemento('erp-altas-estado').value = 'pendientes';
   return { ...contexto.api, contexto, elemento, llamadas, toasts, consolas, dialogos, eventos,
-    responder(fn) { responder = fn; },
+    responder(fn, permisos = false) { responder = fn; permisosRespuesta = permisos; },
     llenar(cambios = {}) {
       const d = { ...datos, ...cambios };
       for (const [campo, id] of Object.entries({ nombre_comercial: 'nombre', relacion_negocio: 'relacion', telefono_contacto: 'telefono', direccion: 'direccion', descripcion: 'descripcion', radio_cobertura_km: 'radio' })) elemento('reg-neg-' + id).value = d[campo] ?? '';
@@ -223,15 +230,16 @@ test('ALTA navegador: retirar enviada usa RPC y terminal no permite acciones', a
   await n.manejarAccionAltaUsuario(accion('retirar', 7));
   assert.equal(n.llamadas.find(c => c.tipo === 'rpc').nombre, 'alta_retirar');
 });
-test('ALTA ERP: predeterminado consulta Enviada y En revisión, Todas envía null', async () => {
+test('ALTA ERP: pendientes usa bandeja del servidor; Todas envía null', async () => {
   const n = navegador('inventory-excel.js');
   await n.cargarAltasERP();
-  assert.equal(JSON.stringify(n.llamadas.filter(c => c.tipo === 'rpc').map(c => c.parametros.p_estado)), JSON.stringify(['enviada', 'en_revision']));
+  assert.ok(n.llamadas.some(c => c.nombre === 'mis_permisos_internos'));
+  assert.equal(n.llamadas.filter(c => c.nombre === 'revisor_bandeja_altas').length, 1);
   n.elemento('erp-altas-estado').value = 'todas';
   await n.cargarAltasERP();
   assert.equal(n.llamadas.at(-1).parametros.p_estado, null);
 });
-test('ALTA ERP: RPC ausente sin toast ni consola y sin consulta para otros roles', async () => {
+test('ALTA ERP: RPC ausente sin toast ni consola; perfil sin permisos no consulta altas', async () => {
   for (const code of ['PGRST202', 'PGRST205', '42883', '42P01']) {
     const n = navegador('inventory-excel.js');
     n.responder(() => ({ error: { code, message: 'no existe' } }));
@@ -242,12 +250,12 @@ test('ALTA ERP: RPC ausente sin toast ni consola y sin consulta para otros roles
     n.contexto.currentRole = 'empleado';
     const antes = n.llamadas.length;
     await n.cargarAltasERP();
-    assert.equal(n.llamadas.length, antes);
+    assert.deepEqual(n.llamadas.slice(antes).map(c => c.nombre), ['mis_permisos_internos']);
   }
 });
 test('ALTA ERP: confirmación nativa resume destinos y error de aprobación se conserva', async () => {
   const n = navegador('inventory-excel.js');
-  n.responder((tipo, nombre) => nombre === 'admin_altas_comerciales' ? { data: [{ ...datos, actividades: ['grua', 'refacciones'], id: 9, estado: 'en_revision' }] }
+  n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, actividades: ['grua', 'refacciones'], id: 9, estado: 'en_revision' }] }
     : nombre === 'admin_resolver_alta' ? { error: { code: '22023', message: 'Faltan verificaciones requeridas' } } : tablaBase(tipo, nombre));
   await n.cargarAltasERP();
   await n.manejarAccionAltaERP(accion('aprobar', 9, { actividades: [{ value: 'grua' }, { value: 'refacciones' }] }));
@@ -260,7 +268,7 @@ test('ALTA ERP: confirmación nativa resume destinos y error de aprobación se c
 });
 test('ALTA ERP: checklist solo devuelto por servidor, RPC y parámetros exactos', async () => {
   const n = navegador('inventory-excel.js');
-  n.responder((tipo, nombre) => nombre === 'admin_altas_comerciales' ? { data: [{ ...datos, id: 9, estado: 'en_revision', verificaciones: [{ aspecto: 'identidad', estado: 'pendiente' }] }] } : tablaBase(tipo, nombre));
+  n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, id: 9, estado: 'en_revision', verificaciones: [{ aspecto: 'identidad', estado: 'pendiente' }] }] } : tablaBase(tipo, nombre));
   await n.cargarAltasERP();
   const fila = { dataset: { altaAspecto: 'identidad' }, querySelector: selector => ({ value: selector.includes('estado') ? 'verificado' : 'Comprobación presencial' }) };
   await n.manejarAccionAltaERP(accion('verificar', 9, { fila }));
@@ -271,7 +279,7 @@ test('ALTA ERP: checklist solo devuelto por servidor, RPC y parámetros exactos'
 test('ALTA ERP: rechazo, suspensión, reactivación y revocación conservan prompt y confirm', async () => {
   for (const [estado, accionNombre, rpc] of [['en_revision', 'rechazar', 'admin_resolver_alta'], ['aprobada', 'suspender', 'admin_suspender_alta'], ['suspendida', 'reactivar', 'admin_reactivar_alta'], ['suspendida', 'revocar', 'admin_revocar_alta']]) {
     const n = navegador('inventory-excel.js');
-    n.responder((tipo, nombre) => nombre === 'admin_altas_comerciales' ? { data: [{ ...datos, id: 9, estado }] } : tablaBase(tipo, nombre));
+    n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, id: 9, estado }] } : tablaBase(tipo, nombre));
     await n.cargarAltasERP();
     await n.manejarAccionAltaERP(accion(accionNombre, 9));
     assert.equal(n.llamadas.find(c => c.nombre === rpc).parametros.p_motivo, 'Motivo operativo');
@@ -282,7 +290,7 @@ test('ALTA ERP: rechazo, suspensión, reactivación y revocación conservan prom
 test('ALTA ERP: cambio de usuario o pérdida de rol descarta respuestas pendientes', async () => {
   const n = navegador('inventory-excel.js');
   const espera = pendiente();
-  n.responder((tipo, nombre) => nombre === 'admin_altas_comerciales' ? espera.promesa : tablaBase(tipo, nombre));
+  n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? espera.promesa : tablaBase(tipo, nombre));
   const carga = n.cargarAltasERP();
   await tick();
   n.contexto.currentRole = 'cliente';
@@ -342,7 +350,7 @@ test('ALTA navegador: consulta posterior prevalece aunque la anterior regrese ta
 test('ALTA ERP: mutación ausente usa aviso tranquilo y bloquea doble operación', async () => {
   const n = navegador('inventory-excel.js');
   const espera = pendiente();
-  n.responder((tipo, nombre) => nombre === 'admin_altas_comerciales' ? { data: [{ ...datos, id: 6, estado: 'enviada' }] }
+  n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, id: 6, estado: 'enviada' }] }
     : nombre === 'admin_tomar_alta' ? espera.promesa : tablaBase(tipo, nombre));
   await n.cargarAltasERP();
   const accionEnCurso = n.manejarAccionAltaERP(accion('tomar', 6));
@@ -371,7 +379,7 @@ test('ALTA contrato: sin alta directa, RPC exactas y módulo puro sin E/S', () =
 test('AUTO-1 ERP: marca DEMO antes de resolver y rechaza cambios tras aprobar', async () => {
   const n = navegador('inventory-excel.js');
   let estado = 'en_revision';
-  n.responder((tipo, nombre) => nombre === 'admin_altas_comerciales'
+  n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas'
     ? { data: [{ ...datos, id: 44, estado, es_demo: false }] } : tablaBase(tipo, nombre));
   await n.cargarAltasERP();
   await n.manejarAccionAltaERP(accion('demo', 44, { demo: true }));
@@ -380,4 +388,71 @@ test('AUTO-1 ERP: marca DEMO antes de resolver y rechaza cambios tras aprobar', 
   const antes = n.llamadas.length;
   await n.manejarAccionAltaERP(accion('demo', 44));
   assert.equal(n.llamadas.length, antes);
+});
+
+test('AUTO-3: hechos con nivel explícito, reglas versionadas y aprobación pendiente; escape completo', () => {
+  const hostil = '<img src=x onerror=alert(1)>';
+  const s = { ...datos, estado: 'en_revision', riesgo: 'alto', motor: { resultado: 'revisar' },
+    hechos: { correo_confirmado: { valor: true, nivel: 'verificacion_independiente' }, telefono_formato_valido: { valor: true, nivel: 'formato' },
+      campos_completos: { valor: true, nivel: 'declaracion' }, [hostil]: { valor: [hostil], nivel: hostil } },
+    decisiones: [{ regla_clave: hostil, regla_version: hostil, resultado: hostil }, { regla_clave: 'regulada', regla_version: 2, resultado: 'revisar' }],
+    aprobaciones: [{ actividades: [hostil], creada_en: '2026-11-19' }] };
+  const html = core.htmlPanelAltas([s]);
+  for (const texto of ['La autoaprobación está desactivada', 'Teléfono con formato válido (no verificado)', 'formato', 'declarado', 'verificado independiente', 'Falta segunda aprobación', 'regulada · v2', 'Nivel desconocido']) assert.ok(html.includes(texto), texto);
+  assert.doesNotMatch(html, /<img|onerror="|<script/);
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(core.htmlPanelAltas([{ ...s, estado: 'aprobada' }]), /Falta segunda aprobación/);
+  assert.doesNotMatch(core.htmlPanelAltas([{ ...s, puede_revisar: false, puede_cambiar_vigencia: false }]), /data-alta-accion/);
+  const operadores = core.htmlOperadoresInternos([{ correo: hostil, permiso: hostil }], [{ clave: hostil, version: hostil, descripcion: hostil, condicion: { valor: hostil } }]);
+  assert.doesNotMatch(operadores, /<img/); assert.match(operadores, /&lt;img/);
+});
+
+test('AUTO-3: operador con perfil cliente ve bandeja por permisos del servidor y pierde acceso al revocar', async () => {
+  const n = navegador('inventory-excel.js'); n.contexto.currentRole = 'cliente';
+  let permisos = ['revisar_negocios'];
+  n.responder((tipo, nombre) => nombre === 'mis_permisos_internos' ? { data: { permisos } }
+    : nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, id: 20, estado: 'enviada', hechos: {} }] } : tablaBase(tipo, nombre), true);
+  await n.cargarAltasERP();
+  assert.equal(n.elemento('operaciones-acceso').classList.contains('hidden'), false);
+  assert.equal(n.elemento('erp-tab-btn-altas').classList.contains('hidden'), false);
+  assert.match(n.elemento('erp-altas-lista').innerHTML, /Mi negocio/);
+  assert.equal(n.llamadas.find(c => c.nombre === 'revisor_bandeja_altas').parametros.p_limite, 500);
+  permisos = []; await n.cargarAltasERP();
+  assert.equal(n.elemento('erp-tab-btn-altas').classList.contains('hidden'), true);
+  assert.equal(n.elemento('erp-altas-lista').textContent, '');
+});
+
+test('AUTO-3: motor manual usa RPC sin permitir suplantar ejecutor', async () => {
+  const n = navegador('inventory-excel.js');
+  n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, id: 8, estado: 'enviada' }] } : tablaBase(tipo, nombre));
+  await n.cargarAltasERP(); await n.manejarAccionAltaERP(accion('evaluar', 8));
+  assert.equal(JSON.stringify(n.llamadas.find(c => c.nombre === 'motor_evaluar_alta').parametros), '{"p_id":8}');
+});
+
+test('AUTO-3: otorgar/revocar busca por correo; formulario crea versión sin editar tabla', async () => {
+  const n = navegador('inventory-excel.js');
+  n.elemento('erp-operador-correo').value = 'operador@auto.test'; n.elemento('erp-operador-permiso').value = 'revisar_negocios';
+  n.responder((tipo, nombre) => nombre === 'admin_buscar_usuario' ? { data: [{ usuario_id: 'operador' }] } : tablaBase(tipo, nombre));
+  await n.guardarPermisoInternoERP(); await n.guardarPermisoInternoERP(true);
+  for (const rpc of ['admin_otorgar_permiso_interno', 'admin_revocar_permiso_interno'])
+    assert.equal(JSON.stringify(n.llamadas.find(c => c.nombre === rpc).parametros), '{"p_usuario_id":"operador","p_permiso":"revisar_negocios"}');
+  for (const [id, value] of Object.entries({ clave: 'nueva', descripcion: 'Regla local', hecho: 'correo_confirmado', operador: '=', valor: 'true', resultado: 'revisar', prioridad: '10', actividades: 'grua, refacciones' })) n.elemento('erp-regla-' + id).value = value;
+  n.elemento('erp-regla-activa').checked = true; n.elemento('erp-regla-riesgo').checked = true;
+  await n.guardarReglaERP();
+  const regla = n.llamadas.find(c => c.nombre === 'admin_guardar_regla').parametros;
+  assert.equal(regla.p_es_riesgo, true);
+  assert.equal(JSON.stringify(regla.p_condicion), '{"hecho":"correo_confirmado","op":"=","valor":true}');
+  assert.equal(JSON.stringify(regla.p_aplica_a), '{"actividades":["grua","refacciones"]}');
+  n.contexto.currentRole = 'cliente';const antes = n.llamadas.length;
+  await n.guardarPermisoInternoERP();await n.guardarReglaERP();await n.cargarOperadoresERP();assert.equal(n.llamadas.length, antes);
+});
+
+test('AUTO-3: búsqueda de operador pendiente no escribe después de cambiar sesión', async () => {
+  const n = navegador('inventory-excel.js'), espera = pendiente();
+  n.elemento('erp-operador-correo').value = 'operador@auto.test';
+  n.responder((tipo, nombre) => nombre === 'admin_buscar_usuario' ? espera.promesa : tablaBase(tipo, nombre));
+  const guardado = n.guardarPermisoInternoERP(); await tick();
+  n.contexto.currentUser = { id: 'otra' }; n.eventos.get('autotech:sesion')();
+  espera.resolver({ data: [{ usuario_id: 'operador' }] }); await guardado;
+  assert.ok(!n.llamadas.some(c => c.nombre === 'admin_otorgar_permiso_interno'));
 });

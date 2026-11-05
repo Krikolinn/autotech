@@ -12,7 +12,7 @@ import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste } from '
 import { estadoDesdeConfig, configDesdeEstado, validarConfigHorario, htmlEditorHorario, fechaEnZona } from './erp-horario-core.js';
 import { htmlBandejaPedidos, htmlVentasComisiones, htmlListaPersonal, htmlAuditoria, correoValido } from './erp-administracion-core.js';
 
-import { AVISO_ALTA_NO_DISPONIBLE, esModuloAltaNoDisponible, htmlPanelAltas, accionesAlta, resumenAprobacionAlta } from './alta-comercial-core.js';
+import { AVISO_ALTA_NO_DISPONIBLE, esModuloAltaNoDisponible, htmlPanelAltas, accionesAlta, resumenAprobacionAlta, htmlOperadoresInternos } from './alta-comercial-core.js';
 
 const leerAvisos = (clave, tarea) => globalThis.window?.AvisosModule?.lecturaCompartida(clave, tarea) ?? tarea();
 // Fuera del navegador (pruebas) no hay window ni CustomEvent: los avisos simplemente no se emiten.
@@ -59,6 +59,40 @@ let catalogoAltasERP = [];
 let altasERP = [];
 let escrituraAltasERP = null;
 let cargandoAltasERP = false;
+let permisosInternosERP = [];
+let usuarioPermisosERP = null;
+let consultaPermisosERP = 0;
+let consultaOperadoresERP = 0;
+let escrituraOperadoresERP = false;
+const puedeVerAltasERP = () => Boolean(currentUser?.id && usuarioPermisosERP === currentUser.id && permisosInternosERP.some(p => ['revisar_negocios', 'revisar_prestadores', 'supervisor_operaciones'].includes(p)));
+export async function cargarPermisosInternosERP() {
+  const usuarioId = currentUser?.id, consulta = ++consultaPermisosERP;
+  if (!usuarioId) return false;
+  try {
+    const { data, error } = await supabaseClient.rpc('mis_permisos_internos');
+    if (consulta !== consultaPermisosERP || usuarioId !== currentUser?.id) return false;
+    permisosInternosERP = !error && Array.isArray(data?.permisos) ? data.permisos : [];
+    usuarioPermisosERP = usuarioId;
+  } catch {
+    if (consulta !== consultaPermisosERP || usuarioId !== currentUser?.id) return false;
+    permisosInternosERP = []; usuarioPermisosERP = usuarioId;
+  }
+  const acceso = puedeVerAltasERP();
+  document.getElementById('operaciones-acceso')?.classList.toggle('hidden', !acceso);
+  document.getElementById('erp-tab-btn-altas')?.classList.toggle('hidden', !acceso);
+  document.getElementById('erp-tab-btn-operadores')?.classList.toggle('hidden', currentRole !== 'superadmin');
+  if (!acceso) {
+    altasERP = [];
+    const lista = document.getElementById('erp-altas-lista'); if (lista) lista.textContent = '';
+    document.getElementById('erp-tab-altas')?.classList.add('hidden');
+  }
+  return acceso;
+}
+export async function abrirAltasOperacionesERP() {
+  if (!await cargarPermisosInternosERP()) return;
+  document.getElementById('erp-modal')?.classList.remove('hidden');
+  await switchERPTab('altas');
+}
 const AVISO_NEGOCIO_ERP = 'Tu cuenta no está asignada a ninguna refaccionaria. Pide a AutoTech que te asigne.';
 
 function limpiarDatosNegocioERP() {
@@ -99,13 +133,14 @@ function mostrarNegocioERP() {
   }
   if (!puedeEditarHorarioERP()) document.getElementById('erp-tab-horario')?.classList.add('hidden');
   document.getElementById('erp-tab-btn-personal')?.classList.toggle('hidden', !superadmin);
-  document.getElementById('erp-tab-btn-altas')?.classList.toggle('hidden', !superadmin);
+  document.getElementById('erp-tab-btn-altas')?.classList.toggle('hidden', !puedeVerAltasERP());
+  document.getElementById('erp-tab-btn-operadores')?.classList.toggle('hidden', !superadmin);
   document.getElementById('erp-pedidos-plataforma-control')?.classList.toggle('hidden', !superadmin);
   if (!superadmin) {
     const plataforma = document.getElementById('erp-pedidos-plataforma');
     if (plataforma) plataforma.checked = false;
     document.getElementById('erp-tab-personal')?.classList.add('hidden');
-    document.getElementById('erp-tab-altas')?.classList.add('hidden');
+    if (!puedeVerAltasERP()) document.getElementById('erp-tab-altas')?.classList.add('hidden');
   }
   const personalNegocio = document.getElementById('erp-personal-negocio');
   if (personalNegocio) {
@@ -238,12 +273,13 @@ export async function switchERPTab(tabName, cargar = true) {
     if (!puedeEditarHorarioERP()) return;
   }
   if (tabName === 'personal' && currentRole !== 'superadmin') return;
-  if (tabName === 'altas' && currentRole !== 'superadmin') return;
+  if (tabName === 'altas' && !await cargarPermisosInternosERP()) return;
+  if (tabName === 'operadores' && currentRole !== 'superadmin') return;
   pestañaActivaERP = tabName;
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
-  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'horario', 'equipo'];
+  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'operadores', 'horario', 'equipo'];
   tabContents.forEach(tab => {
     const content = document.getElementById(`erp-tab-${tab}`);
     if (content) {
@@ -252,7 +288,7 @@ export async function switchERPTab(tabName, cargar = true) {
   });
   
   // Remove active class from all tab buttons
-  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'horario', 'equipo'];
+  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'operadores', 'horario', 'equipo'];
   tabButtons.forEach(tab => {
     const btn = document.getElementById(`erp-tab-btn-${tab}`);
     if (btn) {
@@ -293,6 +329,8 @@ export async function switchERPTab(tabName, cargar = true) {
   } else if (tabName === 'altas') {
     await cargarNegociosERP();
     await cargarAltasERP();
+  } else if (tabName === 'operadores') {
+    await cargarOperadoresERP();
   } else if (tabName === 'personal') {
     await cargarNegociosERP();
     await cargarPersonalERP();
@@ -560,10 +598,11 @@ function errorAltasERP(error) {
   } else showToast(error?.message || 'No se pudieron cargar las altas comerciales.', 'warning');
 }
 export async function cargarAltasERP(trasGuardar = false) {
-  if (currentRole !== 'superadmin' || !currentUser?.id || escrituraAltasERP && !trasGuardar) return;
+  if (!currentUser?.id || escrituraAltasERP && !trasGuardar) return;
+  if (!await cargarPermisosInternosERP()) return;
   const usuarioId = currentUser.id, generacion = generacionAltasERP;
   const consulta = ++consultaAltasERP;
-  const vigente = () => consulta === consultaAltasERP && generacion === generacionAltasERP && usuarioId === currentUser?.id && currentRole === 'superadmin';
+  const vigente = () => consulta === consultaAltasERP && generacion === generacionAltasERP && usuarioId === currentUser?.id && puedeVerAltasERP();
   const contenedor = document.getElementById('erp-altas-lista');
   const filtro = document.getElementById('erp-altas-estado')?.value ?? 'pendientes';
   const estados = filtro === 'pendientes' ? ['enviada', 'en_revision'] : [filtro === 'todas' ? null : filtro];
@@ -575,14 +614,16 @@ export async function cargarAltasERP(trasGuardar = false) {
   try {
     const resultados = await Promise.allSettled([
       supabaseClient.from('actividades_comerciales').select('clave,nombre,destino,regulada,requisitos,activa,orden').order('orden').order('clave'),
-      ...estados.map(estado => supabaseClient.rpc('admin_altas_comerciales', { p_estado: estado, p_limite: 500 })),
+      ...(filtro === 'pendientes' && permisosInternosERP.some(p => ['revisar_negocios', 'revisar_prestadores'].includes(p))
+        ? [supabaseClient.rpc('revisor_bandeja_altas', { p_limite: 500 })]
+        : estados.map(estado => supabaseClient.rpc('admin_altas_comerciales', { p_estado: estado, p_limite: 500 }))),
     ]);
     if (!vigente()) return;
     const errores = resultados.map(r => r.status === 'rejected' ? r.reason : r.value.error).filter(Boolean);
     if (errores.length) throw errores.find(esModuloAltaNoDisponible) ?? errores[0];
     catalogoAltasERP = resultados[0].value.data ?? [];
     altasERP = resultados.slice(1).flatMap(r => r.value.data ?? [])
-      .sort((a, b) => String(a.creada_en).localeCompare(String(b.creada_en)) || Number(a.id) - Number(b.id));
+      .sort((a, b) => Number(b.riesgo === 'alto') - Number(a.riesgo === 'alto') || String(a.enviada_en ?? a.creada_en).localeCompare(String(b.enviada_en ?? b.creada_en)) || Number(a.id) - Number(b.id));
     contenedor.innerHTML = htmlPanelAltas(altasERP, catalogoAltasERP);
   } catch (error) {
     if (!vigente()) return;
@@ -593,14 +634,21 @@ export async function cargarAltasERP(trasGuardar = false) {
   }
 }
 async function manejarAccionAltaERP(event) {
-  if (currentRole !== 'superadmin' || !currentUser?.id || escrituraAltasERP || cargandoAltasERP) return;
+  if (!puedeVerAltasERP() || escrituraAltasERP || cargandoAltasERP) return;
   const boton = event.target.closest('[data-alta-accion]');
   const tarjeta = boton?.closest('[data-alta-id]');
   const solicitud = altasERP.find(s => String(s.id) === tarjeta?.dataset.altaId);
   const accion = boton?.dataset.altaAccion;
-  if (!solicitud || !(accionesAlta(solicitud.estado, true).includes(accion) || accion === 'demo' && ['borrador', 'enviada', 'en_revision'].includes(solicitud.estado))) return;
+  if (!solicitud) return;
+  const vigencia = ['suspender', 'reactivar', 'revocar'].includes(accion);
+  if (vigencia ? solicitud.puede_cambiar_vigencia === false : solicitud.puede_revisar === false) return;
+  const accionPermitida = accionesAlta(solicitud.estado, true).includes(accion)
+    || accion === 'evaluar' && ['enviada', 'en_revision'].includes(solicitud.estado)
+    || accion === 'demo' && ['borrador', 'enviada', 'en_revision'].includes(solicitud.estado);
+  if (!accionPermitida) return;
   let rpc, parametros = { p_id: solicitud.id };
-  if (accion === 'demo') {
+  if (accion === 'evaluar') rpc = 'motor_evaluar_alta';
+  else if (accion === 'demo') {
     rpc = 'admin_marcar_alta_demo';
     parametros.p_es_demo = tarjeta.querySelector('[data-alta-demo]').checked;
   } else if (accion === 'tomar') rpc = 'admin_tomar_alta';
@@ -631,7 +679,7 @@ async function manejarAccionAltaERP(event) {
     }
   }
   const usuarioId = currentUser.id, generacion = generacionAltasERP;
-  const vigente = () => generacion === generacionAltasERP && usuarioId === currentUser?.id && currentRole === 'superadmin';
+  const vigente = () => generacion === generacionAltasERP && usuarioId === currentUser?.id && puedeVerAltasERP();
   const escritura = escrituraAltasERP = Symbol();
   escriturasERP++;
   bloquearAltasERP();
@@ -654,6 +702,12 @@ if (typeof window.addEventListener === 'function') window.addEventListener('auto
   document.getElementById('erp-tab-btn-equipo')?.classList.add('hidden');
   document.getElementById('erp-tab-equipo')?.classList.add('hidden');
   erpAbiertoParaAvisos = false;
+  consultaPermisosERP++; consultaOperadoresERP++;
+  permisosInternosERP = []; usuarioPermisosERP = null; escrituraOperadoresERP = false;
+  for (const id of ['operaciones-acceso', 'erp-tab-btn-operadores', 'erp-tab-operadores']) document.getElementById(id)?.classList.add('hidden');
+  const operadores = document.getElementById('erp-operadores-lista'); if (operadores) operadores.textContent = '';
+  const correo = document.getElementById('erp-operador-correo'); if (correo) correo.value = '';
+  document.querySelectorAll('#erp-tab-operadores button, #erp-tab-operadores input, #erp-tab-operadores select').forEach(el => { el.disabled = false; });
   generacionAltasERP++;
   consultaAltasERP++;
   altasERP = [];
@@ -665,12 +719,74 @@ if (typeof window.addEventListener === 'function') window.addEventListener('auto
   document.getElementById('erp-tab-btn-altas')?.classList.toggle('hidden', currentRole !== 'superadmin');
   document.getElementById('erp-tab-altas')?.classList.add('hidden');
   bloquearAltasERP();
+  void cargarPermisosInternosERP();
 });
 
 if (typeof window.addEventListener === 'function') window.addEventListener('autotech:equipo', async () => {
   await cargarNegociosERP();
   if (pestañaActivaERP === 'equipo' && !puedeEditarHorarioERP()) await switchERPTab('dashboard');
 });
+
+export async function cargarOperadoresERP() {
+  if (currentRole !== 'superadmin' || !currentUser?.id) return;
+  const usuarioId = currentUser.id, consulta = ++consultaOperadoresERP;
+  const vigente = () => consulta === consultaOperadoresERP && currentRole === 'superadmin' && usuarioId === currentUser?.id;
+  const contenedor = document.getElementById('erp-operadores-lista');
+  contenedor.textContent = 'Cargando operadores y reglas…';
+  try {
+    const resultados = await Promise.allSettled([supabaseClient.rpc('admin_operadores_internos'), supabaseClient.rpc('admin_reglas_verificacion')]);
+    if (!vigente()) return;
+    for (const r of resultados) { if (r.status === 'rejected') throw r.reason; if (r.value.error) throw r.value.error; }
+    contenedor.innerHTML = htmlOperadoresInternos(resultados[0].value.data, resultados[1].value.data);
+  } catch (error) { if (vigente()) contenedor.textContent = error?.message || 'No se pudieron consultar operadores y reglas.'; }
+}
+export async function guardarPermisoInternoERP(revocar = false) {
+  if (currentRole !== 'superadmin' || !currentUser?.id || escrituraOperadoresERP) return;
+  const correo = document.getElementById('erp-operador-correo').value.trim();
+  if (!correoValido(correo)) { showToast('Escribe un correo válido.', 'warning'); return; }
+  const permiso = document.getElementById('erp-operador-permiso').value;
+  await escribirOperadoresERP(async vigente => {
+    const { data, error } = await supabaseClient.rpc('admin_buscar_usuario', { p_email: correo });
+    if (!vigente()) return;
+    if (error) throw error;
+    const usuario = data?.[0];
+    if (!usuario?.usuario_id) throw new Error('No se encontró una cuenta con ese correo.');
+    const resultado = await supabaseClient.rpc(revocar ? 'admin_revocar_permiso_interno' : 'admin_otorgar_permiso_interno', { p_usuario_id: usuario.usuario_id, p_permiso: permiso });
+    if (resultado.error) throw resultado.error;
+  });
+}
+async function escribirOperadoresERP(tarea) {
+  const usuarioId = currentUser.id, generacion = generacionAltasERP;
+  const vigente = () => usuarioId === currentUser?.id && currentRole === 'superadmin' && generacion === generacionAltasERP;
+  escrituraOperadoresERP = true;
+  const controles = [...document.querySelectorAll('#erp-tab-operadores button, #erp-tab-operadores input, #erp-tab-operadores select')];
+  controles.forEach(el => { el.disabled = true; });
+  try {
+    await tarea(vigente);
+    if (!vigente()) return;
+    showToast('Cambio registrado.', 'success');
+    await cargarOperadoresERP();
+  } catch (error) { if (vigente()) showToast(error?.message || 'No se pudo guardar.', 'warning'); }
+  finally { if (vigente()) { escrituraOperadoresERP = false; controles.forEach(el => { el.disabled = false; }); } }
+}
+export async function guardarReglaERP(event) {
+  event?.preventDefault();
+  if (currentRole !== 'superadmin' || !currentUser?.id || escrituraOperadoresERP) return;
+  const valor = id => document.getElementById('erp-regla-' + id).value.trim();
+  let condicion;
+  try { condicion = { hecho: valor('hecho'), op: valor('operador'), valor: JSON.parse(valor('valor')) }; }
+  catch { showToast('Valor inválido: usa true, false, un número, texto entre comillas o una lista JSON.', 'warning'); return; }
+  const claves = valor('actividades').split(',').map(x => x.trim()).filter(Boolean);
+  const parametros = { p_clave: valor('clave'), p_descripcion: valor('descripcion'), p_aplica_a: claves.length ? { actividades: claves } : {},
+    p_condicion: condicion, p_resultado: valor('resultado'), p_prioridad: Number(valor('prioridad')), p_activa: document.getElementById('erp-regla-activa').checked, p_es_riesgo: document.getElementById('erp-regla-riesgo').checked };
+  await escribirOperadoresERP(async () => {
+    const { error } = await supabaseClient.rpc('admin_guardar_regla', parametros);
+    if (error) throw error;
+  });
+}
+// Cubre también la sesión restaurada antes de cargar este módulo.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void cargarPermisosInternosERP(); });
+else void cargarPermisosInternosERP();
 
 export async function cargarPersonalERP() {
   if (currentRole !== 'superadmin' || !currentUser?.id) return;
