@@ -112,12 +112,12 @@ test('bandeja: fechas y modalidades legibles, ids escapados en atributos y llama
   for (const [modalidad, texto] of Object.entries({ recoger_tienda: 'Recoger en tienda', envio_directo: 'Envío del negocio', auxilio_vial_express: 'Entrega urgente', otra: 'otra' })) {
     const html = htmlBandejaPedidos([{ ...entrada, modalidad_entrega: modalidad, estado_sub_orden: 'Pendiente', expira_en: iso }]);
     assert.ok(html.includes(`Modalidad: ${texto}`));
-    assert.ok(html.includes(`Reservado hasta ${fechaLegible(iso)}`));
+    assert.ok(html.includes(`Responder antes de ${fechaLegible(iso)}`));
   }
   for (const cobro of [true, false]) {
     const html = htmlBandejaPedidos([{ ...entrada, estado_sub_orden: 'Entregada', entregada_en: iso, cobro_reportado: cobro }]);
     assert.ok(html.includes(`Entregada ${fechaLegible(iso)} · cobro reportado: ${cobro ? 'sí' : 'no'}`));
-    assert.doesNotMatch(html, /Reservado hasta/);
+    assert.doesNotMatch(html, /Responder antes de|Recoger antes de/);
   }
   const id = `x'"<img>`;
   const html = htmlBandejaPedidos([{ ...entrada, sub_orden_id: id, transiciones_permitidas: ['Confirmada', 'Entregada'] }, { ...entrada, sub_orden_id: 99, transiciones_permitidas: ['Entregada'] }]);
@@ -143,4 +143,70 @@ test('contrato RES-4: RPC existentes y códigos sin persistencia en storage', ()
   for (const fuente of [auth, navegador]) {
     for (const llamada of fuente.matchAll(/(?:localStorage|sessionStorage)\.setItem\([^;]+/g)) assert.doesNotMatch(llamada[0], /codigo|código|p_codigo/i);
   }
+});
+
+test('RES-5: plazos legibles según el estado y sin fecha en ruta o terminales', () => {
+  const expira_en = '2026-11-07T12:00:00Z';
+  for (const estado_sub_orden of ['Pendiente', 'Confirmada', 'Lista para recoger', 'En ruta', 'Expirada', 'Cancelada']) {
+    const html = htmlBandejaPedidos([{ ...entrada, estado_sub_orden, expira_en }]);
+    assert.equal(html.includes(`Responder antes de ${fechaLegible(expira_en)}`), estado_sub_orden === 'Pendiente');
+    assert.equal(html.includes(`Recoger antes de ${fechaLegible(expira_en)}`), ['Confirmada', 'Lista para recoger'].includes(estado_sub_orden));
+  }
+  assert.doesNotMatch(htmlBandejaPedidos([{ ...entrada, estado_sub_orden: 'Confirmada', expira_en: null }]), /Recoger antes de/);
+});
+
+// Ejecuta la acción aislada con dependencias simuladas, sin importar el módulo del navegador.
+const fuenteCambiar = navegador.slice(navegador.indexOf('export async function cambiarEstadoSubordenERP'), navegador.indexOf('export async function confirmarEntregaERP')).replace('export ', '');
+function accionEstado({ respuesta = '', acepta = true, usuario = { id: 'u' }, ocupadas = 0 } = {}) {
+  const llamadas = [], avisos = [];
+  const crear = new Function('currentUser', 'escriturasERP', 'prompt', 'confirm', 'showToast', 'guardarAccionSubordenERP', `${fuenteCambiar}; return cambiarEstadoSubordenERP;`);
+  return {
+    llamadas, avisos,
+    ejecutar: crear(usuario, ocupadas, () => respuesta, () => acepta, (...args) => avisos.push(args), async (...args) => llamadas.push(args)),
+  };
+}
+
+test('RES-5: confirmar pide horas, admite predeterminado y transmite el plazo explícito', async () => {
+  for (const respuesta of ['', '   ', '1', '72', '1.5']) {
+    const accion = accionEstado({ respuesta });
+    const antes = Date.now();
+    await accion.ejecutar(42, 'Confirmada');
+    assert.equal(accion.llamadas.length, 1);
+    const [rpc, parametros] = accion.llamadas[0];
+    assert.equal(rpc, 'negocio_cambiar_estado_suborden');
+    assert.deepEqual({ ...parametros, p_recoger_antes: null }, { p_sub_orden_id: 42, p_estado: 'Confirmada', p_motivo: null, p_recoger_antes: null });
+    if (respuesta.trim() === '') assert.equal(parametros.p_recoger_antes, null);
+    else {
+      const delta = Number(respuesta) * 3600000;
+      assert.ok(Date.parse(parametros.p_recoger_antes) >= antes + delta);
+      assert.ok(Date.parse(parametros.p_recoger_antes) <= Date.now() + delta);
+    }
+  }
+});
+
+test('RES-5: cancelar prompt u horas inválidas no invocan RPC', async () => {
+  for (const respuesta of [null, '0', '-1', '73', 'NaN', 'Infinity', 'texto']) {
+    const accion = accionEstado({ respuesta });
+    await accion.ejecutar(42, 'Confirmada');
+    assert.equal(accion.llamadas.length, 0);
+    assert.equal(accion.avisos.length, respuesta === null ? 0 : 1);
+  }
+  for (const opciones of [{ usuario: null }, { ocupadas: 1 }]) {
+    const accion = accionEstado(opciones);
+    await accion.ejecutar(42, 'Confirmada');
+    assert.equal(accion.llamadas.length, 0);
+  }
+});
+
+test('RES-5: rechazo conserva motivo y otras transiciones no establecen recogida', async () => {
+  for (const estado of ['Rechazada', 'Lista para recoger', 'En ruta']) {
+    const accion = accionEstado({ respuesta: ' Sin existencias ' });
+    await accion.ejecutar(42, estado);
+    assert.deepEqual(accion.llamadas[0][1], {
+      p_sub_orden_id: 42, p_estado: estado, p_motivo: estado === 'Rechazada' ? 'Sin existencias' : null, p_recoger_antes: null,
+    });
+  }
+  const accion = accionEstado({ acepta: false });
+  await accion.ejecutar(42, 'En ruta');
+  assert.equal(accion.llamadas.length, 0);
 });

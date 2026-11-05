@@ -67,9 +67,11 @@ export function modeloComprobante({ pedido, subOrdenes = [], items = [] }) {
           estado: s.estado ?? 'Pendiente',
           expiraEn: s.expira_en ?? null,
           entregadaEn: s.entregada_en ?? null,
+          // Las acciones existen solo con 20261106_reservas_y_estados.sql (fase B), que añade expira_en:
+          // sin esa columna en la fila, las RPC de código y cancelación aún no existen en el servidor.
           acciones: {
-            puedeVerCodigo: ['Confirmada', 'Lista para recoger', 'En ruta'].includes(s.estado),
-            puedeCancelar: ['Pendiente', 'Confirmada'].includes(s.estado),
+            puedeVerCodigo: 'expira_en' in s && ['Confirmada', 'Lista para recoger', 'En ruta'].includes(s.estado),
+            puedeCancelar: 'expira_en' in s && ['Pendiente', 'Confirmada'].includes(s.estado),
           },
         } : {}),
         rol: esServicio ? 'Proveedor' : 'Vendedor',

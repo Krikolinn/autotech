@@ -261,12 +261,24 @@ export async function cambiarEstadoSubordenERP(id, estado) {
   if (!currentUser?.id || escriturasERP > 0) return;
   if (!['Confirmada', 'Rechazada', 'Lista para recoger', 'En ruta'].includes(estado)) return;
   let motivo = null;
+  let recogerAntes = null;
   if (estado === 'Rechazada') {
     motivo = prompt('Motivo del rechazo:')?.trim();
     if (!motivo) return;
+  } else if (estado === 'Confirmada') {
+    const respuesta = prompt('Horas para recoger (1 a 72; vacío = plazo predeterminado del servidor):');
+    if (respuesta === null) return;
+    if (respuesta.trim() !== '') {
+      const horas = Number(respuesta);
+      if (!Number.isFinite(horas) || horas < 1 || horas > 72) {
+        showToast('Ingresa un número de horas entre 1 y 72', 'warning');
+        return;
+      }
+      recogerAntes = new Date(Date.now() + horas * 60 * 60 * 1000).toISOString();
+    }
   } else if (!confirm(`¿Cambiar esta parte del pedido a «${estado}»?`)) return;
   await guardarAccionSubordenERP('negocio_cambiar_estado_suborden', {
-    p_sub_orden_id: id, p_estado: estado, p_motivo: motivo,
+    p_sub_orden_id: id, p_estado: estado, p_motivo: motivo, p_recoger_antes: recogerAntes,
   });
 }
 

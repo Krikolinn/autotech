@@ -1,10 +1,11 @@
 -- ============================================
--- AUTOTECH — Reversión de RES-1/2/3 + COM-1 (solo si su activación en producción falla)
+-- AUTOTECH — Reversión de RES-1/2/3/5 + COM-1 (solo si su activación en producción falla)
 -- ============================================
 -- 1. Devuelve al disponible todo lo reservado y cierra las reservas activas (auditable).
 -- 2. Restaura checkout_crear_pedido tal como está en 20261103_modo_demo.sql (descuenta stock y
 --    registra salida_venta al crear el pedido).
--- 3. Retira el acceso a las RPC de estados, entrega y comisiones. NO borra datos: reservas,
+-- 3. Retira el job de pg_cron, los triggers de plazo de 20261107 y el acceso a las RPC de
+--    estados, entrega, horarios y comisiones. NO borra datos: reservas,
 --    historial, códigos y ledger se conservan para auditoría y reintento.
 -- Ejecutar completa desde el SQL Editor (sin sesión). Probada en tests/reversion-res.test.mjs.
 -- ============================================
@@ -18,6 +19,27 @@ UPDATE public.productos p
  WHERE p.id = r.producto_id;
 UPDATE public.reservas_stock SET estado = 'liberada', motivo_cierre = 'Reversión RES', cerrada_en = now()
  WHERE estado = 'activa';
+
+DO $$
+DECLARE v_job bigint;
+BEGIN
+  IF to_regnamespace('cron') IS NOT NULL THEN
+    FOR v_job IN SELECT jobid FROM cron.job WHERE jobname = 'autotech_liberar_reservas' LOOP
+      PERFORM cron.unschedule(v_job);
+    END LOOP;
+  END IF;
+END $$;
+DROP TRIGGER IF EXISTS res5_respuesta_suborden ON public.sub_ordenes_envio;
+DROP TRIGGER IF EXISTS res5_vencimiento_reserva ON public.reservas_stock;
+DO $$
+BEGIN
+  IF to_regprocedure('public.negocio_guardar_horario(bigint,jsonb)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.negocio_guardar_horario(bigint, jsonb) FROM authenticated;
+  END IF;
+  IF to_regprocedure('public.negocio_cambiar_estado_suborden(bigint,text,text,timestamptz)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.negocio_cambiar_estado_suborden(bigint, text, text, timestamptz) FROM authenticated;
+  END IF;
+END $$;
 
 REVOKE EXECUTE ON FUNCTION public.negocio_cambiar_estado_suborden(bigint, text, text),
   public.negocio_confirmar_entrega(bigint, text, boolean), public.cliente_cancelar_suborden(bigint, text),

@@ -41,7 +41,8 @@ export function htmlBandejaPedidos(entradas, { mostrarNegocio = false } = {}) {
       <p>Fecha: ${escapeHTML(fechaLegible(entrada.creado_en))}</p>
       ${mostrarNegocio ? `<p>Refaccionaria: ${escapeHTML(entrada.refaccionaria)}</p>` : ''}
       <p>Sub-orden: ${escapeHTML(entrada.estado_sub_orden)} · Pedido: ${escapeHTML(entrada.estado_pedido)}</p>
-      ${entrada.estado_sub_orden === 'Pendiente' && entrada.expira_en ? `<p>Reservado hasta ${escapeHTML(fechaLegible(entrada.expira_en))}</p>` : ''}
+      ${entrada.estado_sub_orden === 'Pendiente' && entrada.expira_en ? `<p>Responder antes de ${escapeHTML(fechaLegible(entrada.expira_en))}</p>` : ''}
+      ${['Confirmada', 'Lista para recoger'].includes(entrada.estado_sub_orden) && entrada.expira_en ? `<p>Recoger antes de ${escapeHTML(fechaLegible(entrada.expira_en))}</p>` : ''}
       ${entrada.entregada_en ? `<p>Entregada ${escapeHTML(fechaLegible(entrada.entregada_en))} · cobro reportado: ${entrada.cobro_reportado ? 'sí' : 'no'}</p>` : ''}
       <p>Modalidad: ${escapeHTML(modalidades[entrada.modalidad_entrega] ?? entrada.modalidad_entrega)}</p>
       <p>Destino: ${escapeHTML(entrada.destino_texto)} ${mapa}</p>

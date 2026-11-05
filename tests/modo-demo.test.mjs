@@ -28,6 +28,7 @@ const ARCHIVOS = [
   'supabase/migrations/20261105_bandeja_pedidos_negocio.sql',
   'supabase/migrations/20261106_comisiones.sql',
   'supabase/migrations/20261106_reservas_y_estados.sql',
+  'supabase/migrations/20261107_vencimientos_y_limites.sql',
 ].map((relativa) => path.join(RAIZ, relativa));
 
 const CLIENTE = '00000000-0000-0000-0000-00000000000a';

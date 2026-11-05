@@ -31,6 +31,7 @@ const ARCHIVOS = [
   'supabase/migrations/20261105_bandeja_pedidos_negocio.sql',
   'supabase/migrations/20261106_comisiones.sql',
   'supabase/migrations/20261106_reservas_y_estados.sql',
+  'supabase/migrations/20261107_vencimientos_y_limites.sql',
 ].map((relativa) => path.join(RAIZ, relativa));
 const DATOS = path.join(RAIZ, 'tests/sql/datos-checkout.sql');
 
@@ -221,10 +222,12 @@ test('[checkout servidor] producto inexistente, inactivo, sin precio o de sucurs
 });
 
 test('[checkout servidor] cantidades inválidas', { skip: omitir }, () => {
-  for (const cantidad of [0, -1, 1.5, '2', null, 100]) {
+  for (const cantidad of [0, -1, 1.5, '2', null]) {
     const r = rpc('checkout_crear_pedido', { partidas: [{ ...PARTIDA_SIMPLE, cantidad }] });
     assert.equal(r.codigo, 'cantidad_invalida', `cantidad ${JSON.stringify(cantidad)}`);
   }
+  // 100 supera el tope duro (99) y antes el límite anti-abuso provisional de 10 unidades (20261107).
+  assert.equal(rpc('checkout_crear_pedido', { partidas: [{ ...PARTIDA_SIMPLE, cantidad: 100 }] }).codigo, 'limite_pedidos');
   const sinCantidad = rpc('checkout_crear_pedido', { partidas: [{ producto_id: 1, destino: { tipo: 'recoger_tienda' } }] });
   assert.equal(sinCantidad.codigo, 'cantidad_invalida');
   for (const productoId of ['1', 1.5, 0, null]) {
@@ -327,6 +330,8 @@ test('[checkout servidor] dos compras concurrentes sobre el mismo stock: una gan
 
 test('[checkout servidor] diez compradores simultáneos por 5 piezas: exactamente 5 pedidos', { skip: omitir }, async () => {
   const solicitud = { partidas: [{ producto_id: 1, cantidad: 1, destino: { tipo: 'recoger_tienda' } }] };
+  // Esta prueba mide la concurrencia sobre el stock, no los límites por usuario de 20261107.
+  assert.ok(pg.ejecutar("UPDATE public.configuracion_publica SET valor = '100' WHERE clave IN ('max_pedidos_abiertos_usuario', 'max_pedidos_por_hora_usuario');").ok);
   const resultados = await Promise.all(Array.from({ length: 10 }, (_, i) => rpcAsync('checkout_crear_pedido', solicitud, i % 2 ? comoA : comoB)));
   assert.equal(resultados.filter((r) => r.ok).length, 5);
   assert.ok(resultados.filter((r) => !r.ok).every((r) => r.codigo === 'stock_insuficiente'));
@@ -385,4 +390,25 @@ test('[checkout servidor] rollback: si falla una escritura intermedia no queda p
   } finally {
     pg.valor('DROP TRIGGER falla_prueba ON public.reservas_stock; DROP FUNCTION public.falla_prueba();');
   }
+});
+
+// ── Fase A: un empleado sin refaccionaria asignada conserva el acceso normal ──
+
+test('[checkout servidor] Fase A: empleado sin membresía compra, ve su perfil, sus pedidos y el catálogo, pero no escribe inventario', { skip: omitir }, () => {
+  // Así queda la segunda cuenta en producción tras la Fase A: rol 'empleado' y ninguna membresía.
+  assert.ok(pg.ejecutar(`INSERT INTO public.profiles (id, rol) VALUES ('${USUARIO_A}', 'empleado')
+    ON CONFLICT (id) DO UPDATE SET rol = 'empleado';`).ok);
+  assert.equal(pg.valor('SELECT count(*) FROM public.personal_refaccionaria;'), '0');
+
+  assert.ok(rpc('checkout_cotizar', { partidas: [PARTIDA_SIMPLE] }).ok);
+  const pedido = rpc('checkout_crear_pedido', { partidas: [PARTIDA_SIMPLE] });
+  assert.ok(pedido.ok, pedido.mensaje);
+
+  const ver = (sql) => { const r = pg.ejecutar(sql, comoA); assert.ok(r.ok, r.mensaje); return r.salida; };
+  assert.equal(ver(`SELECT rol FROM public.profiles WHERE id = '${USUARIO_A}';`), 'empleado');
+  assert.equal(ver('SELECT count(*) FROM public.pedidos;'), '1');
+  assert.ok(Number(ver('SELECT count(*) FROM public.productos WHERE activo;')) > 0);
+
+  const escritura = pg.ejecutar("INSERT INTO public.productos (refaccionaria_id, nombre) VALUES (1, 'Sin membresía');", comoA);
+  assert.equal(escritura.ok, false, 'sin membresía no debe escribir inventario');
 });

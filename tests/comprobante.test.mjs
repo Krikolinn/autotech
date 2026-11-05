@@ -114,9 +114,18 @@ test('[comprobante] servicios sin acciones y argumentos/atributos escapados', ()
     assert.doesNotMatch(htmlComprobante(m), /<button|codigo-entrega-|Muestra este código/);
   }
   const id = `x'"<img>`;
-  const html = htmlComprobante(modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], id, estado: 'Confirmada' }] }));
+  const html = htmlComprobante(modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], id, estado: 'Confirmada', expira_en: null }] }));
   assert.ok(html.includes(`verCodigoEntrega(${argumentoInline(id)})`));
   assert.ok(html.includes(`cancelarSubordenCliente(${argumentoInline(id)})`));
   assert.ok(html.includes(`id="codigo-entrega-${escapeHTML(id)}"`));
   assert.doesNotMatch(html, /<img>/);
+});
+
+test('[comprobante] sin la fase B (fila sin expira_en) no se ofrecen código ni cancelación', () => {
+  // Con solo la Fase A aplicada, las RPC cliente_codigo_entrega y cliente_cancelar_suborden no existen.
+  for (const estado of ['Pendiente', 'Confirmada', 'En ruta']) {
+    const m = modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], estado }] });
+    assert.deepEqual(m.grupos[0].acciones, { puedeVerCodigo: false, puedeCancelar: false });
+    assert.doesNotMatch(htmlComprobante(m), /Ver código de entrega|Cancelar esta parte del pedido/);
+  }
 });

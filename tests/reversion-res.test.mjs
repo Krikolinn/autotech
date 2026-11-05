@@ -26,6 +26,8 @@ const ARCHIVOS = [
   'supabase/migrations/20261105_bandeja_pedidos_negocio.sql',
   'supabase/migrations/20261106_comisiones.sql',
   'supabase/migrations/20261106_reservas_y_estados.sql',
+  'tests/sql/pg-cron-shim.sql',
+  'supabase/migrations/20261107_vencimientos_y_limites.sql',
 ].map((relativa) => path.join(RAIZ, relativa));
 const REVERSION = path.join(RAIZ, 'supabase/operaciones/reversion_res_20261106.sql');
 
@@ -88,4 +90,9 @@ test('[reversión RES] las RPC de estados, entrega y comisiones quedan sin acces
     assert.equal(r.ok, false, `${sql} debe quedar sin permiso`);
     assert.match(r.mensaje, /permission denied/);
   }
+});
+
+test('[reversión RES] retira el job de pg_cron y los triggers de plazo de 20261107', { skip: omitir }, () => {
+  assert.equal(ejecutar("SELECT count(*) FROM cron.job WHERE jobname = 'autotech_liberar_reservas';"), '0');
+  assert.equal(ejecutar("SELECT count(*) FROM pg_trigger WHERE tgname IN ('res5_respuesta_suborden', 'res5_vencimiento_reserva');"), '0');
 });
