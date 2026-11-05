@@ -312,3 +312,8 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   (20261118, token SHA-256, sin envío de correo), efb1661 motor de reglas/operadores internos/doble aprobación
   (20261119, autoaprobación apagada). Pendiente: autorización para aplicar 20261116–20261119 en orden, con el mismo
   procedimiento de ACTIVACION_ALTA_PRODUCCION.md (respaldo, ensayo, huella md5). Diseño: docs/AUTOSERVICIO_COMERCIAL.md.
+- ACTIVACIÓN AUTOSERVICIO (2026-11-05): 20261116–20261119 aplicadas en producción (detalle en
+  .claude/tareas/ACTIVACION_AUTOSERVICIO_PRODUCCION.md). Datos de prueba creados: solicitudes #2 (aprobada, DEMO →
+  refaccionaria DEMO #4 privada, admin proveedor A) y #3 (aprobada con doble aprobación, DEMO → establecimiento DEMO #8
+  privado, admin proveedor B); lotes Excel 1 y 2 (neto cero). Siguiente: avisos externos, contacto cliente-prestador,
+  panel de especialidades/cobertura, P0/P1 móvil, preparación del piloto real.
