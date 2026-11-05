@@ -4,7 +4,8 @@ BEGIN;
 -- PROVISIONAL: vigencias en minutos y límite de creaciones por cliente/hora.
 INSERT INTO public.configuracion_publica (clave, valor) VALUES
   ('solicitud_servicio_minutos', '60'), ('oferta_servicio_minutos', '30'),
-  ('solicitudes_servicio_por_hora', '3') ON CONFLICT (clave) DO NOTHING;
+  ('solicitudes_servicio_por_hora', '3'),
+  ('retencion_ubicacion_dias', '30') ON CONFLICT (clave) DO NOTHING;
 
 CREATE TABLE public.solicitudes_servicio (
   id bigserial PRIMARY KEY,
@@ -27,6 +28,7 @@ CREATE TABLE public.solicitudes_servicio (
   aceptada_en timestamptz,
   completada_en timestamptz,
   cobro_reportado boolean,
+  ubicacion_minimizada_en timestamptz,
   CHECK (privado.coordenada_valida(latitud, longitud)),
   CHECK (estado NOT IN ('aceptada', 'en_camino', 'en_servicio', 'completada')
     OR (establecimiento_id IS NOT NULL AND oferta_aceptada_id IS NOT NULL))
@@ -40,8 +42,16 @@ CREATE TABLE public.ofertas_servicio (
   id bigserial PRIMARY KEY,
   solicitud_id bigint NOT NULL REFERENCES public.solicitudes_servicio(id),
   establecimiento_id bigint NOT NULL REFERENCES public.establecimientos_servicio(id),
-  -- MXN: monto declarado que el prestador cobrará directamente al cliente.
+  -- MXN: TOTAL que pagará el cliente directamente al prestador; nunca se agrega IVA encima.
+  -- El régimen fiscal y la obligación de trasladar IVA los declara el prestador; AutoTech no los determina.
   precio numeric(12,2) NOT NULL CHECK (precio > 0 AND precio <= 100000),
+  traslada_iva boolean NOT NULL,
+  importe_neto numeric(12,2) NOT NULL CHECK (importe_neto > 0),
+  iva numeric(12,2) NOT NULL CHECK (iva >= 0),
+  tasa_iva numeric(6,5),
+  CHECK (importe_neto + iva = precio),
+  CHECK ((traslada_iva AND tasa_iva IS NOT NULL)
+    OR (NOT traslada_iva AND iva = 0 AND tasa_iva IS NULL)),
   alcance text NOT NULL CHECK (char_length(btrim(alcance)) BETWEEN 3 AND 500),
   -- Estimado declarado por el prestador; NULL = no declarado.
   tiempo_estimado_min integer CHECK (tiempo_estimado_min BETWEEN 1 AND 600),
@@ -59,6 +69,37 @@ CREATE UNIQUE INDEX ofertas_servicio_enviada_unica_idx
 CREATE UNIQUE INDEX ofertas_servicio_aceptada_unica_idx
   ON public.ofertas_servicio (solicitud_id) WHERE estado = 'aceptada';
 CREATE INDEX ofertas_servicio_solicitud_idx ON public.ofertas_servicio (solicitud_id);
+
+-- Solo estado y cerrada_en pueden cambiar, incluso mediante SQL del propietario.
+CREATE FUNCTION privado.proteger_oferta_servicio()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF (to_jsonb(NEW) - 'estado' - 'cerrada_en') IS DISTINCT FROM
+     (to_jsonb(OLD) - 'estado' - 'cerrada_en') THEN
+    RAISE EXCEPTION 'Los términos de la oferta son inmutables'
+      USING ERRCODE = '22023', HINT = 'oferta_inmutable';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER oferta_servicio_inmutable BEFORE UPDATE ON public.ofertas_servicio
+  FOR EACH ROW EXECUTE FUNCTION privado.proteger_oferta_servicio();
+
+CREATE FUNCTION privado.proteger_asignacion_servicio()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF ROW(NEW.cliente_id, NEW.categoria, NEW.es_demo, NEW.creada_en) IS DISTINCT FROM
+     ROW(OLD.cliente_id, OLD.categoria, OLD.es_demo, OLD.creada_en)
+    OR (OLD.oferta_aceptada_id IS NOT NULL AND NEW.oferta_aceptada_id IS DISTINCT FROM OLD.oferta_aceptada_id)
+    OR (OLD.establecimiento_id IS NOT NULL AND NEW.establecimiento_id IS DISTINCT FROM OLD.establecimiento_id) THEN
+    RAISE EXCEPTION 'La identidad y la asignación de la solicitud son inmutables'
+      USING ERRCODE = '22023', HINT = 'asignacion_inmutable';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER asignacion_servicio_inmutable BEFORE UPDATE ON public.solicitudes_servicio
+  FOR EACH ROW EXECUTE FUNCTION privado.proteger_asignacion_servicio();
 
 CREATE TABLE public.historial_solicitud_servicio (
   id bigserial PRIMARY KEY,
@@ -118,7 +159,8 @@ $$;
 GRANT SELECT ON public.solicitudes_servicio, public.ofertas_servicio, public.historial_solicitud_servicio TO authenticated;
 CREATE POLICY solicitudes_servicio_lectura ON public.solicitudes_servicio FOR SELECT TO authenticated
   USING (cliente_id = (SELECT auth.uid()) OR (SELECT privado.es_superadmin())
-    OR privado.gestiona_establecimiento(establecimiento_id));
+    OR (estado IN ('aceptada', 'en_camino', 'en_servicio')
+      AND privado.gestiona_establecimiento(establecimiento_id)));
 CREATE POLICY ofertas_servicio_lectura ON public.ofertas_servicio FOR SELECT TO authenticated
   USING ((SELECT privado.es_superadmin()) OR privado.gestiona_establecimiento(establecimiento_id)
     OR EXISTS (SELECT 1 FROM public.solicitudes_servicio s
@@ -137,7 +179,7 @@ BEGIN
       USING ERRCODE = '22023', HINT = 'transicion_invalida';
   END IF;
   IF v_anterior = 'con_ofertas' AND p_estado = 'abierta' AND EXISTS (
-    SELECT 1 FROM public.ofertas_servicio WHERE solicitud_id = p_id AND estado = 'enviada' AND expira_en > now()) THEN
+    SELECT 1 FROM public.ofertas_servicio WHERE solicitud_id = p_id AND estado = 'enviada' AND expira_en > clock_timestamp()) THEN
     RAISE EXCEPTION 'La solicitud aún tiene ofertas vigentes' USING ERRCODE = '22023', HINT = 'ofertas_vigentes';
   END IF;
   UPDATE public.solicitudes_servicio SET estado = p_estado, motivo_estado = p_motivo WHERE id = p_id;
@@ -179,26 +221,55 @@ CREATE OR REPLACE FUNCTION privado.vencer_solicitudes_servicio(p_solicitud_id bi
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_sol record; v_oferta bigint; v_total integer := 0;
 BEGIN
+  -- Con id concreto se espera el candado; el barrido global omite filas ocupadas.
+  IF p_solicitud_id IS NOT NULL THEN
+    PERFORM 1 FROM public.solicitudes_servicio WHERE id = p_solicitud_id FOR UPDATE;
+  END IF;
   -- Siempre solicitud antes que ofertas: mismo orden de bloqueo que las escrituras.
   FOR v_sol IN SELECT s.id, s.estado, s.expira_en FROM public.solicitudes_servicio s
     WHERE (p_solicitud_id IS NULL OR s.id = p_solicitud_id)
       AND (s.estado IN ('abierta', 'con_ofertas') OR EXISTS (
         SELECT 1 FROM public.ofertas_servicio o WHERE o.solicitud_id = s.id
-          AND o.estado = 'enviada' AND o.expira_en <= now()))
-    ORDER BY s.id FOR UPDATE OF s
+          AND o.estado = 'enviada' AND o.expira_en <= clock_timestamp()))
+    ORDER BY s.id FOR UPDATE OF s SKIP LOCKED
   LOOP
-    FOR v_oferta IN UPDATE public.ofertas_servicio SET estado = 'vencida', cerrada_en = now()
-      WHERE solicitud_id = v_sol.id AND estado = 'enviada' AND expira_en <= now() RETURNING id
+    FOR v_oferta IN UPDATE public.ofertas_servicio SET estado = 'vencida', cerrada_en = clock_timestamp()
+      WHERE solicitud_id = v_sol.id AND estado = 'enviada' AND expira_en <= clock_timestamp() RETURNING id
     LOOP
       PERFORM privado.evento_oferta_servicio(v_sol.id, v_oferta, 'vencida');
     END LOOP;
-    IF v_sol.estado IN ('abierta', 'con_ofertas') AND v_sol.expira_en <= now() THEN
+    IF v_sol.estado IN ('abierta', 'con_ofertas') AND v_sol.expira_en <= clock_timestamp() THEN
       PERFORM privado.cambiar_estado_solicitud(v_sol.id, 'vencida', 'vigencia_agotada');
       v_total := v_total + 1;
     ELSIF v_sol.estado = 'con_ofertas' AND NOT EXISTS (SELECT 1 FROM public.ofertas_servicio
-      WHERE solicitud_id = v_sol.id AND estado = 'enviada' AND expira_en > now()) THEN
+      WHERE solicitud_id = v_sol.id AND estado = 'enviada' AND expira_en > clock_timestamp()) THEN
       PERFORM privado.cambiar_estado_solicitud(v_sol.id, 'abierta', 'sin_ofertas_vigentes');
     END IF;
+  END LOOP;
+  RETURN v_total;
+END;
+$$;
+
+-- PROVISIONAL: retención de ubicación precisa por días desde la última transición real.
+CREATE FUNCTION privado.minimizar_ubicaciones_servicio()
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_sol record; v_total integer := 0;
+  v_dias integer := privado.configuracion_solicitud_servicio('retencion_ubicacion_dias');
+BEGIN
+  FOR v_sol IN SELECT s.id, s.estado FROM public.solicitudes_servicio s
+    WHERE s.estado IN ('completada', 'cancelada_cliente', 'cancelada_proveedor', 'sin_cobertura', 'vencida')
+      AND s.ubicacion_minimizada_en IS NULL
+      AND coalesce((SELECT max(h.ocurrido_en) FROM public.historial_solicitud_servicio h
+        WHERE h.solicitud_id = s.id AND h.estado_anterior IS DISTINCT FROM h.estado_nuevo), s.creada_en)
+        < now() - v_dias * interval '1 day'
+    ORDER BY s.id FOR UPDATE OF s SKIP LOCKED
+  LOOP
+    UPDATE public.solicitudes_servicio SET latitud = round(latitud::numeric, 2),
+      longitud = round(longitud::numeric, 2), referencia_ubicacion = NULL, ubicacion_minimizada_en = now()
+      WHERE id = v_sol.id;
+    INSERT INTO public.historial_solicitud_servicio (solicitud_id, estado_anterior, estado_nuevo, actor_id, motivo)
+      VALUES (v_sol.id, v_sol.estado, v_sol.estado, auth.uid(), 'ubicación minimizada');
+    v_total := v_total + 1;
   END LOOP;
   RETURN v_total;
 END;
@@ -218,6 +289,7 @@ $$;
 CREATE OR REPLACE FUNCTION privado.oferta_servicio_json(p_id bigint)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object('id', o.id, 'precio', o.precio, 'alcance', o.alcance,
+    'traslada_iva', o.traslada_iva, 'importe_neto', o.importe_neto, 'iva', o.iva, 'tasa_iva', o.tasa_iva,
     'tiempo_estimado_min', o.tiempo_estimado_min, 'condiciones', o.condiciones,
     'expira_en', o.expira_en, 'estado', o.estado,
     'establecimiento', jsonb_build_object('id', e.id, 'nombre', e.nombre, 'tipo', e.tipo,
@@ -335,7 +407,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.cliente_aceptar_oferta(p_oferta_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_sol public.solicitudes_servicio%ROWTYPE; v_oferta public.ofertas_servicio%ROWTYPE; v_sol_id bigint;
+DECLARE v_sol public.solicitudes_servicio%ROWTYPE; v_oferta public.ofertas_servicio%ROWTYPE; v_sol_id bigint; v_ahora timestamptz;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Debes iniciar sesión' USING ERRCODE = '42501'; END IF;
   SELECT solicitud_id INTO v_sol_id FROM public.ofertas_servicio WHERE id = p_oferta_id;
@@ -345,10 +417,12 @@ BEGIN
   END IF;
   PERFORM privado.vencer_solicitudes_servicio(v_sol.id);
   SELECT * INTO v_oferta FROM public.ofertas_servicio WHERE id = p_oferta_id;
-  IF v_oferta.estado <> 'enviada' OR v_oferta.expira_en <= now() THEN
+  -- Hora real DESPUÉS del bloqueo: now() podría preceder a una espera larga.
+  v_ahora := clock_timestamp();
+  IF v_oferta.estado <> 'enviada' OR v_oferta.expira_en <= v_ahora THEN
     RAISE EXCEPTION 'La oferta ya no está vigente' USING ERRCODE = '22023', HINT = 'oferta_no_vigente';
   END IF;
-  IF v_sol.estado NOT IN ('abierta', 'con_ofertas') OR v_sol.expira_en <= now() THEN
+  IF v_sol.estado NOT IN ('abierta', 'con_ofertas') OR v_sol.expira_en <= v_ahora THEN
     RAISE EXCEPTION 'La solicitud ya no admite ofertas' USING ERRCODE = '22023', HINT = 'solicitud_no_vigente';
   END IF;
   IF NOT privado.proveedor_elegible(v_oferta.establecimiento_id, v_sol.id, true) THEN
@@ -358,7 +432,7 @@ BEGIN
   UPDATE public.ofertas_servicio SET estado = 'descartada', cerrada_en = now()
     WHERE solicitud_id = v_sol.id AND id <> p_oferta_id AND estado = 'enviada';
   UPDATE public.solicitudes_servicio SET establecimiento_id = v_oferta.establecimiento_id,
-    oferta_aceptada_id = p_oferta_id, aceptada_en = now() WHERE id = v_sol.id;
+    oferta_aceptada_id = p_oferta_id, aceptada_en = v_ahora WHERE id = v_sol.id;
   PERFORM privado.cambiar_estado_solicitud(v_sol.id, 'aceptada', 'oferta #' || p_oferta_id || ' aceptada');
   -- BLOQUE 4: código de cierre
   INSERT INTO public.codigos_cierre_servicio (solicitud_id, codigo)
@@ -416,7 +490,7 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'categoria', s.categoria, 'descripcion', s.descripcion,
     'en_via_rapida', s.en_via_rapida, 'hay_peligro', s.hay_peligro, 'es_demo', s.es_demo,
     'creada_en', s.creada_en, 'expira_en', s.expira_en,
-    'distancia_aprox_km', round((privado.distancia_km(co.centro_lat, co.centro_lng, s.latitud, s.longitud) * 2)::numeric) / 2,
+    'distancia_aprox_km', round(privado.distancia_km(co.centro_lat, co.centro_lng, s.latitud, s.longitud)::numeric),
     'oferta', (SELECT privado.oferta_servicio_json(o.id) FROM public.ofertas_servicio o
       WHERE o.solicitud_id = s.id AND o.establecimiento_id = p_establecimiento_id
         AND o.estado = 'enviada' AND o.expira_en > now())
@@ -428,14 +502,15 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'categoria', s.categoria, 'descripcion', s.descripcion,
     'estado', s.estado, 'motivo_estado', s.motivo_estado, 'es_demo', s.es_demo,
     'en_via_rapida', s.en_via_rapida, 'hay_peligro', s.hay_peligro,
-    'latitud', s.latitud, 'longitud', s.longitud, 'referencia_ubicacion', s.referencia_ubicacion,
     'creada_en', s.creada_en, 'aceptada_en', s.aceptada_en, 'completada_en', s.completada_en,
     'cobro_reportado', s.cobro_reportado,
     'oferta', privado.oferta_servicio_json(s.oferta_aceptada_id),
     'transiciones', CASE s.estado WHEN 'aceptada' THEN '["en_camino", "cancelada_proveedor"]'::jsonb
       WHEN 'en_camino' THEN '["en_servicio", "cancelada_proveedor"]'::jsonb
       WHEN 'en_servicio' THEN '["cancelada_proveedor"]'::jsonb ELSE '[]'::jsonb END
-    ) ORDER BY s.creada_en DESC, s.id DESC), '[]') INTO v_asignadas
+    ) || CASE WHEN s.estado IN ('aceptada', 'en_camino', 'en_servicio') THEN
+      jsonb_build_object('latitud', s.latitud, 'longitud', s.longitud, 'referencia_ubicacion', s.referencia_ubicacion)
+      ELSE '{}'::jsonb END ORDER BY s.creada_en DESC, s.id DESC), '[]') INTO v_asignadas
   FROM public.solicitudes_servicio s WHERE s.establecimiento_id = p_establecimiento_id
     AND (s.estado IN ('aceptada', 'en_camino', 'en_servicio') OR
       (s.estado IN ('completada', 'cancelada_cliente', 'cancelada_proveedor') AND EXISTS (
@@ -450,6 +525,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.proveedor_enviar_oferta(p_solicitud_id bigint, p_establecimiento_id bigint, p_oferta jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_sol public.solicitudes_servicio%ROWTYPE; v_precio numeric; v_tiempo numeric;
+  v_traslada boolean; v_neto numeric; v_iva numeric; v_tasa numeric;
   v_id bigint; v_expira timestamptz; v_min integer; v_clave text;
 BEGIN
   IF auth.uid() IS NULL OR privado.gestiona_establecimiento(p_establecimiento_id) IS NOT TRUE THEN
@@ -475,13 +551,14 @@ BEGIN
     RAISE EXCEPTION 'La oferta debe ser un objeto' USING ERRCODE = '22023', HINT = 'datos_invalidos';
   END IF;
   FOR v_clave IN SELECT jsonb_object_keys(p_oferta) LOOP
-    IF v_clave NOT IN ('precio', 'alcance', 'tiempo_estimado_min', 'condiciones') THEN
+    IF v_clave NOT IN ('precio', 'traslada_iva', 'alcance', 'tiempo_estimado_min', 'condiciones') THEN
       RAISE EXCEPTION 'Campo de oferta no permitido: %', v_clave USING ERRCODE = '22023', HINT = 'datos_invalidos';
     END IF;
   END LOOP;
   v_precio := privado.json_numero(p_oferta, 'precio');
   v_tiempo := privado.json_numero(p_oferta, 'tiempo_estimado_min');
-  IF jsonb_typeof(p_oferta -> 'precio') IS DISTINCT FROM 'number' OR v_precio IS NULL
+  IF jsonb_typeof(p_oferta -> 'traslada_iva') IS DISTINCT FROM 'boolean'
+    OR jsonb_typeof(p_oferta -> 'precio') IS DISTINCT FROM 'number' OR v_precio IS NULL
     OR v_precio::text IN ('NaN', 'Infinity', '-Infinity') OR v_precio <= 0 OR v_precio > 100000
     OR v_precio <> round(v_precio, 2)
     OR jsonb_typeof(p_oferta -> 'alcance') IS DISTINCT FROM 'string'
@@ -494,11 +571,22 @@ BEGIN
     RAISE EXCEPTION 'Precio, alcance, tiempo estimado o condiciones inválidos'
       USING ERRCODE = '22023', HINT = 'datos_invalidos';
   END IF;
+  -- Declaración fiscal del prestador para esta oferta; el total permanece congelado.
+  v_traslada := (p_oferta ->> 'traslada_iva')::boolean;
+  IF v_traslada THEN
+    v_tasa := privado.tasa_iva_operacion();
+    v_neto := round(v_precio / (1 + v_tasa), 2);
+    v_iva := v_precio - v_neto;
+  ELSE
+    v_neto := v_precio;
+    v_iva := 0;
+  END IF;
   v_min := privado.configuracion_solicitud_servicio('oferta_servicio_minutos');
   v_expira := least(now() + v_min * interval '1 minute', v_sol.expira_en);
-  INSERT INTO public.ofertas_servicio (solicitud_id, establecimiento_id, precio, alcance, tiempo_estimado_min,
+  INSERT INTO public.ofertas_servicio (solicitud_id, establecimiento_id, precio, traslada_iva, importe_neto, iva, tasa_iva,
+    alcance, tiempo_estimado_min,
     condiciones, estado, creada_por, expira_en)
-    VALUES (v_sol.id, p_establecimiento_id, v_precio, btrim(p_oferta ->> 'alcance'), v_tiempo::integer,
+    VALUES (v_sol.id, p_establecimiento_id, v_precio, v_traslada, v_neto, v_iva, v_tasa, btrim(p_oferta ->> 'alcance'), v_tiempo::integer,
       p_oferta ->> 'condiciones', 'enviada', auth.uid(), v_expira) RETURNING id INTO v_id;
   -- El helper de vencimiento puede haber devuelto con_ofertas a abierta.
   IF (SELECT estado FROM public.solicitudes_servicio WHERE id = v_sol.id) = 'abierta' THEN
@@ -596,7 +684,8 @@ CREATE POLICY ledger_lectura_establecimiento ON public.comisiones_ledger FOR SEL
 CREATE FUNCTION privado.calcular_comision_servicio(p_solicitud_id bigint)
 RETURNS TABLE(base_calculo numeric, regla_id bigint, tasa numeric, importe numeric)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT o.precio, r.id, r.tasa, round(o.precio * r.tasa, 2)
+  -- Comisión sobre el importe sin IVA declarado por el prestador, como en refacciones.
+  SELECT o.importe_neto, r.id, r.tasa, round(o.importe_neto * r.tasa, 2)
   FROM public.solicitudes_servicio s
   JOIN public.ofertas_servicio o ON o.id = s.oferta_aceptada_id
   LEFT JOIN LATERAL (
@@ -623,11 +712,13 @@ BEGIN
       fecha_operacion, importe_operacion_neto, iva_operacion, total_operacion, notas)
   SELECT 'servicios', s.id, s.establecimiento_id, c.base_calculo, c.regla_id, c.tasa, c.importe,
     CASE WHEN c.regla_id IS NULL THEN 'sin_tarifa' ELSE 'devengada' END,
-    s.completada_en, NULL, NULL, c.base_calculo,
-    -- El desglose fiscal del precio del prestador no está declarado: decisión pendiente.
-    'Base = precio declarado por el prestador en la oferta aceptada; AutoTech no procesó el pago.'
+    s.completada_en, o.importe_neto, o.iva, o.precio,
+    -- El ledger registra comisión; cobro_reportado es solo la declaración de pago recibido.
+    'Base = importe neto declarado por el prestador (traslada IVA: '
+      || CASE WHEN o.traslada_iva THEN 'sí' ELSE 'no' END || '); AutoTech no procesó el pago.'
       || CASE WHEN s.es_demo THEN ' Solicitud DEMO.' ELSE '' END
-  FROM public.solicitudes_servicio s CROSS JOIN privado.calcular_comision_servicio(s.id) c
+  FROM public.solicitudes_servicio s JOIN public.ofertas_servicio o ON o.id = s.oferta_aceptada_id
+  CROSS JOIN privado.calcular_comision_servicio(s.id) c
   WHERE s.id = p_solicitud_id ON CONFLICT (solicitud_servicio_id) DO NOTHING;
 END;
 $$;
@@ -728,7 +819,8 @@ REVOKE ALL ON FUNCTION privado.configuracion_solicitud_servicio(text), privado.p
   privado.proveedor_elegible_punto(bigint, text, double precision, double precision, boolean, boolean),
   privado.evento_oferta_servicio(bigint, bigint, text, text), privado.vencer_solicitudes_servicio(bigint),
   privado.oferta_servicio_json(bigint), privado.calcular_comision_servicio(bigint),
-  privado.devengar_comision_servicio(bigint) FROM PUBLIC, anon, authenticated;
+  privado.devengar_comision_servicio(bigint), privado.minimizar_ubicaciones_servicio(),
+  privado.proteger_oferta_servicio(), privado.proteger_asignacion_servicio() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION privado.puede_ver_solicitud_servicio(bigint) TO authenticated;
 REVOKE ALL ON FUNCTION public.cliente_crear_solicitud_servicio(jsonb), public.cliente_mis_solicitudes(integer),
   public.cliente_aceptar_oferta(bigint), public.cliente_rechazar_oferta(bigint, text),

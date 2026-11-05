@@ -2,6 +2,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buscarBinarios, crearPostgresLocal } from './helpers/postgres-local.mjs';
 
@@ -25,6 +26,7 @@ const ARCHIVOS = [
   'supabase/migrations/20261109_horarios_negocio.sql',
   'supabase/migrations/20261110_proveedores_auxilio.sql',
   'supabase/migrations/20261111_solicitudes_servicio.sql',
+  'supabase/migrations/20261112_srv_mantenimiento_cron.sql',
 ].map(p => path.join(RAIZ, p));
 const usuarios = Object.fromEntries([
   'cliente', 'clienteB', 'proveedor', 'proveedorB', 'demo', 'sinVerificar', 'lejos',
@@ -42,7 +44,7 @@ before(async () => {
   for (const tabla of ['solicitudes_servicio', 'ofertas_servicio', 'historial_solicitud_servicio'])
     assert.equal(sql(`SELECT count(*) FROM public.${tabla};`), '0');
   for (const [clave, valor] of [['solicitud_servicio_minutos', '60'], ['oferta_servicio_minutos', '30'],
-    ['solicitudes_servicio_por_hora', '3']])
+    ['solicitudes_servicio_por_hora', '3'], ['retencion_ubicacion_dias', '30']])
     assert.equal(sql(`SELECT valor FROM public.configuracion_publica WHERE clave = '${clave}';`), valor);
 });
 after(() => pg?.detener());
@@ -70,7 +72,7 @@ const datosSolicitud = (extras = {}) => ({ categoria: 'bateria', descripcion: 'N
   en_via_rapida: false, hay_peligro: false, ...extras });
 const crearSQL = (datos = datosSolicitud()) => `SELECT public.cliente_crear_solicitud_servicio(${literal(datos)});`;
 const crear = (extras = {}, nombre = 'cliente') => json(crearSQL(datosSolicitud(extras)), nombre);
-const datosOferta = (extras = {}) => ({ precio: 350.50, alcance: 'Paso de corriente',
+const datosOferta = (extras = {}) => ({ precio: 350.50, traslada_iva: true, alcance: 'Paso de corriente',
   tiempo_estimado_min: 25, condiciones: 'Pago directo en MXN', ...extras });
 const ofertarSQL = (sol, est = 1, datos = datosOferta()) =>
   `SELECT public.proveedor_enviar_oferta(${sol}, ${est}, ${literal(datos)});`;
@@ -87,6 +89,15 @@ const cancelar = id => sql(`SELECT public.cliente_cancelar_solicitud(${id}, 'Ya 
 const expirarDisponibilidad = (id = 1) => sql(`UPDATE public.disponibilidad_proveedor
   SET declarada_en = now() - interval '2 hours', vigente_hasta = now() - interval '1 hour'
   WHERE establecimiento_id = ${id};`);
+// Solo fixtures temporales como postgres; las aserciones de inmutabilidad usan sql sin este bypass.
+function fecharFixture(tabla, cambio) {
+  const trigger = tabla === 'ofertas_servicio' ? 'oferta_servicio_inmutable' : 'asignacion_servicio_inmutable';
+  sql(`DO $fixture$ BEGIN
+    ALTER TABLE public.${tabla} DISABLE TRIGGER ${trigger};
+    UPDATE public.${tabla} SET ${cambio};
+    ALTER TABLE public.${tabla} ENABLE TRIGGER ${trigger};
+  END $fixture$;`);
+}
 const asignada = () => {
   const { solicitud_id: id } = crear();
   const { oferta_id } = ofertar(id);
@@ -129,6 +140,8 @@ beforeEach(() => {
     UPDATE public.configuracion_publica SET valor = '60' WHERE clave = 'solicitud_servicio_minutos';
     UPDATE public.configuracion_publica SET valor = '30' WHERE clave = 'oferta_servicio_minutos';
     UPDATE public.configuracion_publica SET valor = '3' WHERE clave = 'solicitudes_servicio_por_hora';
+    UPDATE public.configuracion_publica SET valor = '30' WHERE clave = 'retencion_ubicacion_dias';
+    UPDATE public.configuracion_publica SET valor = '0.16' WHERE clave = 'tasa_iva';
     UPDATE public.categorias_servicio SET activa = true;
   `);
   for (const [id, nombre] of [[1, 'proveedor'], [2, 'proveedorB'], [3, 'demo'], [4, 'sinVerificar'],
@@ -188,7 +201,7 @@ prueba('solicitud activa única y límite por hora incluyen solicitudes finales'
   const b = crear(); cancelar(b.solicitud_id);
   const c = crear(); cancelar(c.solicitud_id);
   rechaza(crearSQL(), 'cliente', '22023', 'limite_solicitudes');
-  sql("UPDATE public.solicitudes_servicio SET creada_en = now() - interval '61 minutes';");
+  fecharFixture('solicitudes_servicio', "creada_en = now() - interval '61 minutes'");
   assert.equal(crear().estado, 'abierta');
   assert.equal(crear({}, 'clienteB').estado, 'abierta');
 });
@@ -203,7 +216,8 @@ prueba('bandeja sin ubicación precisa ni cliente; elegibilidad y membresía', (
   const s = b.abiertas[0];
   assert.deepEqual(Object.keys(s).sort(), ['id', 'categoria', 'descripcion', 'en_via_rapida', 'hay_peligro',
     'es_demo', 'creada_en', 'expira_en', 'distancia_aprox_km', 'oferta'].sort());
-  assert.equal(s.distancia_aprox_km * 2, Math.round(s.distancia_aprox_km * 2));
+  assert.equal(s.distancia_aprox_km, Math.round(s.distancia_aprox_km));
+  assert.equal(s.distancia_aprox_km, 1);
   assert.doesNotMatch(JSON.stringify(b), /latitud|longitud|referencia_ubicacion|cliente_id/);
   for (const [id, n] of [[3, 'demo'], [4, 'sinVerificar'], [5, 'lejos'], [6, 'sinCapacidad'],
     [7, 'sinCobertura'], [8, 'inactivo']]) assert.deepEqual(bandeja(id, n).abiertas, []);
@@ -246,11 +260,11 @@ prueba('precio finito y con máximo dos decimales; tiempo entero opcional y text
   for (const datos of [null, [], {}]) rechaza(ofertarSQL(id, 1, datos), 'proveedor', '22023');
   // numeric NaN convertido por PostgreSQL a JSON produce una cadena y también se rechaza.
   rechaza(`SELECT public.proveedor_enviar_oferta(${id}, 1,
-    jsonb_build_object('precio', 'NaN'::numeric, 'alcance', 'Paso de corriente'));`, 'proveedor', '22023');
+    jsonb_build_object('precio', 'NaN'::numeric, 'traslada_iva', true, 'alcance', 'Paso de corriente'));`, 'proveedor', '22023');
   const o = ofertar(id, 1, 'proveedor', { precio: 100000, tiempo_estimado_min: null, condiciones: null });
   assert.equal(mis()[0].ofertas[0].tiempo_estimado_min, null);
   sql(`SELECT public.proveedor_retirar_oferta(${o.oferta_id});`, 'personal');
-  const datos = { precio: 0.01, alcance: 'Diagnóstico de batería' };
+  const datos = { precio: 0.01, traslada_iva: true, alcance: 'Diagnóstico de batería' };
   sql(ofertarSQL(id, 1, datos), 'proveedor');
   assert.equal(mis()[0].ofertas[0].tiempo_estimado_min, null);
 });
@@ -278,9 +292,9 @@ prueba('aceptar protege dueño, vigencia y disponibilidad; asigna una y descarta
   const a = ofertar(id);
   const b = ofertar(id, 2, 'proveedorB');
   rechaza(`SELECT public.cliente_aceptar_oferta(${a.oferta_id});`, 'clienteB');
-  sql(`UPDATE public.ofertas_servicio SET expira_en = now() - interval '1 minute' WHERE id = ${a.oferta_id};`);
+  fecharFixture('ofertas_servicio', `expira_en = now() - interval '1 minute' WHERE id = ${a.oferta_id}`);
   rechaza(`SELECT public.cliente_aceptar_oferta(${a.oferta_id});`, 'cliente', '22023', 'oferta_no_vigente');
-  sql(`UPDATE public.ofertas_servicio SET expira_en = now() + interval '10 minutes' WHERE id = ${a.oferta_id};`);
+  fecharFixture('ofertas_servicio', `expira_en = now() + interval '10 minutes' WHERE id = ${a.oferta_id}`);
   expirarDisponibilidad();
   rechaza(`SELECT public.cliente_aceptar_oferta(${a.oferta_id});`, 'cliente', '22023', 'proveedor_no_disponible');
   disponibilidad();
@@ -338,7 +352,7 @@ prueba('cancelación del cliente hasta en_camino, sin cancelar trabajo en_servic
     if (etapa === 'abierta')
       assert.equal(sql(`SELECT estado FROM public.ofertas_servicio WHERE id = ${o.oferta_id};`), 'descartada');
   }
-  sql("UPDATE public.solicitudes_servicio SET creada_en = now() - interval '2 hours';");
+  fecharFixture('solicitudes_servicio', "creada_en = now() - interval '2 hours'");
   const { id } = asignada();
   avanzar(id, 'en_camino'); avanzar(id, 'en_servicio');
   rechaza(`SELECT public.cliente_cancelar_solicitud(${id});`, 'cliente', '22023');
@@ -395,8 +409,8 @@ prueba('transiciones ilegales rechazadas, completada reservada al bloque 4; hist
 prueba('vencimiento al consultar cierra solicitud y oferta, con historial; job restringido', () => {
   const { solicitud_id: id } = crear();
   const { oferta_id: o } = ofertar(id);
-  sql(`UPDATE public.solicitudes_servicio SET expira_en = now() - interval '1 minute' WHERE id = ${id};
-    UPDATE public.ofertas_servicio SET expira_en = now() - interval '1 minute' WHERE id = ${o};`);
+  sql(`UPDATE public.solicitudes_servicio SET expira_en = now() - interval '1 minute' WHERE id = ${id};`);
+  fecharFixture('ofertas_servicio', `expira_en = now() - interval '1 minute' WHERE id = ${o}`);
   const s = mis()[0];
   assert.equal(s.estado, 'vencida');
   assert.deepEqual(s.ofertas, []);
@@ -414,7 +428,7 @@ prueba('vencimiento al consultar cierra solicitud y oferta, con historial; job r
 prueba('solo expirar la última oferta devuelve a abierta; ofertas nuevas respetan la vigencia de solicitud', () => {
   const { solicitud_id: id } = crear();
   const a = ofertar(id);
-  sql(`UPDATE public.ofertas_servicio SET expira_en = now() - interval '1 minute' WHERE id = ${a.oferta_id};`);
+  fecharFixture('ofertas_servicio', `expira_en = now() - interval '1 minute' WHERE id = ${a.oferta_id}`);
   assert.equal(mis()[0].estado, 'abierta');
   sql(`UPDATE public.solicitudes_servicio SET expira_en = now() + interval '5 minutes' WHERE id = ${id};`);
   const b = ofertar(id);
@@ -570,13 +584,15 @@ prueba('bloque 4: batería completa con código privado, intento persistente y u
   assert.equal(l.pedido_id, null);
   assert.equal(l.refaccionaria_id, null);
   assert.equal(l.estado, 'sin_tarifa');
-  assert.equal(l.base_calculo, 350.5);
+  assert.equal(l.base_calculo, 302.16);
   assert.equal(l.total_operacion, 350.5);
-  for (const campo of ['regla_id', 'tasa', 'importe', 'importe_operacion_neto', 'iva_operacion'])
+  assert.equal(l.importe_operacion_neto, 302.16);
+  assert.equal(l.iva_operacion, 48.34);
+  for (const campo of ['regla_id', 'tasa', 'importe'])
     assert.equal(l[campo], null);
   assert.equal(sql(`SELECT l.fecha_operacion = s.completada_en FROM public.comisiones_ledger l
     JOIN public.solicitudes_servicio s ON s.id = l.solicitud_servicio_id WHERE s.id = ${id};`), 't');
-  assert.equal(l.notas, 'Base = precio declarado por el prestador en la oferta aceptada; AutoTech no procesó el pago.');
+  assert.equal(l.notas, 'Base = importe neto declarado por el prestador (traslada IVA: sí); AutoTech no procesó el pago.');
   const h = json(`SELECT to_jsonb(h) FROM public.historial_solicitud_servicio h
     WHERE solicitud_id = ${id} ORDER BY id DESC LIMIT 1;`);
   assert.equal(h.estado_anterior, 'en_servicio');
@@ -598,9 +614,9 @@ prueba('bloque 4: negocio prevalece sobre global y el devengo no depende de cobr
   const l = ledgerServicio(id);
   assert.equal(l.estado, 'devengada');
   assert.equal(l.regla_id, regla);
-  assert.equal(l.base_calculo, 350.5);
+  assert.equal(l.base_calculo, 302.16);
   assert.equal(l.tasa, 0.075);
-  assert.equal(l.importe, 26.29);
+  assert.equal(l.importe, 22.66);
   assert.equal(contarComisiones(id), '1');
   assert.equal(mis()[0].cobro_reportado, false);
   assert.equal(bandeja().asignadas[0].cobro_reportado, false);
@@ -613,7 +629,7 @@ prueba('bloque 4: regla global aplica si no hay alcance específico', () => {
   const l = ledgerServicio(id);
   assert.equal(l.estado, 'devengada');
   assert.equal(l.regla_id, regla);
-  assert.equal(l.importe, 35.05);
+  assert.equal(l.importe, 30.22);
 });
 
 prueba('bloque 4: código de un solo uso y completar dos veces no duplica ni altera la comisión', () => {
@@ -732,7 +748,7 @@ prueba('bloque 4: código inexistente o ya usado no permite completar; NULL cuen
   assert.deepEqual(completar(id, nuevo), { ok: true, intentos_restantes: 5 });
 });
 
-prueba('bloque 4: comisión DEMO conserva la advertencia y no presupone desglose fiscal', () => {
+prueba('bloque 4: comisión DEMO conserva la advertencia y el desglose declarado', () => {
   sql("UPDATE public.configuracion_publica SET valor = 'true' WHERE clave = 'modo_demo';");
   const { solicitud_id: id } = crear();
   const { oferta_id } = ofertar(id, 3, 'demo');
@@ -742,9 +758,9 @@ prueba('bloque 4: comisión DEMO conserva la advertencia y no presupone desglose
   completar(id, codigoCierre(id), false, 'demo');
   const l = ledgerServicio(id);
   assert.equal(l.establecimiento_id, 3);
-  assert.equal(l.notas, 'Base = precio declarado por el prestador en la oferta aceptada; AutoTech no procesó el pago. Solicitud DEMO.');
-  assert.equal(l.importe_operacion_neto, null);
-  assert.equal(l.iva_operacion, null);
+  assert.equal(l.notas, 'Base = importe neto declarado por el prestador (traslada IVA: sí); AutoTech no procesó el pago. Solicitud DEMO.');
+  assert.equal(l.importe_operacion_neto, 302.16);
+  assert.equal(l.iva_operacion, 48.34);
   assert.equal(l.total_operacion, 350.5);
 });
 
@@ -764,9 +780,9 @@ prueba('bloque 4: recalcular servicio sin tarifa aplica regla nueva y deja audit
   const nueva = ledgerServicio(id);
   assert.equal(nueva.estado, 'devengada');
   assert.equal(nueva.regla_id, regla);
-  assert.equal(nueva.base_calculo, 350.5);
+  assert.equal(nueva.base_calculo, 302.16);
   assert.equal(nueva.tasa, 0.08);
-  assert.equal(nueva.importe, 28.04);
+  assert.equal(nueva.importe, 24.17);
   for (const campo of ['id', 'solicitud_servicio_id', 'fecha_operacion', 'total_operacion',
     'importe_operacion_neto', 'iva_operacion', 'notas', 'devengada_en']) assert.equal(nueva[campo], anterior[campo]);
   const auditoria = json(`SELECT to_jsonb(a) FROM public.auditoria_administrativa a
@@ -774,7 +790,7 @@ prueba('bloque 4: recalcular servicio sin tarifa aplica regla nueva y deja audit
   assert.equal(auditoria.actor_id, usuarios.superadmin);
   assert.equal(auditoria.detalle.ledger_id, anterior.id);
   assert.deepEqual(auditoria.detalle.anterior, anterior);
-  assert.deepEqual(auditoria.detalle.calculo, { base_calculo: 350.5, regla_id: regla, tasa: 0.08, importe: 28.04 });
+  assert.deepEqual(auditoria.detalle.calculo, { base_calculo: 302.16, regla_id: regla, tasa: 0.08, importe: 24.17 });
   rechaza(`SELECT public.admin_recalcular_comision_servicio(${anterior.id});`, 'superadmin', '22023');
   assert.deepEqual(ledgerServicio(id), nueva);
   assert.equal(contarComisiones(id), '1');
@@ -843,7 +859,7 @@ prueba('bloque 4: convenio prevalece; vigencia, actividad y desempates respetan 
   completar(id, codigoCierre(id));
   const l = ledgerServicio(id);
   assert.equal(l.regla_id, convenio);
-  assert.equal(l.importe, 70.1);
+  assert.equal(l.importe, 60.43);
 });
 
 prueba('bloque 4: el ledger impide duplicar solicitudes o asociarlas a otra línea/sub-orden', () => {
@@ -910,7 +926,7 @@ prueba('bloque 5: escenario DEMO batería — solicitar, ofertar, aceptar, nadie
   const l = ledgerServicio(id);
   assert.equal(contarComisiones(id), '1');
   assert.equal(l.establecimiento_id, 3);
-  assert.equal(l.base_calculo, 420);
+  assert.equal(l.base_calculo, 362.07);
   assert.match(l.notas, /Solicitud DEMO\.$/);
   // Reutilizar el código o completar dos veces se rechaza y no duplica la comisión.
   rechaza(completarSQL(id, codigo), 'demo', '22023', 'estado_invalido');
@@ -963,6 +979,302 @@ prueba('bloque 5: concurrencia — dos finalizaciones simultáneas con el códig
   const exitos = resultados.filter(r => r.ok && JSON.parse(r.salida.split('\n').at(-1)).ok === true);
   assert.equal(exitos.length, 1, JSON.stringify(resultados));
   assert.equal(contarComisiones(id), '1');
-  assert.equal(ledgerServicio(id).importe, 35.05);
+  assert.equal(ledgerServicio(id).importe, 30.22);
   assert.equal(estado(id), 'completada');
+});
+
+// SRV-1c: total congelado, declaración fiscal, privacidad y mantenimiento.
+prueba('1c: IVA obligatorio y estricto; total 464 incluye 64 de IVA y comisión sobre 400', () => {
+  const { solicitud_id: id } = crear();
+  const sinCampo = datosOferta();
+  delete sinCampo.traslada_iva;
+  for (const datos of [sinCampo, ...[null, 'true', 'false', 0, 1, {}, []].map(traslada_iva => datosOferta({ traslada_iva }))])
+    rechaza(ofertarSQL(id, 1, datos), 'proveedor', '22023', 'datos_invalidos');
+  reglaServicio(0.1);
+  const { oferta_id } = ofertar(id, 1, 'proveedor', { precio: 464 });
+  const o = mis()[0].ofertas[0];
+  assert.deepEqual([o.precio, o.traslada_iva, o.importe_neto, o.iva, o.tasa_iva], [464, true, 400, 64, 0.16]);
+  aceptar(oferta_id);
+  // Una configuración fiscal posterior no revaloriza una oferta aceptada.
+  sql("UPDATE public.configuracion_publica SET valor = '0.08' WHERE clave = 'tasa_iva';");
+  avanzar(id, 'en_camino'); avanzar(id, 'en_servicio');
+  completar(id, codigoCierre(id), false);
+  const l = ledgerServicio(id);
+  assert.deepEqual([l.importe_operacion_neto, l.iva_operacion, l.total_operacion, l.base_calculo, l.importe],
+    [400, 64, 464, 400, 40]);
+  assert.equal(l.notas, 'Base = importe neto declarado por el prestador (traslada IVA: sí); AutoTech no procesó el pago.');
+  assert.equal(mis()[0].cobro_reportado, false);
+});
+
+prueba('1c: sin IVA y con centavos conservan exactamente el total declarado', () => {
+  reglaServicio(0.1);
+  for (const traslada_iva of [true, false]) {
+    const { solicitud_id: id } = crear();
+    const { oferta_id } = ofertar(id, 1, 'proveedor', { precio: 350.50, traslada_iva });
+    const o = mis()[0].ofertas[0];
+    assert.deepEqual([o.importe_neto, o.iva, o.tasa_iva], traslada_iva ? [302.16, 48.34, 0.16] : [350.5, 0, null]);
+    assert.equal(sql(`SELECT importe_neto + iva = precio FROM public.ofertas_servicio WHERE id = ${oferta_id};`), 't');
+    aceptar(oferta_id);
+    avanzar(id, 'en_camino'); avanzar(id, 'en_servicio');
+    completar(id, codigoCierre(id));
+    const l = ledgerServicio(id);
+    assert.deepEqual([l.importe_operacion_neto, l.iva_operacion, l.total_operacion, l.base_calculo, l.importe],
+      traslada_iva ? [302.16, 48.34, 350.5, 302.16, 30.22] : [350.5, 0, 350.5, 350.5, 35.05]);
+    assert.equal(l.notas, `Base = importe neto declarado por el prestador (traslada IVA: ${traslada_iva ? 'sí' : 'no'}); AutoTech no procesó el pago.`);
+  }
+});
+
+prueba('1c: postgres tampoco puede cambiar términos de ofertas ni identidad/asignación fijada', () => {
+  const { solicitud_id: id } = crear();
+  const { oferta_id } = ofertar(id);
+  const original = json(`SELECT to_jsonb(o) FROM public.ofertas_servicio o WHERE id = ${oferta_id};`);
+  for (const cambio of ['id = -1', 'solicitud_id = -1', 'establecimiento_id = 2', 'precio = 464',
+    'traslada_iva = false', 'importe_neto = 400', 'iva = 64', 'tasa_iva = 0.08', "alcance = 'Otro alcance'",
+    'tiempo_estimado_min = 60', "condiciones = 'Otras condiciones'", 'creada_por = NULL',
+    "creada_en = creada_en - interval '1 minute'", "expira_en = expira_en + interval '1 minute'"])
+    rechaza(`UPDATE public.ofertas_servicio SET ${cambio} WHERE id = ${oferta_id};`, undefined, '22023', 'oferta_inmutable');
+  assert.deepEqual(json(`SELECT to_jsonb(o) FROM public.ofertas_servicio o WHERE id = ${oferta_id};`), original);
+  for (const cambio of [`cliente_id = '${usuarios.clienteB}'`, "categoria = 'grua'", 'es_demo = NOT es_demo',
+    "creada_en = creada_en - interval '1 minute'"])
+    rechaza(`UPDATE public.solicitudes_servicio SET ${cambio} WHERE id = ${id};`, undefined, '22023', 'asignacion_inmutable');
+  aceptar(oferta_id);
+  for (const cambio of ['oferta_aceptada_id = NULL', 'oferta_aceptada_id = -1', 'establecimiento_id = NULL', 'establecimiento_id = 2'])
+    rechaza(`UPDATE public.solicitudes_servicio SET ${cambio} WHERE id = ${id};`, undefined, '22023', 'asignacion_inmutable');
+  assert.equal(estado(id), 'aceptada');
+  assert.equal(sql(`SELECT estado FROM public.ofertas_servicio WHERE id = ${oferta_id};`), 'aceptada');
+  // Las escrituras legítimas de estado/cerrada_en siguen funcionando.
+  assert.ok(sql(`SELECT cerrada_en IS NOT NULL FROM public.ofertas_servicio WHERE id = ${oferta_id};`) === 't');
+});
+
+prueba('1c: ubicación precisa solo durante atención; finales en bandeja sin claves de ubicación', () => {
+  for (const final of ['completada', 'cancelada_cliente', 'cancelada_proveedor']) {
+    const { id } = asignada();
+    const visible = nombre => sql(`SELECT count(*) FROM public.solicitudes_servicio WHERE id = ${id};`, nombre);
+    assert.equal(visible('proveedor'), '1');
+    if (final === 'completada') {
+      avanzar(id, 'en_camino'); avanzar(id, 'en_servicio');
+      completar(id, codigoCierre(id));
+    } else if (final === 'cancelada_cliente') cancelar(id);
+    else avanzar(id, 'cancelada_proveedor', 'proveedor', "'Avería de la unidad'");
+    for (const n of ['proveedor', 'personal', 'proveedorB']) assert.equal(visible(n), '0');
+    for (const n of ['cliente', 'superadmin']) assert.equal(visible(n), '1');
+    const s = bandeja().asignadas.find(s => s.id === id);
+    assert.equal(s.estado, final);
+    for (const campo of ['latitud', 'longitud', 'referencia_ubicacion']) assert.equal(campo in s, false);
+    assert.doesNotMatch(JSON.stringify(s), /Junto al letrero azul/);
+  }
+});
+
+prueba('1c: retención desde última transición real; minimización idempotente sin tocar activas ni finales recientes', () => {
+  const ids = [];
+  for (const final of ['completada', 'cancelada_cliente', 'cancelada_proveedor', 'sin_cobertura', 'vencida']) {
+    sql("UPDATE public.configuracion_publica SET valor = '20' WHERE clave = 'solicitudes_servicio_por_hora';");
+    let id;
+    if (final === 'sin_cobertura') {
+      disponibilidad(1, 'proveedor', 'no_disponible'); disponibilidad(2, 'proveedorB', 'no_disponible');
+      id = crear({ latitud: 0.01234, longitud: 0.02345 }).solicitud_id;
+      disponibilidad(); disponibilidad(2, 'proveedorB');
+    } else {
+      id = crear({ latitud: 0.01234, longitud: 0.02345 }).solicitud_id;
+      if (final === 'vencida') {
+        sql(`UPDATE public.solicitudes_servicio SET expira_en = now() - interval '1 minute' WHERE id = ${id};`);
+        sql('SELECT public.vencer_solicitudes_servicio();');
+      } else if (final === 'cancelada_cliente') cancelar(id);
+      else {
+        aceptar(ofertar(id).oferta_id);
+        if (final === 'cancelada_proveedor') avanzar(id, final, 'proveedor', "'No puedo atender'");
+        else {
+          avanzar(id, 'en_camino'); avanzar(id, 'en_servicio'); completar(id, codigoCierre(id));
+        }
+      }
+    }
+    assert.equal(estado(id), final);
+    sql(`UPDATE public.historial_solicitud_servicio SET ocurrido_en = now() - interval '31 days'
+      WHERE solicitud_id = ${id};
+      INSERT INTO public.historial_solicitud_servicio (solicitud_id, estado_anterior, estado_nuevo, motivo)
+        VALUES (${id}, '${final}', '${final}', 'evento reciente sin transición');`);
+    ids.push(id);
+  }
+  const reciente = crear({ latitud: 0.01234 }).solicitud_id;
+  cancelar(reciente);
+  // Solo las transiciones antiguas se envejecen; la última es reciente y conserva la ubicación.
+  sql(`UPDATE public.historial_solicitud_servicio SET ocurrido_en = now() - interval '31 days'
+    WHERE solicitud_id = ${reciente} AND estado_nuevo = 'abierta';`);
+  const activa = crear({ latitud: 0.01234 }, 'clienteB').solicitud_id;
+  sql(`UPDATE public.historial_solicitud_servicio SET ocurrido_en = now() - interval '31 days' WHERE solicitud_id = ${activa};`);
+  sql(`UPDATE public.solicitudes_servicio SET expira_en = now() - interval '1 minute'
+    WHERE id IN (${ids.join(',')}, ${reciente});`);
+  const estadosFinales = () => json(`SELECT jsonb_object_agg(id, estado) FROM public.solicitudes_servicio
+    WHERE id IN (${ids.join(',')}, ${reciente});`);
+  const estadosAntes = estadosFinales();
+  const intactas = () => json(`SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM public.solicitudes_servicio s
+    WHERE id IN (${reciente}, ${activa});`);
+  const antes = intactas();
+  assert.deepEqual(json('SELECT public.mantenimiento_servicios();'), { vencidas: 0, minimizadas: 5 });
+  for (const id of ids) {
+    const s = json(`SELECT to_jsonb(s) FROM public.solicitudes_servicio s WHERE id = ${id};`);
+    assert.deepEqual([s.latitud, s.longitud, s.referencia_ubicacion], [0.01, 0.02, null]);
+    assert.ok(s.ubicacion_minimizada_en);
+    const h = json(`SELECT to_jsonb(h) FROM public.historial_solicitud_servicio h
+      WHERE solicitud_id = ${id} AND motivo = 'ubicación minimizada';`);
+    assert.equal(h.estado_anterior, s.estado); assert.equal(h.estado_nuevo, s.estado);
+    assert.equal(h.motivo, 'ubicación minimizada');
+    if (s.estado !== 'completada') assert.equal(contarComisiones(id), '0');
+  }
+  const minimizadas = () => json(`SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM public.solicitudes_servicio s WHERE id IN (${ids.join(',')});`);
+  const primera = minimizadas();
+  assert.deepEqual(json('SELECT public.mantenimiento_servicios();'), { vencidas: 0, minimizadas: 0 });
+  assert.deepEqual(minimizadas(), primera);
+  assert.deepEqual(intactas(), antes);
+  assert.deepEqual(estadosFinales(), estadosAntes);
+  assert.equal(sql("SELECT count(*) FROM public.historial_solicitud_servicio WHERE motivo = 'ubicación minimizada';"), '5');
+  for (const nombre of ['anon', 'cliente', 'proveedor', 'superadmin'])
+    rechaza('SELECT privado.minimizar_ubicaciones_servicio();', nombre);
+});
+
+const migracionMantenimiento = () => readFileSync(ARCHIVOS.at(-1), 'utf8');
+prueba('1c: cron idempotente, reservas intactas y mantenimiento restringido', () => {
+  const indiceShim = ARCHIVOS.findIndex(p => p.endsWith('pg-cron-shim.sql'));
+  assert.ok(indiceShim >= 0 && indiceShim < ARCHIVOS.length - 1);
+  const reservas = () => json("SELECT jsonb_agg(to_jsonb(j) ORDER BY jobid) FROM cron.job j WHERE jobname = 'autotech_liberar_reservas';");
+  const antes = reservas();
+  assert.equal(antes.length, 1);
+  assert.equal(antes[0].command, 'SELECT public.liberar_reservas_vencidas();');
+  for (let i = 0; i < 2; i++) {
+    sql(migracionMantenimiento());
+    const jobs = json("SELECT jsonb_agg(to_jsonb(j)) FROM cron.job j WHERE jobname = 'autotech_mantenimiento_servicios';");
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].schedule, '*/5 * * * *');
+    assert.equal(jobs[0].command, 'SELECT public.mantenimiento_servicios();');
+    assert.deepEqual(reservas(), antes);
+  }
+  for (const nombre of ['cliente', 'proveedor', 'personal', 'anon']) rechaza('SELECT public.mantenimiento_servicios();', nombre);
+  for (const nombre of [undefined, 'sinSesion', 'superadmin'])
+    assert.deepEqual(json('SELECT public.mantenimiento_servicios();', nombre), { vencidas: 0, minimizadas: 0 });
+  assert.equal(sql("SELECT prosecdef AND proconfig = ARRAY['search_path=\"\"'] FROM pg_proc WHERE oid = 'public.mantenimiento_servicios()'::regprocedure;"), 't');
+});
+
+prueba('1c: migración de mantenimiento también funciona sin esquema cron', () => {
+  sql('ALTER SCHEMA cron RENAME TO cron_fixture;');
+  try { sql(migracionMantenimiento()); }
+  finally { sql('ALTER SCHEMA cron_fixture RENAME TO cron;'); }
+  assert.equal(sql("SELECT count(*) FROM cron.job WHERE jobname = 'autotech_mantenimiento_servicios';"), '1');
+});
+
+prueba('1c: oferta vencida por barrido no se acepta; finales nunca vencen ni devengan por mantenimiento', () => {
+  const { solicitud_id: id } = crear();
+  const { oferta_id } = ofertar(id);
+  fecharFixture('ofertas_servicio', `expira_en = clock_timestamp() - interval '1 minute' WHERE id = ${oferta_id}`);
+  assert.deepEqual(json('SELECT public.mantenimiento_servicios();'), { vencidas: 0, minimizadas: 0 });
+  assert.equal(sql(`SELECT estado FROM public.ofertas_servicio WHERE id = ${oferta_id};`), 'vencida');
+  rechaza(`SELECT public.cliente_aceptar_oferta(${oferta_id});`, 'cliente', '22023', 'oferta_no_vigente');
+  sql(`UPDATE public.solicitudes_servicio SET expira_en = now() - interval '1 minute' WHERE id = ${id};`);
+  assert.equal(json('SELECT public.mantenimiento_servicios();').vencidas, 1);
+  assert.equal(estado(id), 'vencida'); assert.equal(contarComisiones(id), '0');
+  const cancelada = asignada().id; cancelar(cancelada);
+  const completada = enServicio().id; completar(completada, codigoCierre(completada));
+  const ledgerAntes = ledgerServicio(completada);
+  sql(`UPDATE public.solicitudes_servicio SET expira_en = now() - interval '1 minute';`);
+  assert.deepEqual(json('SELECT public.mantenimiento_servicios();'), { vencidas: 0, minimizadas: 0 });
+  assert.equal(estado(cancelada), 'cancelada_cliente'); assert.equal(contarComisiones(cancelada), '0');
+  assert.equal(estado(completada), 'completada'); assert.deepEqual(ledgerServicio(completada), ledgerAntes);
+  for (const solicitud of [id, cancelada]) rechaza(`SELECT privado.devengar_comision_servicio(${solicitud});`, undefined, '22023');
+});
+
+// Las barreras observan estados de PostgreSQL, no presuponen quién ganó por una pausa de JS.
+async function esperarActividad(aplicacion, evento) {
+  const limite = Date.now() + 10000;
+  while (Date.now() < limite) {
+    const pid = sql(`SELECT pid FROM pg_stat_activity WHERE application_name = '${aplicacion}'
+      AND wait_event = '${evento}' AND state = 'active';`);
+    if (pid) return Number(pid);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail(`No se alcanzó la barrera ${aplicacion}/${evento}`);
+}
+
+prueba('1c: aceptación bloqueada tras validar y reloj vencido; mantenimiento omite el candado', async () => {
+  const { solicitud_id: id } = crear();
+  const { oferta_id } = ofertar(id);
+  // La sesión portera conserva un advisory lock hasta que el test la cancela explícitamente.
+  const portera = pg.ejecutarAsync(`BEGIN; SET LOCAL application_name = 'srv1c_portera';
+    SELECT pg_advisory_xact_lock(61112, 1); SELECT pg_sleep(30); COMMIT;`);
+  let pidPortera; let aceptacion;
+  try {
+    pidPortera = await esperarActividad('srv1c_portera', 'PgSleep');
+    // Margen para iniciar la aceptación; el orden posterior lo fijan las barreras.
+    sql(`UPDATE public.solicitudes_servicio SET expira_en = clock_timestamp() + interval '5 seconds' WHERE id = ${id};`);
+    fecharFixture('ofertas_servicio', `expira_en = (SELECT expira_en FROM public.solicitudes_servicio WHERE id = ${id}) WHERE id = ${oferta_id}`);
+    aceptacion = ejecutarComo(`SET LOCAL application_name = 'srv1c_aceptacion';
+      SELECT public.cliente_aceptar_oferta(${oferta_id}); SELECT pg_sleep(0.5);
+      SELECT pg_advisory_xact_lock(61112, 1);`, 'cliente');
+    await esperarActividad('srv1c_aceptacion', 'advisory');
+    // Esperar el vencimiento real mientras la aceptación sigue conservando su bloqueo de fila.
+    sql(`SELECT pg_sleep(greatest(0, extract(epoch FROM expira_en - clock_timestamp())) + 0.02)
+      FROM public.solicitudes_servicio WHERE id = ${id};`);
+    assert.equal(sql(`SELECT expira_en < clock_timestamp() FROM public.solicitudes_servicio WHERE id = ${id};`), 't');
+    const r = json("SET statement_timeout = '250ms'; SELECT public.mantenimiento_servicios();");
+    assert.deepEqual(r, { vencidas: 0, minimizadas: 0 });
+    await esperarActividad('srv1c_aceptacion', 'advisory');
+  } finally {
+    // También libera la barrera si una aserción falla; ninguna sesión sobrevive al test.
+    sql("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'srv1c_portera';");
+    const cierrePortera = await portera;
+    assert.equal(cierrePortera.ok, false, 'La cancelación explícita libera la portera');
+    if (aceptacion) {
+      const r = await aceptacion;
+      assert.ok(r.ok, r.mensaje);
+    }
+  }
+  assert.ok(pidPortera);
+  assert.equal(estado(id), 'aceptada');
+  assert.equal(sql(`SELECT estado FROM public.ofertas_servicio WHERE id = ${oferta_id};`), 'aceptada');
+  assert.equal(sql(`SELECT aceptada_en < expira_en FROM public.solicitudes_servicio WHERE id = ${id};`), 't');
+  assert.equal(contarComisiones(id), '0');
+  assert.deepEqual(json('SELECT public.mantenimiento_servicios();'), { vencidas: 0, minimizadas: 0 });
+  assert.equal(estado(id), 'aceptada');
+});
+
+prueba('1c: aceptación iniciada antes de vencer revalida después de esperar el bloqueo', async () => {
+  const { solicitud_id: id } = crear();
+  const { oferta_id } = ofertar(id);
+  const portera = pg.ejecutarAsync(`BEGIN; SET LOCAL application_name = 'srv1c_portera_tardia';
+    SELECT pg_advisory_xact_lock(61112, 2); SELECT pg_sleep(30); COMMIT;`);
+  let bloqueo; let aceptacion;
+  try {
+    await esperarActividad('srv1c_portera_tardia', 'PgSleep');
+    fecharFixture('ofertas_servicio', `expira_en = clock_timestamp() + interval '5 seconds' WHERE id = ${oferta_id}`);
+    bloqueo = pg.ejecutarAsync(`BEGIN; SET LOCAL application_name = 'srv1c_bloqueo_tardio';
+      SELECT id FROM public.solicitudes_servicio WHERE id = ${id} FOR UPDATE;
+      SELECT pg_advisory_xact_lock(61112, 2); COMMIT;`);
+    await esperarActividad('srv1c_bloqueo_tardio', 'advisory');
+    aceptacion = ejecutarComo(`SET LOCAL application_name = 'srv1c_aceptacion_tardia';
+      DO $prueba$ DECLARE v_hint text; BEGIN
+        BEGIN
+          PERFORM public.cliente_aceptar_oferta(${oferta_id});
+        EXCEPTION WHEN SQLSTATE '22023' THEN
+          GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
+          IF v_hint IS DISTINCT FROM 'oferta_no_vigente' THEN RAISE EXCEPTION 'HINT inesperado: %', v_hint; END IF;
+          RETURN;
+        END;
+        RAISE EXCEPTION 'Se aceptó una oferta vencida durante la espera';
+      END $prueba$;`, 'cliente');
+    await esperarActividad('srv1c_aceptacion_tardia', 'transactionid');
+    // La transacción que intenta aceptar empezó con la oferta vigente.
+    assert.equal(sql(`SELECT a.xact_start < o.expira_en FROM pg_stat_activity a CROSS JOIN public.ofertas_servicio o
+      WHERE a.application_name = 'srv1c_aceptacion_tardia' AND o.id = ${oferta_id};`), 't');
+    sql(`SELECT pg_sleep(greatest(0, extract(epoch FROM expira_en - clock_timestamp())) + 0.02)
+      FROM public.ofertas_servicio WHERE id = ${oferta_id};`);
+  } finally {
+    sql("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'srv1c_portera_tardia';");
+    await portera;
+    if (bloqueo) { const r = await bloqueo; assert.ok(r.ok, r.mensaje); }
+    if (aceptacion) { const r = await aceptacion; assert.ok(r.ok, r.mensaje); }
+  }
+  assert.equal(sql(`SELECT count(*) FROM public.ofertas_servicio WHERE id = ${oferta_id} AND estado = 'aceptada';`), '0');
+  assert.equal(sql(`SELECT oferta_aceptada_id IS NULL AND establecimiento_id IS NULL FROM public.solicitudes_servicio WHERE id = ${id};`), 't');
+  assert.equal(contarComisiones(id), '0');
+  sql('SELECT public.mantenimiento_servicios();');
+  assert.equal(sql(`SELECT estado FROM public.ofertas_servicio WHERE id = ${oferta_id};`), 'vencida');
+  assert.equal(estado(id), 'abierta');
 });
