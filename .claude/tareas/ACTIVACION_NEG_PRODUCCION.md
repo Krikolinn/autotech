@@ -84,18 +84,33 @@ habría que volver también el frontend al commit `f3047d5` o reintentar la acti
 
 ---
 
-# Fase B (separada; NO autorizada todavía): RES-1/2/3/5 + COM-1/2
+# Fase B (separada; NO autorizada todavía): RES-1/2/3/5 + COM-1/2 + HOR-1
 
-Requisito del usuario cumplido localmente: vencimiento automático implementado y probado (20261107, job pg_cron cada 5 min,
-`tests/vencimientos.test.mjs`). Se aplica solo después de la Fase A y con autorización propia.
+Estado de preparación (2026-11-05): LISTA para solicitar autorización. Compatibilidad verificada en solo lectura: producción no
+tiene ninguna tabla, columna ni RPC de la Fase B; 0 pedidos; `configuracion_publica` (clave, valor jsonb) solo con
+`modo_demo`; pg_cron disponible y no instalado. Suite local 475/475.
 
-1. Comprobaciones de solo lectura: 0 pedidos abiertos (hoy 0 pedidos), fase A verificada, advisors limpios.
-2. `CREATE EXTENSION IF NOT EXISTS pg_cron;` (incluida en Supabase, sin costo adicional; no requiere secretos).
-3. Migraciones en orden: `20261106_comisiones.sql` → `20261106_reservas_y_estados.sql` → `20261107_vencimientos_y_limites.sql`
-   → `20261108_datos_fiscales_y_conciliacion.sql`. 20261107 registra el job `autotech_liberar_reservas` (*/5).
-4. Verificación: `SELECT * FROM cron.job`; pedido de prueba DEMO completo (reservar → confirmar con plazo → lista → entregar
-   con código) y comprobación de stock, historial, ledger (`sin_tarifa`) y vencimiento real de una reserva de prueba.
-5. Valores provisionales que quedan activos (configurables en `configuracion_publica`): respuesta 30 min hábiles, recogida
-   24 h (máx. 72 h), 3 pedidos abiertos por usuario, 5 por hora, 10 unidades por producto, zona America/Monterrey,
-   IVA 0.16. Sin horarios estructurados cargados, el plazo de respuesta corre en tiempo continuo.
-6. Reversión probada: `supabase/operaciones/reversion_res_20261106.sql` (también retira el job y los triggers de 20261107).
+## Requisitos previos (decisión del usuario)
+1. Horarios: cada refaccionaria activa debería tener horario estructurado (pestaña «Horario», disponible tras activar) o
+   marcarse 24 h; sin horario, los plazos corren en tiempo continuo (se avisa en ERP y bandeja). Para las 3 DEMO no se
+   inventan horarios: o los capturas tú, o quedan «sin horario».
+2. Valores provisionales que quedan activos (configurables): respuesta 30 min hábiles; recogida 24 h (máx. 72 h); 3 pedidos
+   abiertos por usuario, 5 por hora, 10 unidades por producto; zona America/Monterrey; IVA 0.16.
+3. Sin reglas de comisión: toda entrega genera `sin_tarifa` hasta registrar tasas validadas.
+
+## Orden de activación
+0. Respaldo lógico de datos (como en la Fase A) y checksums. Comprobaciones de solo lectura (las de arriba).
+1. **Ensayo en producción con ROLLBACK**: ejecutar las 5 migraciones sin sus BEGIN/COMMIT dentro de
+   `BEGIN … ROLLBACK` (sin pg_cron) para detectar diferencias entre el esquema real y el de pruebas. No deja cambios.
+2. `CREATE EXTENSION IF NOT EXISTS pg_cron;` (incluida en Supabase; sin costo; sin secretos).
+3. `apply_migration` en orden: 20261106_comisiones → 20261106_reservas_y_estados → 20261107_vencimientos_y_limites →
+   20261108_datos_fiscales_y_conciliacion → 20261109_horarios_negocio. 20261107 registra el job `autotech_liberar_reservas` (*/5).
+4. Verificación: `cron.job` con un solo job; sesiones simuladas (negocio, cliente, ajeno, anon); un pedido de prueba DEMO
+   completo (reservar → confirmar con plazo → lista → entregar con código) y revisión de stock, historial y ledger
+   (`sin_tarifa`); una reserva de prueba que venza y la libere el job; checksums de datos no afectados; advisors.
+5. Navegador: bandeja con acciones, comprobante con código, pestaña Horario.
+
+## Reversión
+`supabase/operaciones/reversion_res_20261106.sql` (probada): devuelve lo reservado, restaura el checkout anterior, retira el job
+de pg_cron, los triggers de plazo y las RPC nuevas. HOR-1 y COM-2 dejan tablas nuevas sin acceso desde el navegador si se
+revierte (no borran datos). Restaurar el rol/datos: `respaldos/` local.

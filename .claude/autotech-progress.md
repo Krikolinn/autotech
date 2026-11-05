@@ -19,14 +19,19 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- Commits: NEG-1/2/3+AC-7 0df4462; NEG-4/5 a80e359; RES-1/2/3+COM-1+RES-4 7a509d7; RES-5 9c22f5c; COM-2 cb34ba0;
-  docs 2074efc.
-- PRODUCCIÓN: Fase A APLICADA 2026-11-05 (superadmin = cuenta del propietario; 3 migraciones NEG; verificada). Resultado en
-  `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md`. Fase B (pg_cron + 20261106×2 + 20261107 + 20261108) pendiente de
-  autorización. Respaldo lógico local en `respaldos/` (fuera de Git; plan Free sin backups automáticos).
-- Segunda cuenta: rol empleado, sin negocio → sin ERP hasta asignarla desde Personal.
-- Fiscal: `.claude/tareas/FISCAL_REQUISITOS_PLATAFORMA.md` (investigación con fuentes; decisiones ⚖️ pendientes).
-- Siguiente: SRV-1a (SQL de catálogos, capacidades, cobertura, disponibilidad y personal de prestadores).
+- PRODUCCIÓN: Fase A aplicada y verificada (2026-11-05). Fase B (pg_cron + 20261106×2 + 20261107 + 20261108 + 20261109)
+  LISTA y pendiente de autorización: `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md` (incluye ensayo con ROLLBACK).
+- Commits recientes: HOR-1 341cede; SRV-1a (ver git log). Suite 490/490.
+- Respaldo de producción: `respaldos/` (700/600, fuera de Git). Leaked password protection requiere plan Pro.
+- Siguiente: SRV-1b (solicitudes, ofertas, estados, cierre con código, comisión de servicios) — local.
+
+## HOR-1 + SRV-1a (2026-11-05)
+- HOR-1 (20261109): zona por negocio, nocturnos, especiales, 24 h, sin horario = corrido con aviso; recogida por defecto movida
+  al fin del siguiente tramo (acotada al máximo); pestaña ERP «Horario» (falla cerrado sin Fase B); `.input-field` no tenía
+  estilos → campos del ERP con `search-input`.
+- SRV-1a (20261110): categorías, personal por establecimiento, capacidades verificables, cobertura, disponibilidad declarada
+  con vencimiento, piloto apagado, `proveedores_en_cobertura` sin ETA; DEMO nunca verificado.
+- Codex: HOR-1 1.27M entrada (1.21M caché) / 36.9k salida; SRV-1a 772k (709k) / 23.4k.
 
 ## RES-5 + COM-2 (2026-11-05) — vencimientos, límites, datos fiscales y conciliación — commits 9c22f5c, cb34ba0
 - `20261107_vencimientos_y_limites.sql`: plazos provisionales configurables (respuesta 30 min hábiles según
