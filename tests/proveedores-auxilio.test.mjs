@@ -412,7 +412,9 @@ prueba('compatibilidad en cadena completa: políticas intactas, checkout con ser
   assert.equal(sql(politicasEstablecimientos), politicasAntes);
   sql(`TRUNCATE public.refaccionarias, public.establecimientos_servicio, public.categorias,
       public.profiles, auth.users RESTART IDENTITY CASCADE;
-    ${readFileSync(path.join(RAIZ, 'tests/sql/datos-checkout.sql'), 'utf8')}`);
+    ${readFileSync(path.join(RAIZ, 'tests/sql/datos-checkout.sql'), 'utf8')}
+    -- 20261109: un negocio real necesita horario (o 24 h) para recibir reservas.
+    UPDATE public.refaccionarias SET abierto_24h = true WHERE id = 1;`);
   const sesion = { rol: 'authenticated', usuario: '00000000-0000-0000-0000-00000000000a' };
   const solicitud = { partidas: [{ producto_id: 1, cantidad: 1, destino: { tipo: 'recoger_tienda' } }],
     servicios: [{ tipo: 'grua', establecimiento_id: 6, origen: { lat: 25.68, lng: -100.32 },

@@ -369,4 +369,21 @@ GRANT EXECUTE ON FUNCTION public.negocio_guardar_horario(bigint,jsonb),
 REVOKE ALL ON FUNCTION privado.zona_negocio(bigint), privado.sin_horario_negocio(bigint,timestamptz),
   privado.tramos_abiertos(bigint,timestamptz,timestamptz), privado.ajustar_cierre_recogida(bigint,timestamptz)
   FROM PUBLIC, anon, authenticated;
+-- Negocios reales sin horario operativo (ni 24 h) no reciben reservas: no se prometen plazos de
+-- confirmación que no se pueden calcular. Los DEMO se permiten (avisados como «sin horario»).
+CREATE OR REPLACE FUNCTION privado.fijar_respuesta_suborden()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.tipo_suborden = 'refacciones' AND NEW.estado = 'Pendiente' THEN
+    IF NOT coalesce((SELECT r.es_demo FROM public.refaccionarias r WHERE r.id = NEW.refaccionaria_id), false)
+       AND privado.sin_horario_negocio(NEW.refaccionaria_id, now()) THEN
+      PERFORM privado.checkout_error('negocio_sin_horario', jsonb_build_object('refaccionaria_id', NEW.refaccionaria_id));
+    END IF;
+    NEW.expira_en := privado.vencimiento_respuesta(NEW.refaccionaria_id, now());
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION privado.fijar_respuesta_suborden() FROM PUBLIC, anon, authenticated;
+
 COMMIT;

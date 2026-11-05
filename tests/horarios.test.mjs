@@ -153,6 +153,15 @@ prueba('HOR-1: zonas por negocio, herencia y DST Tijuana al adelantar y atrasar 
 prueba('HOR-1: 24h, sin horario, especiales pasados, sin apertura en 14 días y avisos', () => {
   respuesta('2026-11-02 23:50 America/Monterrey','2026-11-03 00:20 America/Monterrey');
   assert.equal(simular().sin_horario, true);
+  // Un negocio real sin horario no recibe reservas (no se prometen plazos que no se pueden calcular).
+  const real = pg.ejecutar(`SELECT public.checkout_crear_pedido($sol$${JSON.stringify({ partidas: [partida()] })}$sol$::jsonb);`,
+    { rol: 'authenticated', usuario: usuarios.cliente });
+  assert.equal(real.ok, false);
+  assert.match(real.mensaje, /negocio_sin_horario/);
+  // Un negocio DEMO sin horario sí, avisado como «sin horario».
+  sql(`UPDATE public.refaccionarias SET es_demo = true WHERE id = 1;
+    UPDATE public.productos SET es_demo = true WHERE refaccionaria_id = 1;
+    UPDATE public.configuracion_publica SET valor = 'true' WHERE clave = 'modo_demo';`);
   const id = suborden(checkout().pedido_id);
   assert.equal(json('SELECT public.negocio_bandeja_pedidos(1);','empleado')[0].sin_horario,true);
   assert.equal(sql(`SELECT estado FROM public.sub_ordenes_envio WHERE id=${id};`),'Pendiente');

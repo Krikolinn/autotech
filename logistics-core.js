@@ -2035,6 +2035,8 @@ const MENSAJES_ERROR_CHECKOUT = Object.freeze({
   destino_invalido: 'Un destino de entrega ya no es válido. Elige otro destino e inténtalo de nuevo.',
   servicio_no_disponible: 'Un servicio de tu carrito ya no está disponible. Quítalo o vuelve a cotizarlo.',
   precio_cambiado: 'El total cambió desde que lo viste. Revisa el nuevo total y confirma de nuevo.',
+  limite_pedidos: 'Alcanzaste el límite de pedidos abiertos o de unidades por pieza. Espera a que se resuelva un pedido o ajusta las cantidades.',
+  negocio_sin_horario: 'Una refaccionaria de tu carrito aún no tiene horario de atención configurado y no puede recibir reservas. Elige otra opción.',
   red: 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.',
   permiso: 'Tu sesión no tiene permiso para esta operación. Vuelve a iniciar sesión.',
   inesperado: 'No pudimos registrar tu pedido. Inténtalo de nuevo en unos momentos.',
