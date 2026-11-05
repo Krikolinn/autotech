@@ -44,6 +44,14 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   simultáneos y falla en solicitudes-servicio: usar la forma por archivo. Diálogos nativos de la tienda sin verificar
   (el panel integrado los descarta). Pendiente P1: importación Excel no atómica, avisos de pedidos nuevos, contacto
   cliente-prestador, motivo de rechazo visible al cliente.
+- ACTIVACIÓN ALTA + NOTIF-1 (2026-11-05): 20261113/14/15 aplicadas en producción con respaldo
+  respaldos/produccion_pre_alta_20261105T1952Z.json, ensayo con excepción, huella md5 igual a local (674edd0; detalle en
+  .claude/tareas/ACTIVACION_ALTA_PRODUCCION.md). Solicitud DEMO id 1 rechazada (no se aprueba en producción: crearía un
+  negocio no DEMO público; falta bandera es_demo en solicitudes). Avisos en pantalla por sondeo (eb9d1ca): pedido DEMO
+  #13 avisado a la tienda sin intervención y su confirmación al cliente; #13 queda Confirmado y vencerá solo.
+  Siguiente: importación Excel atómica (RPC + migración, requiere autorización), canal externo (docs/AVISOS.md),
+  contacto cliente-prestador, gestión de especialidades/cobertura del prestador, diálogos nativos en navegador real,
+  motivo de rechazo al cliente, versionado de CSS/JS.
 - SRV-1b COMPLETO en local (2026-11-05): 20261111_solicitudes_servicio + servicios-core.js/servicios-solicitud.js. Suite 548/548.
   NO aplicado en producción. SRV-1c listo; plan en `.claude/tareas/ACTIVACION_SRV_PRODUCCION.md` (pendiente de autorización).
 
