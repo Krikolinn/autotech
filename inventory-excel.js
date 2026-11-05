@@ -13,11 +13,30 @@ import { htmlBandejaPedidos, htmlVentasComisiones, htmlListaPersonal, htmlAudito
 
 import { AVISO_ALTA_NO_DISPONIBLE, esModuloAltaNoDisponible, htmlPanelAltas, accionesAlta, resumenAprobacionAlta } from './alta-comercial-core.js';
 
+const leerAvisos = (clave, tarea) => globalThis.window?.AvisosModule?.lecturaCompartida(clave, tarea) ?? tarea();
+// Fuera del navegador (pruebas) no hay window ni CustomEvent: los avisos simplemente no se emiten.
+const emitirAviso = (nombre, fuente) => {
+  if (typeof globalThis.window?.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(nombre, { detail: { fuente } }));
+  }
+};
+
 // ── STATE MANAGEMENT ───────────────────────
 let dashboardData = null;      // Cached financial metrics
 let previewData = [];          // Staged import data
 let currentProducts = [];      // Inventory table data
 let negocioActivo = null;
+let erpAbiertoParaAvisos = false;
+export function registrarAperturaERP() {
+  erpAbiertoParaAvisos = true;
+  emitirAviso('autotech:avisos-activar', 'negocio');
+  if (pestañaActivaERP === 'pedidos') emitirAviso('autotech:avisos-vista', 'negocio');
+}
+export function negocioParaAvisosERP() {
+  if (usuarioNegocios !== currentUser?.id) return null;
+  if (!document.getElementById('erp-modal')?.classList.contains('hidden')) erpAbiertoParaAvisos = true;
+  return erpAbiertoParaAvisos ? negocioActivo : null;
+}
 let negociosDisponibles = [];
 let usuarioNegocios = null;
 let pestañaActivaERP = 'dashboard';
@@ -253,6 +272,7 @@ export async function switchERPTab(tabName, cargar = true) {
   else if (tabName === 'pedidos') {
     await cargarNegociosERP();
     await cargarBandejaPedidosERP();
+    emitirAviso('autotech:avisos-vista', 'negocio');
   } else if (tabName === 'ventas') {
     await cargarNegociosERP();
     await cargarVentasComisionesERP();
@@ -388,7 +408,7 @@ export async function guardarHorarioERP() {
   }
 }
 
-export async function cargarBandejaPedidosERP() {
+export async function cargarBandejaPedidosERP(datosAvisos) {
   const lista = document.getElementById('erp-pedidos-lista');
   if (!lista) return;
   const plataforma = currentRole === 'superadmin' && document.getElementById('erp-pedidos-plataforma')?.checked;
@@ -400,9 +420,11 @@ export async function cargarBandejaPedidosERP() {
   const consulta = ++consultaPedidosERP;
   lista.textContent = 'Cargando pedidos…';
   try {
-    const { data, error } = await supabaseClient.rpc('negocio_bandeja_pedidos', {
+    const { data, error } = datosAvisos && !plataforma
+      ? { data: datosAvisos.filter(f => String(f.refaccionaria_id) === String(negocioId)) }
+      : await leerAvisos(`negocio:${negocioId}`, () => supabaseClient.rpc('negocio_bandeja_pedidos', {
       p_refaccionaria_id: negocioId, p_limite: 50,
-    });
+    }));
     if (consulta !== consultaPedidosERP || usuarioId !== currentUser?.id || rol !== currentRole) return;
     if (error) throw error;
     lista.innerHTML = htmlBandejaPedidos(data, { mostrarNegocio: plataforma });
@@ -612,6 +634,7 @@ async function manejarAccionAltaERP(event) {
 
 // Invalida también si la misma cuenta pierde el rol, o sale y vuelve durante una consulta.
 if (typeof window.addEventListener === 'function') window.addEventListener('autotech:sesion', () => {
+  erpAbiertoParaAvisos = false;
   generacionAltasERP++;
   consultaAltasERP++;
   altasERP = [];

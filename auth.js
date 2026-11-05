@@ -10,6 +10,8 @@ import { RETORNO_AUTH } from './app.js';
 import { validarCorreo, validarNuevaContrasena, mensajeErrorAuth, direccionPedidoVisible } from './auth-core.js';
 import { modeloComprobante, htmlComprobante } from './comprobante-core.js';
 
+const leerAvisos = (clave, tarea) => window.AvisosModule?.lecturaCompartida(clave, tarea) ?? tarea();
+
 // ── STATE ──────────────────────────────────
 export let currentUser  = null;
 export let currentRole  = null; // 'empleado' | 'cliente' | null
@@ -320,6 +322,7 @@ function updateNavUI(user, role) {
     <button onclick="window.AuthModule.toggleAccountModal()" aria-label="Mi cuenta"
       class="${roleClass} px-3 py-2 rounded-xl text-xs font-mono font-bold flex items-center gap-2">
       <i class="fa-solid ${roleIcon} text-[10px]" aria-hidden="true"></i>
+      <span id="avisos-badge-cuenta" class="avisos-badge" hidden></span>
       <span class="hidden sm:inline">${escapeHTML(user.email.split('@')[0])}</span>
       <span class="hidden sm:inline badge ${roleClass} ml-1">${roleLabel}</span>
     </button>
@@ -367,6 +370,7 @@ export function toggleAccountModal() {
     // Inicializar en pestaña de pedidos
     window.ProfileModule?.switchProfileTab('pedidos');
     loadOrderHistory();
+    window.dispatchEvent(new CustomEvent('autotech:avisos-vista', { detail: { fuente: 'pedidos' } }));
   }
 }
 
@@ -385,19 +389,25 @@ function etiquetaMetodoEntrega(metodo) {
   }
 }
 
-async function loadOrderHistory() {
+let consultaHistorial = 0;
+if (typeof window.addEventListener === 'function') window.addEventListener('autotech:sesion', () => { ++consultaHistorial; });
+export async function loadOrderHistory(datosAvisos) {
   if (!currentUser) return;
+  const usuarioId = currentUser.id;
+  const consulta = ++consultaHistorial;
+  const vigente = () => consulta === consultaHistorial && usuarioId === currentUser?.id;
   const container = document.getElementById('order-history-list');
   container.innerHTML = `<div class="text-center py-6 text-zinc-500 text-xs">Cargando historial...</div>`;
 
   try {
-    const { data, error } = await supabaseClient
+    const { data, error } = datosAvisos ? { data: datosAvisos } : await leerAvisos('pedidos', () => supabaseClient
       .from('pedidos')
       .select('*')
       .eq('user_id', currentUser.id)
       .order('created_at', { ascending: false })
-      .limit(20);
+      .limit(20));
 
+    if (!vigente()) return;
     if (error) throw error;
 
     if (!data || data.length === 0) {
@@ -436,6 +446,7 @@ async function loadOrderHistory() {
         </div>`;
     }).join('');
   } catch (err) {
+    if (!vigente()) return;
     container.innerHTML = `<div class="text-red-400 text-xs text-center py-4">Error: ${escapeHTML(err.message)}</div>`;
   }
 }

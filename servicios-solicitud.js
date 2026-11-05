@@ -1,10 +1,12 @@
-/* Adaptador local de la interfaz de auxilio. Sin sondeo ni realtime. */
+/* Adaptador local de la interfaz de auxilio. El sondeo se coordina en avisos.js. */
 import { supabaseClient, showToast } from './app.js';
 import { currentUser, currentRole } from './auth.js';
 import { escapeHTML } from './logistics-core.js';
 import { obtenerCoordenadasCliente, iniciarUbicacionManual } from './logistics-ecosystem.js';
 import { SERVICIO_NO_ACTIVADO, mensajeErrorServicio, categoriasPermitidas, validarSolicitud, validarOferta,
   htmlAvisoSeguridad, htmlMisSolicitudes, htmlBandejaProveedor } from './servicios-core.js';
+
+const leerAvisos = (clave, tarea) => window.AvisosModule?.lecturaCompartida(clave, tarea) ?? tarea();
 
 let iniciado = false;
 let noActivado = false;
@@ -60,6 +62,11 @@ async function rpc(nombre, argumentos) {
   if (error) throw error;
   return data;
 }
+async function rpcCompartida(clave, nombre, argumentos) {
+  const { data, error } = await leerAvisos(clave, async () => ({ data: await rpc(nombre, argumentos) }));
+  if (error) throw error;
+  return data;
+}
 async function ejecutar(tarea, destino = 'servicios-resultado', boton = null) {
   if (ocupado || noActivado) return;
   ocupado = true;
@@ -108,11 +115,12 @@ function avisoCategoria() {
 function pintarSolicitudes() {
   el('servicios-mis-solicitudes').innerHTML = htmlMisSolicitudes(solicitudes, { codigos, nombresCategoria: nombresCategoria() });
 }
-export async function actualizarMisSolicitudes() {
-  if (!usuario || noActivado) return;
+export async function actualizarMisSolicitudes(datosAvisos) {
+  if (!usuario || usuario.id !== currentUser?.id || noActivado) return;
+  const version = versionSesion;
   const consulta = ++consultaCliente;
-  const datos = await rpc('cliente_mis_solicitudes', { p_limite: 20 });
-  if (consulta !== consultaCliente || noActivado) return;
+  const datos = datosAvisos ?? await rpcCompartida('auxilio-cliente', 'cliente_mis_solicitudes', { p_limite: 20 });
+  if (version !== versionSesion || usuario?.id !== currentUser?.id || consulta !== consultaCliente || noActivado) return;
   solicitudes = datos ?? [];
   // No conservar códigos de servicios que terminaron entre actualizaciones.
   const activos = new Set(solicitudes.filter(s => ['aceptada', 'en_camino', 'en_servicio'].includes(s.estado)).map(s => String(s.id)));
@@ -153,12 +161,17 @@ async function cargarPersonal() {
     if (rol !== 'superadmin') cerrarPanel();
   }
 }
-async function actualizarBandeja() {
+export async function actualizarBandeja(datosAvisos) {
+  if (!usuario || usuario.id !== currentUser?.id || noActivado) return;
+  const version = versionSesion;
   const id = establecimientoId();
   if (!id || !establecimientos.some(e => String(e.id) === id)) return;
   const consulta = ++consultaBandeja;
-  const datos = await rpc('proveedor_bandeja_solicitudes', { p_establecimiento_id: id });
-  if (consulta !== consultaBandeja || id !== establecimientoId() || noActivado) return;
+  const datos = Array.isArray(datosAvisos)
+    ? datosAvisos.find(b => String(b.establecimiento_id) === String(id))
+    : await rpcCompartida(`prestador:${id}`, 'proveedor_bandeja_solicitudes', { p_establecimiento_id: id });
+  if (!datos) return;
+  if (version !== versionSesion || usuario?.id !== currentUser?.id || consulta !== consultaBandeja || id !== establecimientoId() || noActivado) return;
   el('servicios-bandeja').innerHTML = htmlBandejaProveedor(datos ?? {}, { establecimientoId: id, nombresCategoria: nombresCategoria() });
 }
 async function cambiarSesion(nuevoUsuario, forzar = false) {
@@ -213,6 +226,7 @@ async function enviarSolicitud(origenElegido = null) {
     : resultado.estado === 'sin_cobertura'
       ? resultado.motivo === 'fuera_de_zona' ? 'Sin cobertura: tu ubicación está fuera de la zona atendida.' : 'Sin cobertura: no hay prestadores disponibles para esta categoría y ubicación.'
       : 'Solicitud registrada. Actualiza Mis solicitudes para ver su estado.');
+  window.dispatchEvent(new CustomEvent('autotech:avisos-activar', { detail: { fuente: 'auxilio' } }));
   await actualizarMisSolicitudes();
 }
 async function accionCliente(boton) {
@@ -299,6 +313,7 @@ export async function inicializarServicios() {
   el('servicios-panel').addEventListener('click', evento => ejecutar(async () => {
     focoAnterior = evento.currentTarget;
     modal().classList.remove('hidden');
+    window.dispatchEvent(new CustomEvent('autotech:avisos-vista', { detail: { fuente: 'prestador' } }));
     el('servicios-proveedor-cerrar').focus();
     await actualizarBandeja();
   }, 'servicios-proveedor-resultado', evento.currentTarget));
@@ -356,7 +371,7 @@ export async function inicializarServicios() {
       await actualizarBandeja();
     }, 'servicios-proveedor-resultado', boton);
   });
-  // Releer el rol vivo cuando el usuario vuelve a esta sección, sin temporizadores de sondeo.
+  // Releer el rol vivo cuando el usuario vuelve a esta sección.
   el('servicios-cliente').addEventListener('focusin', () => {
     if (usuario && rolSesion() !== rolConsultado && !noActivado) {
       cargarPersonal().catch(error => fallo(error, 'servicios-resultado'));

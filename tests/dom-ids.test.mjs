@@ -22,7 +22,7 @@ import { analizarFuenteJS, analizarHTML, crearLocalizadorDeLineas, escaparRegExp
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 
 /** IDs que no están en index.html porque el JS los crea en tiempo de ejecución. */
-const ALLOWLIST_IDS_DINAMICOS = Object.freeze(['cart-badge', 'modal-stock-bajo', 'modal-format-error', 'modal-validation-errors']);
+const ALLOWLIST_IDS_DINAMICOS = Object.freeze(['avisos-badge-cuenta', 'cart-badge', 'modal-stock-bajo', 'modal-format-error', 'modal-validation-errors']);
 
 const RE_ID_EN_MARCADO = /(?<=\s)id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
 const RE_GET_ELEMENT_BY_ID_LITERAL = /\bgetElementById\s*\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$\n]*)`)\s*\)/g;
@@ -147,4 +147,14 @@ test('ALTA-2: accesos, formulario accesible y pestaña de revisión comparten lo
     assert.ok(idsDeIndex.some(entrada => entrada.id === `alta-error-${campo}`), campo);
   }
   for (const retirado of ['reg-neg-tipo', 'reg-neg-especialidades', 'reg-neg-horario', 'reg-neg-24h', 'reg-neg-movil', 'reg-neg-piezas', 'reg-neg-tarifa', 'reg-neg-costo-km']) assert.ok(!idsDeIndex.some(entrada => entrada.id === retirado), retirado);
+});
+
+test('NOTIF-1: avisos accesibles, insignias y alcance honesto en las cuatro vistas', () => {
+  for (const id of ['avisos-live', 'avisos-badge-erp', 'avisos-badge-prestador']) assert.ok(idsDeIndex.some(e => e.id === id), id);
+  assert.match(pagina.marcado, /id="avisos-live"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
+  const nota = 'Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.';
+  assert.equal(html.split(nota).length - 1, 4);
+  assert.match(html, /\['AvisosModule', '\.\/avisos.js'\]/);
+  const avisos = readFileSync(join(RAIZ, 'avisos.js'), 'utf8');
+  assert.doesNotMatch(avisos, /\bNotification\b|\.channel\s*\(|\.subscribe\s*\(/);
 });

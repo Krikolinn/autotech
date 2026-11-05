@@ -1622,3 +1622,8 @@ html { scroll-padding-top: 5.5rem; scroll-behavior: smooth; }
 .servicios-codigo { font-size: 2rem; font-weight: 800; letter-spacing: .2em; }
 #servicios-cliente p, #servicios-bandeja p { margin: .5rem 0; }
 #servicios-proveedor-modal .modal-panel { max-height: 90dvh; overflow-y: auto; }
+
+/* Avisos mientras la pestaña está abierta. */
+.avisos-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3rem; padding: .1rem .35rem; border-radius: 1rem; background: #ea580c; color: white; font-size: .7rem; font-weight: 800; }
+.avisos-badge[hidden] { display: none; }
+.avisos-alcance { color: #a1a1aa; font-size: .75rem; margin: .5rem 0; }

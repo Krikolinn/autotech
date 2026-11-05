@@ -24,13 +24,17 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function errorDeSintaxisModulo(nombre, codigo) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autotech-modcheck-'));
   const archivo = path.join(dir, `${nombre}.mjs`);
+  // Archivo temporal: algunos entornos restringen pipes de procesos anidados (EPERM).
+  const rutaError = path.join(dir, 'stderr.log');
+  const salidaError = fs.openSync(rutaError, 'w');
   try {
     fs.writeFileSync(archivo, codigo);
-    execFileSync(process.execPath, ['--check', archivo], { stdio: 'pipe' });
+    execFileSync(process.execPath, ['--check', archivo], { stdio: ['ignore', 'ignore', salidaError] });
     return null;
   } catch (err) {
-    return String(err.stderr || err.message).split('\n').slice(0, 4).join('\n');
+    return String(fs.readFileSync(rutaError, 'utf8') || err.message).split('\n').slice(0, 4).join('\n');
   } finally {
+    fs.closeSync(salidaError);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -53,4 +57,8 @@ test('sintaxis: el <script type="module"> en línea de index.html es válido', (
   scripts.forEach((codigo, i) => {
     assert.equal(errorDeSintaxisModulo(`inline-${i}`, codigo), null, `script en línea #${i} con error de sintaxis`);
   });
+});
+
+test('sintaxis: el verificador rechaza errores reales de módulos', () => {
+  assert.match(errorDeSintaxisModulo('invalido', 'export const roto = ;'), /export const roto = ;\n\s+\^/);
 });

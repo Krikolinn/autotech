@@ -77,7 +77,7 @@ test('horario: contrato RPC, guardado sin tablas directas y Fase B ausente', () 
 
 // Ejecuta el flujo del navegador con RPC y controles mínimos simulados.
 const flujo = navegador.slice(navegador.indexOf('function puedeEditarHorarioERP()'),
-  navegador.indexOf('export async function cargarBandejaPedidosERP()')).replace(/^export /gm, '');
+  navegador.indexOf('export async function cargarBandejaPedidosERP(')).replace(/^export /gm, '');
 function arnesHorario(rpc, { rolNegocio = 'admin' } = {}) {
   const avisos = [];
   const controles = [{ disabled: false }];

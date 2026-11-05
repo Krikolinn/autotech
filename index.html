@@ -411,8 +411,9 @@
         <p id="servicios-resultado" aria-live="polite"></p>
         <div class="servicios-acciones mt-4"><h3 class="font-bold">Mis solicitudes</h3>
           <button id="servicios-actualizar" type="button" class="btn-secondary px-3 py-2 rounded-xl" data-servicios-operacion hidden>Actualizar</button>
-          <button id="servicios-panel" type="button" class="btn-secondary px-3 py-2 rounded-xl" aria-haspopup="dialog" aria-controls="servicios-proveedor-modal" data-servicios-operacion hidden>Panel del prestador</button>
+          <button id="servicios-panel" type="button" class="btn-secondary px-3 py-2 rounded-xl" aria-haspopup="dialog" aria-controls="servicios-proveedor-modal" data-servicios-operacion hidden>Panel del prestador <span id="avisos-badge-prestador" class="avisos-badge" hidden></span></button>
         </div>
+        <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
         <div id="servicios-mis-solicitudes" aria-live="polite"></div>
       </section>
     </div>
@@ -423,6 +424,7 @@
     <div class="modal-panel rounded-3xl w-full max-w-3xl relative shadow-2xl p-6 my-8">
       <div class="servicios-acciones"><h2 id="servicios-proveedor-titulo" class="text-xl font-bold">Panel del prestador</h2>
         <button id="servicios-proveedor-cerrar" type="button" class="btn-secondary px-3 py-2 rounded-xl">Cerrar</button></div>
+      <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
       <label for="servicios-establecimiento">Establecimiento</label>
       <select id="servicios-establecimiento" class="search-input w-full px-3 py-2 rounded-xl"></select>
       <form id="servicios-disponibilidad" class="servicios-formulario" data-servicios-operacion>
@@ -450,10 +452,10 @@
         <span class="badge badge-amber">Empleado</span>
       </div>
       <div class="flex items-center gap-3 flex-wrap">
-        <button onclick="document.getElementById('erp-modal').classList.remove('hidden')"
+        <button onclick="document.getElementById('erp-modal').classList.remove('hidden'); window.ERPModule?.registrarAperturaERP()"
           class="btn-primary flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
           <i class="fa-solid fa-chart-line"></i>
-          Gestionar Inventario (ERP)
+          Gestionar Inventario (ERP) <span id="avisos-badge-erp" class="avisos-badge" hidden></span>
         </button>
         <button onclick="toggleNuevoModal()"
           class="btn-green flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
@@ -906,6 +908,7 @@
 
       <!-- TAB CONTENT: PEDIDOS -->
       <div id="tab-content-pedidos" class="tab-content">
+        <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
         <div class="mb-4">
           <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
             <i class="fa-solid fa-receipt text-orange-500"></i>
@@ -1472,6 +1475,7 @@
 
       <!-- Tab Content: Dashboard -->
       <div id="erp-tab-pedidos" class="erp-tab-content hidden">
+        <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
         <div class="flex gap-3 items-center mb-4">
           <label id="erp-pedidos-plataforma-control" class="hidden" for="erp-pedidos-plataforma">
             <input id="erp-pedidos-plataforma" type="checkbox" onchange="window.ERPModule?.cargarBandejaPedidosERP()"> Toda la plataforma
@@ -1759,6 +1763,7 @@
       ['ERPModule', './inventory-excel.js'],
       ['LogisticsModule', './logistics-ecosystem.js'],
       ['ServiciosModule', './servicios-solicitud.js'],
+      ['AvisosModule', './avisos.js'],
       ['AIAgentModule', './ai-agent.js'],
     ];
     const resultados = await Promise.allSettled(MODULOS.map(([, ruta]) => import(ruta)));
@@ -1798,6 +1803,7 @@
     window.dispatchEvent(new Event('autotech:modulos-listos'));
   </script>
   <script type="module" src="app.js"></script>
+  <div id="avisos-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Área de impresión de la cotización del Modo Mecánico -->
   <pre id="cotizacion-print" class="cotizacion-print" aria-hidden="true"></pre>

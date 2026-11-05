@@ -54,6 +54,7 @@ export function switchProfileTab(tabName) {
   });
   
   // Cargar datos de la pestaña activa
+  if (tabName === 'pedidos') window.dispatchEvent(new CustomEvent('autotech:avisos-vista', { detail: { fuente: 'pedidos' } }));
   if (tabName === 'garage') loadGarage();
   if (tabName === 'ubicaciones') loadUbicaciones();
 }
