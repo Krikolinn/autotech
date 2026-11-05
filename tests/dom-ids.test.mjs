@@ -22,7 +22,7 @@ import { analizarFuenteJS, analizarHTML, crearLocalizadorDeLineas, escaparRegExp
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 
 /** IDs que no están en index.html porque el JS los crea en tiempo de ejecución. */
-const ALLOWLIST_IDS_DINAMICOS = Object.freeze(['avisos-badge-cuenta', 'cart-badge', 'modal-stock-bajo', 'modal-format-error', 'modal-validation-errors']);
+const ALLOWLIST_IDS_DINAMICOS = Object.freeze(['avisos-badge-cuenta', 'cart-badge', 'modal-stock-bajo', 'modal-format-error']);
 
 const RE_ID_EN_MARCADO = /(?<=\s)id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
 const RE_GET_ELEMENT_BY_ID_LITERAL = /\bgetElementById\s*\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$\n]*)`)\s*\)/g;

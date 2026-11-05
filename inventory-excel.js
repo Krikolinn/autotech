@@ -7,6 +7,7 @@
 import { supabaseClient, showToast, getProductById } from './app.js';
 import { currentUser, currentRole } from './auth.js';
 import { escapeHTML, argumentoInline } from './logistics-core.js';
+import { normalizarFilasExcel, htmlInformeImportacion, csvInformeImportacion, esImportacionNoDisponible, AVISO_IMPORTACION_NO_DISPONIBLE } from './inventory-excel-core.js';
 import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste } from './erp-negocio-core.js';
 import { estadoDesdeConfig, configDesdeEstado, validarConfigHorario, htmlEditorHorario, fechaEnZona } from './erp-horario-core.js';
 import { htmlBandejaPedidos, htmlVentasComisiones, htmlListaPersonal, htmlAuditoria, correoValido } from './erp-administracion-core.js';
@@ -23,6 +24,9 @@ const emitirAviso = (nombre, fuente) => {
 
 // ── STATE MANAGEMENT ───────────────────────
 let dashboardData = null;      // Cached financial metrics
+let informeImportacion = null;
+let importacionEnCurso = false;
+let consultaImportacion = 0;
 let previewData = [];          // Staged import data
 let currentProducts = [];      // Inventory table data
 let negocioActivo = null;
@@ -72,6 +76,8 @@ function limpiarDatosNegocioERP() {
   dashboardData = null;
   currentProducts = [];
   previewData = [];
+  informeImportacion = null;
+  consultaImportacion++;
   for (const id of ['dashboard-metrics', 'inventory-table', 'excel-preview', 'erp-pedidos-lista', 'erp-ventas-lista', 'erp-personal-lista', 'erp-personal-auditoria', 'erp-personal-resultado', 'erp-horario-editor', 'erp-altas-lista']) {
     const elemento = document.getElementById(id);
     if (elemento) elemento.innerHTML = '';
@@ -756,6 +762,8 @@ export function cerrarModal() {
   
   // Clear preview data (staged import data)
   previewData = [];
+  informeImportacion = null;
+  consultaImportacion++;
   console.log('[ERP] 🧹 Preview data cleared');
   
   // Clear any Excel file input
@@ -1344,10 +1352,15 @@ export function descargarPlantillaExcel() {
 }
 
 export function handleFileSelect(event) {
+  if (importacionEnCurso) return;
   console.log('[ERP] 📤 Handling file selection...');
   
   // Get file from event.target.files[0]
   const file = event.target.files[0];
+  cancelarImportacion();
+  const lectura = consultaImportacion;
+  const negocioLectura = negocioActivo;
+  const usuarioLectura = currentUser?.id;
   
   // Validate that a file was selected
   if (!file) {
@@ -1379,6 +1392,7 @@ export function handleFileSelect(event) {
   
   // Define onload handler for when file is read
   reader.onload = function(e) {
+    if (lectura !== consultaImportacion || negocioLectura !== negocioActivo || usuarioLectura !== currentUser?.id) return;
     try {
       console.log('[ERP] 📖 File read successfully, parsing Excel data...');
       
@@ -1395,7 +1409,7 @@ export function handleFileSelect(event) {
       const worksheet = workbook.Sheets[firstSheetName];
       
       // Convert to JSON using XLSX.utils.sheet_to_json()
-      const jsonData = XLSX.utils.sheet_to_json(worksheet);
+      const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: null });
       
       console.log('[ERP] ✅ Excel file parsed successfully - Summary:', {
         fileName: file.name,
@@ -1414,7 +1428,6 @@ export function handleFileSelect(event) {
       
       // Validate required columns exist
       const requiredColumns = [
-        'SKU', 
         'Nombre', 
         'Cantidad', 
         'Precio_Compra_Mayorista', 
@@ -1423,6 +1436,7 @@ export function handleFileSelect(event) {
       
       const firstRow = jsonData[0];
       const missingColumns = [];
+      if (!('SKU' in firstRow) && !('numero_parte' in firstRow)) missingColumns.push('SKU / numero_parte');
       
       for (const col of requiredColumns) {
         if (!(col in firstRow)) {
@@ -1549,836 +1563,105 @@ function showFormatErrorModal() {
 }
 
 // Helper function to show validation errors modal
-function showValidationErrorsModal(errors, validCount, totalCount) {
-  const errorListHTML = errors.slice(0, 10).map(error => `
-    <li class="flex items-start gap-2">
-      <i class="fa-solid fa-circle-xmark text-red-400 mt-0.5 flex-shrink-0"></i>
-      <span class="text-xs text-zinc-300">${error}</span>
-    </li>
-  `).join('');
-  
-  const hasMoreErrors = errors.length > 10;
-  const moreErrorsText = hasMoreErrors 
-    ? `<p class="text-xs text-zinc-500 mt-2 italic">... y ${errors.length - 10} error(es) más</p>` 
-    : '';
-  
-  const modalHTML = `
-    <div id="modal-validation-errors" class="fixed inset-0 z-50 flex items-center justify-center p-4" 
-      style="background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px);">
-      <div class="w-full max-w-2xl rounded-3xl p-8 max-h-[90vh] overflow-y-auto" 
-        style="background: rgba(18, 18, 18, 0.95); backdrop-filter: blur(40px); border: 1px solid rgba(239, 68, 68, 0.3); box-shadow: 0 25px 50px rgba(0, 0, 0, 0.8);">
-        
-        <!-- Modal Header -->
-        <div class="flex items-center justify-between mb-6">
-          <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-xl bg-red-500/20 flex items-center justify-center">
-              <i class="fa-solid fa-triangle-exclamation text-red-400 text-xl"></i>
-            </div>
-            <div>
-              <h3 class="text-xl font-black text-white">Errores de Validación</h3>
-              <p class="text-zinc-500 text-xs mt-1">${errors.length} error(es) encontrado(s) en ${totalCount} fila(s)</p>
-            </div>
-          </div>
-          <button onclick="document.getElementById('modal-validation-errors').remove()" 
-            class="w-10 h-10 rounded-xl hover:bg-white/5 flex items-center justify-center transition-colors text-zinc-400 hover:text-white">
-            <i class="fa-solid fa-times text-xl"></i>
-          </button>
-        </div>
-        
-        <!-- Modal Content -->
-        <div class="mb-6">
-          <div class="flex items-start gap-3 p-4 rounded-xl mb-4" style="background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3);">
-            <i class="fa-solid fa-info-circle text-blue-400 flex-shrink-0 mt-0.5"></i>
-            <div class="flex-1">
-              <p class="text-blue-400 font-bold text-xs mb-1">Resumen de Validación</p>
-              <p class="text-zinc-300 text-xs leading-relaxed">
-                Se encontraron <span class="font-bold text-white">${errors.length}</span> error(es) 
-                en <span class="font-bold text-white">${totalCount}</span> fila(s). 
-                ${validCount > 0 
-                  ? `<span class="font-bold text-green-400">${validCount}</span> fila(s) son válidas, pero no se procesarán hasta que corrijas todos los errores.` 
-                  : 'No se pudo procesar ninguna fila.'}
-              </p>
-            </div>
-          </div>
-          
-          <div class="p-4 rounded-xl" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3);">
-            <p class="text-xs text-zinc-400 mb-3 font-bold uppercase tracking-wide">Errores Detectados:</p>
-            <ul class="space-y-2">
-              ${errorListHTML}
-            </ul>
-            ${moreErrorsText}
-          </div>
-          
-          <div class="mt-4 p-4 rounded-xl" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3);">
-            <p class="text-xs text-zinc-400 mb-2 font-bold uppercase tracking-wide">Validaciones Requeridas:</p>
-            <ul class="text-xs text-zinc-300 space-y-1">
-              <li><i class="fa-solid fa-check text-amber-400 mr-2"></i><span class="font-bold">SKU</span> y <span class="font-bold">Nombre</span> no deben estar vacíos</li>
-              <li><i class="fa-solid fa-check text-amber-400 mr-2"></i><span class="font-bold">Cantidad</span> debe ser un número mayor o igual a 0</li>
-              <li><i class="fa-solid fa-check text-amber-400 mr-2"></i><span class="font-bold">Precio_Compra_Mayorista</span> debe ser un número mayor o igual a 0</li>
-              <li><i class="fa-solid fa-check text-amber-400 mr-2"></i><span class="font-bold">Precio_Venta_Publico</span> debe ser un número mayor o igual a 0</li>
-            </ul>
-          </div>
-        </div>
-        
-        <!-- Action Buttons -->
-        <div class="flex flex-col sm:flex-row gap-3">
-          <button onclick="window.ERPModule.descargarPlantillaExcel(); document.getElementById('modal-validation-errors').remove();" 
-            class="btn-secondary px-6 py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2">
-            <i class="fa-solid fa-download"></i>
-            Descargar Plantilla
-          </button>
-          <button onclick="document.getElementById('modal-validation-errors').remove()" 
-            class="btn-primary px-6 py-3 rounded-xl text-sm font-bold flex-1">
-            Entendido
-          </button>
-        </div>
-        
-      </div>
-    </div>
-  `;
-  
-  // Remove existing modal if present
-  const existingModal = document.getElementById('modal-validation-errors');
-  if (existingModal) {
-    existingModal.remove();
-  }
-  
-  // Append modal to body
-  document.body.insertAdjacentHTML('beforeend', modalHTML);
+function renderPreview() {
+  const contenedor = document.getElementById('excel-preview');
+  if (contenedor) contenedor.innerHTML = htmlInformeImportacion(informeImportacion, importacionEnCurso);
+}
+
+function mostrarErrorImportacion(error) {
+  const mensaje = esImportacionNoDisponible(error) ? AVISO_IMPORTACION_NO_DISPONIBLE
+    : 'No se pudo completar la solicitud de importación: ' + (error?.message ?? 'Error de conexión');
+  const contenedor = document.getElementById('excel-preview');
+  if (contenedor) contenedor.innerHTML = `<p role="alert">${escapeHTML(mensaje)}</p>`;
+  showToast(mensaje, 'warning');
 }
 
 async function processExcelData(jsonData, fileInputEvent) {
-  const negocioActivo = requerirNegocioERP();
-  if (negocioActivo === null) return;
-  const usuarioId = currentUser?.id;
-  console.log('[ERP] 🔄 Processing Excel data...');
-  
+  if (importacionEnCurso) return;
+  const negocioId = requerirNegocioERP();
+  if (negocioId === null || !currentUser?.id) return;
+  const usuarioId = currentUser.id;
+  const consulta = ++consultaImportacion;
+  previewData = [];
+  informeImportacion = null;
+  renderPreview();
   try {
-    // Validate that jsonData is not empty
-    if (!jsonData || jsonData.length === 0) {
-      console.error('[ERP] ❌ No data found in Excel file');
-      showToast('El archivo Excel no contiene datos', 'warning');
-      return;
-    }
-    
-    console.log(`[ERP] 📊 Processing ${jsonData.length} rows from Excel...`);
-    
-    // Fetch all existing products from productos table
-    const { data: productosActuales, error: productosError } = await supabaseClient
-      .from('productos')
-      .select('id, numero_parte, nombre, stock, precio, precio_venta_publico')
-      .eq('refaccionaria_id', negocioActivo);
-    
-    if (productosError) {
-      console.error('[ERP] ❌ Error fetching existing products:', productosError);
-      throw productosError;
-    }
-    
-    console.log(`[ERP] ✅ Fetched ${productosActuales?.length || 0} existing products from database`);
-    
-    if (negocioActivo !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
-
-    // Build productosMap: { SKU_UPPERCASE: product_data }
-    const productosMap = {};
-    (productosActuales || []).forEach(p => {
-      if (p.numero_parte) {
-        const skuUppercase = String(p.numero_parte).trim().toUpperCase();
-        productosMap[skuUppercase] = p;
-      }
+    const filas = normalizarFilasExcel(jsonData);
+    const { data, error } = await supabaseClient.rpc('negocio_importar_inventario', {
+      p_refaccionaria_id: negocioId, p_filas: filas, p_modo: 'validar',
     });
-    
-    console.log(`[ERP] 📋 Built productosMap with ${Object.keys(productosMap).length} SKU keys`);
-    
-    // Iterate through each Excel row and process with validation
-    const validationErrors = [];
-    
-    previewData = jsonData.map((row, index) => {
-      const rowNumber = index + 2; // +2 because Excel is 1-indexed and row 1 is headers
-      
-      // Normalize SKU (trim and uppercase)
-      const sku = String(row.SKU || '').trim().toUpperCase();
-      
-      // Validate required fields - SKU
-      if (!sku) {
-        console.warn(`[ERP] ⚠️  Row ${rowNumber}: Missing SKU, skipping`);
-        validationErrors.push(`Fila ${rowNumber}: Falta SKU`);
-        return null;
-      }
-      
-      // Validate required fields - Nombre
-      const nombre = String(row.Nombre || '').trim();
-      if (!nombre) {
-        console.warn(`[ERP] ⚠️  Row ${rowNumber}: Missing Nombre, skipping`);
-        validationErrors.push(`Fila ${rowNumber} (${sku}): Falta Nombre`);
-        return null;
-      }
-      
-      // Match against productosMap to detect existing products
-      const productoExistente = productosMap[sku];
-      
-      // Parse and validate numeric values
-      const cantidadRaw = row.Cantidad;
-      const precioCompraRaw = row.Precio_Compra_Mayorista;
-      const precioVentaRaw = row.Precio_Venta_Publico;
-      
-      // Validate Cantidad (must be numeric and >= 0)
-      const cantidad = Number(cantidadRaw);
-      if (isNaN(cantidad) || cantidad < 0) {
-        console.warn(`[ERP] ⚠️  Row ${rowNumber} (${sku}): Invalid Cantidad value: "${cantidadRaw}"`);
-        validationErrors.push(`Fila ${rowNumber} (${sku}): Cantidad inválida - debe ser un número >= 0`);
-        return null;
-      }
-      
-      // Validate Precio_Compra_Mayorista (must be numeric and >= 0)
-      const precio_compra = Number(precioCompraRaw);
-      if (isNaN(precio_compra) || precio_compra < 0) {
-        console.warn(`[ERP] ⚠️  Row ${rowNumber} (${sku}): Invalid Precio_Compra_Mayorista value: "${precioCompraRaw}"`);
-        validationErrors.push(`Fila ${rowNumber} (${sku}): Precio de Compra inválido - debe ser un número >= 0`);
-        return null;
-      }
-      
-      // Validate Precio_Venta_Publico (must be numeric and >= 0)
-      const precio_venta = Number(precioVentaRaw);
-      if (isNaN(precio_venta) || precio_venta < 0) {
-        console.warn(`[ERP] ⚠️  Row ${rowNumber} (${sku}): Invalid Precio_Venta_Publico value: "${precioVentaRaw}"`);
-        validationErrors.push(`Fila ${rowNumber} (${sku}): Precio de Venta inválido - debe ser un número >= 0`);
-        return null;
-      }
-      
-      // Calculate margin: precio_venta - precio_compra
-      const margen = precio_venta - precio_compra;
-      
-      // Classify each row as es_nuevo (true/false)
-      const es_nuevo = !productoExistente;
-      
-      // Calculate stock_actual and stock_nuevo
-      const stock_actual = productoExistente ? (productoExistente.stock || 0) : 0;
-      const stock_nuevo = productoExistente 
-        ? stock_actual + cantidad 
-        : cantidad;
-      
-      // Get existing precio_venta for comparison (use precio or precio_venta_publico)
-      const precio_actual = productoExistente 
-        ? (productoExistente.precio || productoExistente.precio_venta_publico || 0) 
-        : 0;
-      
-      // Store processed data with all required fields
-      const processedItem = {
-        // Excel data
-        sku,
-        nombre,
-        marca_pieza: String(row.Marca_Pieza || 'OEM').trim(),
-        categoria_id: Number(row.Categoria_ID) || 1,
-        marca_vehiculo: String(row.Marca_Vehiculo || 'Universal').trim(),
-        modelo_vehiculo: String(row.Modelo_Vehiculo || '').trim(),
-        anos_compatible: String(row.Anos_Compatible || '2015-2025').trim(),
-        cantidad,
-        precio_compra,
-        precio_venta,
-        imagen_url: String(row.Imagen_URL || '').trim(),
-        descripcion: String(row.Descripcion || '').trim(),
-        
-        // Calculated fields
-        margen,
-        margen_porcentaje: precio_compra > 0 ? (margen / precio_compra) * 100 : 0,
-        
-        // Classification metadata
-        es_nuevo,
-        stock_actual,
-        stock_nuevo,
-        precio_actual,
-        producto_id: productoExistente?.id || null,
-        
-        // For display purposes
-        stock_change: es_nuevo ? `0 → ${stock_nuevo}` : `${stock_actual} → ${stock_nuevo}`
-      };
-      
-      console.log(`[ERP] ${es_nuevo ? '🆕 NEW' : '🔄 UPDATE'} - SKU: ${sku}, Stock: ${processedItem.stock_change}, Margin: $${margen.toFixed(2)}`);
-      
-      return processedItem;
-    }).filter(item => item !== null); // Remove any null items from validation failures
-    
-    // If there are validation errors, show them to the user
-    if (validationErrors.length > 0) {
-      console.error('[ERP] ❌ Validation errors found:', validationErrors);
-      
-      // Show modal with validation errors
-      showValidationErrorsModal(validationErrors, previewData.length, jsonData.length);
-      
-      // Reset file input if provided
-      if (fileInputEvent) {
-        fileInputEvent.target.value = '';
-      }
-      
-      // Clear preview data
-      previewData = [];
-      return;
-    }
-    
-    console.log(`[ERP] ✅ Processed ${previewData.length} valid rows - Classification:`, {
-      newProducts: previewData.filter(p => p.es_nuevo).length,
-      updates: previewData.filter(p => !p.es_nuevo).length,
-      totalRows: previewData.length
-    });
-    
-    // Call renderPreview() to display the processed data
+    if (consulta !== consultaImportacion || negocioId !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
+    if (error) throw error;
+    informeImportacion = data;
+    previewData = filas;
     renderPreview();
-    
   } catch (error) {
-    console.error('[ERP] ❌ Error processing Excel data:', error);
-    
-    // Check if error is a network failure
-    if (error.message && (error.message.includes('Failed to fetch') || error.message.includes('Network') || error.message.includes('network'))) {
-      showToast('⚠️ Error de conexión: Verifica tu conexión a internet y vuelve a intentar', 'error');
-    } else {
-      showToast('Error al procesar los datos del Excel: ' + error.message, 'error');
-    }
-    
-    // Reset preview data on error
-    previewData = [];
-  }
-}
-
-function renderPreview() {
-  console.log('[ERP] 🎨 Rendering preview...');
-  
-  // Validate previewData exists and is not empty
-  if (!previewData || previewData.length === 0) {
-    console.warn('[ERP] ⚠️  No preview data available');
-    const previewContainer = document.getElementById('excel-preview');
-    if (previewContainer) {
-      previewContainer.innerHTML = `
-        <div class="text-center py-12">
-          <div class="w-16 h-16 rounded-full bg-zinc-800 flex items-center justify-center mx-auto mb-4">
-            <i class="fa-solid fa-file-excel text-zinc-600 text-2xl"></i>
-          </div>
-          <p class="text-zinc-500 text-sm">No hay datos para previsualizar</p>
-        </div>
-      `;
-    }
-    return;
-  }
-  
-  // Calculate summary statistics
-  const countNuevas = previewData.filter(p => p.es_nuevo).length;
-  const countActualizadas = previewData.filter(p => !p.es_nuevo).length;
-  
-  // Calculate totalInversion: sum(precio_compra × cantidad) for all items
-  const totalInversion = previewData.reduce((sum, p) => {
-    return sum + (p.precio_compra * p.cantidad);
-  }, 0);
-  
-  // Calculate totalMargen: sum(margen × cantidad) for all items
-  const totalMargen = previewData.reduce((sum, p) => {
-    return sum + (p.margen * p.cantidad);
-  }, 0);
-  
-  // Format currency helper (declared before its first use: a const is not hoisted)
-  const formatCurrency = (value) => {
-    return value.toLocaleString('es-MX', {
-      style: 'currency',
-      currency: 'MXN',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    });
-  };
-  
-  console.log('[ERP] ✅ Preview ready - Summary Statistics:', {
-    newProducts: countNuevas,
-    updatedProducts: countActualizadas,
-    totalInvestment: formatCurrency(totalInversion),
-    totalMargin: formatCurrency(totalMargen),
-    roi: `${totalInversion > 0 ? ((totalMargen / totalInversion) * 100).toFixed(1) : 0}%`
-  });
-  
-  // Render summary card with 4 metrics
-  const summaryCardHTML = `
-    <div class="mb-6 p-6 rounded-xl" style="background: rgba(249, 115, 22, 0.1); border: 1px solid rgba(249, 115, 22, 0.3);">
-      <div class="flex items-center gap-3 mb-4">
-        <div class="w-12 h-12 rounded-xl bg-orange-500/20 flex items-center justify-center">
-          <i class="fa-solid fa-file-excel text-orange-400 text-xl"></i>
-        </div>
-        <div>
-          <h3 class="text-xl font-black text-white">Vista Previa de Importación</h3>
-          <p class="text-zinc-400 text-xs mt-1">Revisa los datos antes de confirmar</p>
-        </div>
-      </div>
-      
-      <!-- 4 Metrics Grid -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        
-        <!-- Metric 1: Piezas Nuevas -->
-        <div class="p-4 rounded-lg" style="background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.3);">
-          <div class="text-3xl font-black text-green-400">${countNuevas}</div>
-          <div class="text-xs text-zinc-400 uppercase tracking-wide mt-1">Piezas Nuevas</div>
-        </div>
-        
-        <!-- Metric 2: Piezas Actualizadas -->
-        <div class="p-4 rounded-lg" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3);">
-          <div class="text-3xl font-black text-blue-400">${countActualizadas}</div>
-          <div class="text-xs text-zinc-400 uppercase tracking-wide mt-1">Actualizadas</div>
-        </div>
-        
-        <!-- Metric 3: Inversión Total -->
-        <div class="p-4 rounded-lg" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.3);">
-          <div class="text-xl font-black text-amber-400">${formatCurrency(totalInversion)}</div>
-          <div class="text-xs text-zinc-400 uppercase tracking-wide mt-1">Inversión Total</div>
-        </div>
-        
-        <!-- Metric 4: Margen Total -->
-        <div class="p-4 rounded-lg" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.3);">
-          <div class="text-xl font-black text-purple-400">${formatCurrency(totalMargen)}</div>
-          <div class="text-xs text-zinc-400 uppercase tracking-wide mt-1">Margen Total</div>
-        </div>
-        
-      </div>
-    </div>
-  `;
-  
-  // Generate comparison table rows
-  const tableRowsHTML = previewData.map(item => {
-    // Determine badge class and text based on es_nuevo flag
-    const badgeClass = item.es_nuevo 
-      ? 'bg-green-500/20 text-green-400 border-green-500/30' 
-      : 'bg-blue-500/20 text-blue-400 border-blue-500/30';
-    const badgeText = item.es_nuevo ? 'NEW' : 'UPDATE';
-    const badgeIcon = item.es_nuevo ? 'fa-plus' : 'fa-arrow-up';
-    
-    // Show stock change: "old → new" or "0 → new" for new items
-    const stockDisplay = item.stock_change;
-    
-    // Determine margin color: red for negative, purple/green for positive
-    const margenColor = item.margen < 0 ? 'text-red-400' : 'text-purple-400';
-    const margenIcon = item.margen < 0 ? 'fa-triangle-exclamation' : 'fa-check-circle';
-    
-    return `
-      <tr class="border-b border-white/5 hover:bg-white/3 transition-colors">
-        
-        <!-- Badge Column -->
-        <td class="px-4 py-4">
-          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border ${badgeClass}">
-            <i class="fa-solid ${badgeIcon} text-xs"></i>
-            <span class="text-xs font-bold">${badgeText}</span>
-          </div>
-        </td>
-        
-        <!-- SKU Column -->
-        <td class="px-4 py-4">
-          <div class="font-mono text-sm font-bold text-white">${escapeHTML(item.sku || '')}</div>
-        </td>
-        
-        <!-- Nombre Column -->
-        <td class="px-4 py-4">
-          <div class="text-sm text-zinc-300 max-w-xs truncate" title="${escapeHTML(item.nombre || '')}">${escapeHTML(item.nombre || '')}</div>
-        </td>
-        
-        <!-- Stock (old→new) Column -->
-        <td class="px-4 py-4 text-center">
-          <div class="text-sm font-bold text-zinc-300">${stockDisplay}</div>
-        </td>
-        
-        <!-- Precio Compra Column -->
-        <td class="px-4 py-4 text-right">
-          <div class="text-sm font-bold text-amber-400">${formatCurrency(item.precio_compra)}</div>
-        </td>
-        
-        <!-- Precio Venta Column -->
-        <td class="px-4 py-4 text-right">
-          <div class="text-sm font-bold text-green-400">${formatCurrency(item.precio_venta)}</div>
-        </td>
-        
-        <!-- Margen Column (highlight negative in red) -->
-        <td class="px-4 py-4 text-right">
-          <div class="flex items-center justify-end gap-2">
-            <i class="fa-solid ${margenIcon} text-xs ${margenColor}"></i>
-            <span class="text-sm font-black ${margenColor}">${formatCurrency(item.margen)}</span>
-          </div>
-          <div class="text-xs text-zinc-500 mt-0.5">${item.margen_porcentaje.toFixed(1)}%</div>
-        </td>
-        
-      </tr>
-    `;
-  }).join('');
-  
-  // Render comparison table with all columns
-  const comparisonTableHTML = `
-    <div class="overflow-x-auto rounded-xl mb-6" style="background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.05);">
-      <table class="w-full">
-        <thead>
-          <tr class="border-b border-white/10" style="background: rgba(255, 255, 255, 0.03);">
-            <th class="px-4 py-3 text-left text-xs font-bold text-zinc-400 uppercase tracking-wider">Estado</th>
-            <th class="px-4 py-3 text-left text-xs font-bold text-zinc-400 uppercase tracking-wider">SKU</th>
-            <th class="px-4 py-3 text-left text-xs font-bold text-zinc-400 uppercase tracking-wider">Nombre</th>
-            <th class="px-4 py-3 text-center text-xs font-bold text-zinc-400 uppercase tracking-wider">Stock (old→new)</th>
-            <th class="px-4 py-3 text-right text-xs font-bold text-zinc-400 uppercase tracking-wider">Precio Compra</th>
-            <th class="px-4 py-3 text-right text-xs font-bold text-zinc-400 uppercase tracking-wider">Precio Venta</th>
-            <th class="px-4 py-3 text-right text-xs font-bold text-zinc-400 uppercase tracking-wider">Margen</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${tableRowsHTML}
-        </tbody>
-      </table>
-    </div>
-  `;
-  
-  // Render action buttons: "Cancelar" and "Confirmar Importación"
-  const actionButtonsHTML = `
-    <div class="flex justify-end gap-3">
-      <button onclick="window.ERPModule.cancelarImportacion()" 
-        class="btn-secondary px-6 py-3 rounded-xl text-sm font-bold hover:bg-white/5 transition-all">
-        <i class="fa-solid fa-times mr-2"></i>
-        Cancelar
-      </button>
-      <button onclick="window.ERPModule.confirmarImportacion()" 
-        class="btn-primary px-6 py-3 rounded-xl text-sm font-bold">
-        <i class="fa-solid fa-check mr-2"></i>
-        Confirmar Importación
-      </button>
-    </div>
-  `;
-  
-  // Combine all HTML sections
-  const previewHTML = summaryCardHTML + comparisonTableHTML + actionButtonsHTML;
-  
-  // Insert into excel-preview container
-  const previewContainer = document.getElementById('excel-preview');
-  if (previewContainer) {
-    previewContainer.innerHTML = previewHTML;
-    console.log('[ERP] ✅ Preview rendered successfully - Details:', {
-      totalRows: previewData.length,
-      newProducts: countNuevas,
-      updates: countActualizadas,
-      investment: formatCurrency(totalInversion)
-    });
-    showToast(`✅ Vista previa lista: ${countNuevas} nuevas, ${countActualizadas} actualizadas - Inversión: ${formatCurrency(totalInversion)}`, 'success');
-  } else {
-    console.error('[ERP] ❌ Preview container #excel-preview not found');
+    if (consulta !== consultaImportacion || negocioId !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
+    mostrarErrorImportacion(error);
+  } finally {
+    if (fileInputEvent?.target) fileInputEvent.target.value = '';
   }
 }
 
 export function cancelarImportacion() {
-  console.log('[ERP] ❌ Canceling import...');
-  
-  // Clear previewData array
+  if (importacionEnCurso) return;
+  consultaImportacion++;
   previewData = [];
-  
-  // Clear excel-preview container
-  const previewContainer = document.getElementById('excel-preview');
-  if (previewContainer) {
-    previewContainer.innerHTML = `
-      <div class="text-center py-12">
-        <div class="w-16 h-16 rounded-full bg-zinc-800 flex items-center justify-center mx-auto mb-4">
-          <i class="fa-solid fa-file-excel text-zinc-600 text-2xl"></i>
-        </div>
-        <p class="text-zinc-500 text-sm">Importación cancelada</p>
-        <p class="text-zinc-600 text-xs mt-2">Selecciona un archivo Excel para comenzar</p>
-      </div>
-    `;
-  }
-  
-  // Reset file input
-  const fileInput = document.getElementById('file-input-excel');
-  if (fileInput) {
-    fileInput.value = '';
-  }
-  
-  console.log('[ERP] ✅ Import canceled - Cleanup completed:', {
-    previewDataCleared: true,
-    fileInputReset: true
-  });
-  showToast('❌ Importación cancelada', 'info');
+  informeImportacion = null;
+  renderPreview();
+  const archivo = document.getElementById('file-input-excel');
+  if (archivo) archivo.value = '';
+}
+
+export function descargarInformeImportacion() {
+  if (!informeImportacion) return;
+  const blob = new Blob([csvInformeImportacion(informeImportacion)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = `importacion-excel-${informeImportacion.lote_id ?? 'validacion'}.csv`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export async function confirmarImportacion() {
-  const negocioActivo = requerirNegocioERP();
-  if (negocioActivo === null) return;
-  console.log('[ERP] ✅ Confirming import...');
-  
-  // Verify role permissions (empleado or admin_refaccionaria only)
-  if (currentRole !== 'empleado' && currentRole !== 'admin_refaccionaria' && currentRole !== 'superadmin') {
-    console.warn('[ERP] ⚠️  Unauthorized access attempt to confirmarImportacion');
+  if (importacionEnCurso) return;
+  const negocioId = requerirNegocioERP();
+  if (negocioId === null || !currentUser?.id) return;
+  if (!['empleado', 'admin_refaccionaria', 'superadmin'].includes(currentRole)) {
     showToast('No tienes permisos para acceder al ERP', 'warning');
     return;
   }
-  
-  // Validate that previewData exists and is not empty
-  if (!previewData || previewData.length === 0) {
-    console.warn('[ERP] ⚠️  No import data to confirm');
-    showToast('No hay datos para importar', 'warning');
-    return;
-  }
-  
-  // Verify user authentication
-  if (!currentUser || !currentUser.id) {
-    console.error('[ERP] ❌ User not authenticated');
-    showToast('Error: Usuario no autenticado', 'error');
-    return;
-  }
-  
-  // Find and disable the confirm button with loading state
-  const btnConfirmar = document.querySelector('button[onclick="window.ERPModule.confirmarImportacion()"]');
-  
+  if (!previewData.length || informeImportacion?.modo !== 'validar' || !informeImportacion.ok) return;
+  const usuarioId = currentUser.id;
+  const consulta = consultaImportacion;
+  importacionEnCurso = true;
   escriturasERP++;
+  renderPreview();
   try {
-    // Disable confirm button and show loading state
-    if (btnConfirmar) {
-      btnConfirmar.disabled = true;
-      btnConfirmar.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>Importando...';
-    }
-    
-    console.log(`[ERP] 📦 Starting import of ${previewData.length} items...`);
-    
-    // Initialize counters for batch summary
-    let piezasNuevas = 0;
-    let piezasActualizadas = 0;
-    let inversionTotal = 0;
-    let erroresCount = 0;
-    
-    // Iterate through previewData array
-    for (let i = 0; i < previewData.length; i++) {
-      const item = previewData[i];
-      console.log(`[ERP] Processing item ${i + 1}/${previewData.length}: ${item.sku} (${item.es_nuevo ? 'NEW' : 'UPDATE'})`);
-      
-      try {
-        if (item.es_nuevo) {
-          // ── NEW PRODUCT FLOW ──────────────────────
-          console.log(`[ERP] 🆕 Inserting new product: ${item.sku}`);
-          
-          // INSERT into productos table with all fields
-          const { data: newProduct, error: productInsertError } = await supabaseClient
-            .from('productos')
-            .insert([{
-              refaccionaria_id: negocioActivo,
-              numero_parte: item.sku,
-              nombre: item.nombre,
-              marca_pieza: item.marca_pieza,
-              categoria_id: item.categoria_id,
-              marca_vehiculo: item.marca_vehiculo,
-              modelo_vehiculo: item.modelo_vehiculo,
-              anos_compatible: item.anos_compatible,
-              precio: item.precio_venta,
-              stock: item.cantidad,
-              imagen_url: item.imagen_url || null,
-              descripcion: item.descripcion || null,
-              activo: true
-            }])
-            .select()
-            .single();
-          
-          if (productInsertError) {
-            console.error(`[ERP] ❌ Error inserting product ${item.sku}:`, productInsertError);
-            throw productInsertError;
-          }
-          
-          console.log(`[ERP] ✅ Product inserted with ID: ${newProduct.id}`);
-          
-          // INSERT into productos_costos table with producto_id and precio_compra
-          const { error: costInsertError } = await supabaseClient
-            .from('productos_costos')
-            .insert([{
-              producto_id: newProduct.id,
-              precio_compra_mayorista: item.precio_compra
-            }]);
-          
-          if (costInsertError) {
-            console.error(`[ERP] ❌ Error inserting cost for product ${item.sku}:`, costInsertError);
-            throw costInsertError;
-          }
-          
-          console.log(`[ERP] ✅ Cost record inserted for product ID: ${newProduct.id}`);
-          
-          // INSERT into movimientos_inventario with tipo='entrada_compra'
-          const { error: movimientoInsertError } = await supabaseClient
-            .from('movimientos_inventario')
-            .insert([{
-              producto_id: newProduct.id,
-              tipo_movimiento: 'entrada_compra',
-              cantidad: item.cantidad,
-              precio_unitario: item.precio_compra,
-              usuario_id: currentUser.id,
-              notas: `Importación Excel - Producto Nuevo: ${item.sku}`
-            }]);
-          
-          if (movimientoInsertError) {
-            console.error(`[ERP] ⚠️  Warning: Could not log movement for ${item.sku}:`, movimientoInsertError);
-            // Continue even if movement logging fails
-          } else {
-            console.log(`[ERP] ✅ Movement logged for product ID: ${newProduct.id}`);
-          }
-          
-          // Update counters
-          piezasNuevas++;
-          inversionTotal += item.precio_compra * item.cantidad;
-          
-        } else {
-          // ── UPDATE PRODUCT FLOW ──────────────────
-          console.log(`[ERP] 🔄 Updating existing product: ${item.sku} (ID: ${item.producto_id})`);
-          
-          // UPDATE productos table: set stock=stock_nuevo and precio=precio_venta.
-          // The paired columns get the same values: trg_sync_productos does not
-          // sync them on UPDATE and would revert stock when only stock is set to 0.
-          const { error: productUpdateError } = await supabaseClient
-            .from('productos')
-            .update({
-              stock: item.stock_nuevo,
-              stock_actual: item.stock_nuevo,
-              precio: item.precio_venta,
-              precio_venta_publico: item.precio_venta
-            })
-            .eq('id', item.producto_id)
-            .eq('refaccionaria_id', negocioActivo)
-            .select('id').single();
-          
-          if (productUpdateError) {
-            console.error(`[ERP] ❌ Error updating product ${item.sku}:`, productUpdateError);
-            throw productUpdateError;
-          }
-          
-          console.log(`[ERP] ✅ Product updated: stock=${item.stock_nuevo}, precio=${item.precio_venta}`);
-          
-          // UPSERT productos_costos table with onConflict='producto_id'
-          const { error: costUpsertError } = await supabaseClient
-            .from('productos_costos')
-            .upsert({
-              producto_id: item.producto_id,
-              precio_compra_mayorista: item.precio_compra
-            }, { onConflict: 'producto_id' });
-          
-          if (costUpsertError) {
-            console.error(`[ERP] ❌ Error upserting cost for product ${item.sku}:`, costUpsertError);
-            throw costUpsertError;
-          }
-          
-          console.log(`[ERP] ✅ Cost record upserted for product ID: ${item.producto_id}`);
-          
-          // INSERT into movimientos_inventario with tipo='entrada_compra'
-          const { error: movimientoInsertError } = await supabaseClient
-            .from('movimientos_inventario')
-            .insert([{
-              producto_id: item.producto_id,
-              tipo_movimiento: 'entrada_compra',
-              cantidad: item.cantidad,
-              precio_unitario: item.precio_compra,
-              usuario_id: currentUser.id,
-              notas: `Importación Excel - Actualización Stock: ${item.sku} (${item.stock_actual} → ${item.stock_nuevo})`
-            }]);
-          
-          if (movimientoInsertError) {
-            console.error(`[ERP] ⚠️  Warning: Could not log movement for ${item.sku}:`, movimientoInsertError);
-            // Continue even if movement logging fails
-          } else {
-            console.log(`[ERP] ✅ Movement logged for product ID: ${item.producto_id}`);
-          }
-          
-          // Update counters
-          piezasActualizadas++;
-          inversionTotal += item.precio_compra * item.cantidad;
-        }
-        
-      } catch (itemError) {
-        console.error(`[ERP] ❌ Error processing item ${item.sku}:`, itemError);
-        erroresCount++;
-        // Continue processing remaining items
-      }
-    }
-    
-    // After all operations: INSERT into lotes_importacion_excel with batch summary
-    console.log('[ERP] 📝 Recording batch summary in lotes_importacion_excel...');
-    
-    const nombreArchivo = `importacion_${Date.now()}.xlsx`;
-    const { error: loteInsertError } = await supabaseClient
-      .from('lotes_importacion_excel')
-      .insert([{
-        refaccionaria_id: negocioActivo,
-        nombre_archivo: nombreArchivo,
-        usuario_id: currentUser.id,
-        piezas_nuevas: piezasNuevas,
-        piezas_actualizadas: piezasActualizadas,
-        inversion_total: inversionTotal
-      }]);
-    
-    if (loteInsertError) {
-      console.error('[ERP] ⚠️  Warning: Could not record batch summary:', loteInsertError);
-      // Continue even if batch logging fails
-    } else {
-      console.log('[ERP] ✅ Batch summary recorded successfully');
-    }
-    
-    // Show success toast with statistics
-    const successMessage = erroresCount === 0
-      ? `✅ Importación completada: ${piezasNuevas} nuevas, ${piezasActualizadas} actualizadas`
-      : `⚠️ Importación con ${erroresCount} errores: ${piezasNuevas} nuevas, ${piezasActualizadas} actualizadas`;
-    
-    showToast(successMessage, erroresCount === 0 ? 'success' : 'warning');
-    
-    console.log('[ERP] ✅ Import completed successfully - Final Statistics:', {
-      newProducts: piezasNuevas,
-      updatedProducts: piezasActualizadas,
-      totalProcessed: piezasNuevas + piezasActualizadas,
-      totalInvestment: `$${inversionTotal.toFixed(2)}`,
-      errors: erroresCount,
-      successRate: `${(((piezasNuevas + piezasActualizadas) / previewData.length) * 100).toFixed(1)}%`
+    const { data, error } = await supabaseClient.rpc('negocio_importar_inventario', {
+      p_refaccionaria_id: negocioId, p_filas: previewData, p_modo: 'aplicar',
     });
-    
-    // Clear preview data
+    if (consulta !== consultaImportacion || negocioId !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
+    if (error) throw error;
+    informeImportacion = data;
     previewData = [];
-    
-    // Clear preview container
-    const previewContainer = document.getElementById('excel-preview');
-    if (previewContainer) {
-      previewContainer.innerHTML = `
-        <div class="text-center py-12">
-          <div class="w-16 h-16 rounded-full bg-green-500/20 flex items-center justify-center mx-auto mb-4">
-            <i class="fa-solid fa-circle-check text-green-400 text-2xl"></i>
-          </div>
-          <p class="text-green-400 font-bold text-lg">Importación Completada</p>
-          <p class="text-zinc-500 text-sm mt-2">${piezasNuevas} nuevas, ${piezasActualizadas} actualizadas</p>
-        </div>
-      `;
+    renderPreview();
+    if (data.ok) {
+      showToast(`Importación completada · Lote ${data.lote_id}`, 'success');
+      // Un fallo al refrescar las vistas no oculta ni invalida el informe aplicado.
+      const refrescos = await Promise.allSettled([loadDashboard(), loadInventoryTable(), window.cargarProductos?.()]);
+      if (refrescos.some(r => r.status === 'rejected')) showToast('Importación aplicada; actualiza las vistas para ver los cambios', 'warning');
     }
-    
-    // Reset file input
-    const fileInput = document.getElementById('file-input-excel');
-    if (fileInput) {
-      fileInput.value = '';
-    }
-    
-    // Reload dashboard, inventory table, and public catalog
-    console.log('[ERP] 🔄 Reloading all views...');
-    
-    // Reload dashboard
-    await loadDashboard();
-    
-    // Reload inventory table
-    await loadInventoryTable();
-    
-    // Reload public catalog (if function exists in app.js)
-    if (window.cargarProductos && typeof window.cargarProductos === 'function') {
-      await window.cargarProductos();
-      console.log('[ERP] ✅ Public catalog reloaded');
-    } else {
-      console.log('[ERP] ⚠️  cargarProductos() not available, skipping public catalog reload');
-    }
-    
-    console.log('[ERP] ✅ All views reloaded successfully');
-    
   } catch (error) {
-    console.error('[ERP] ❌ Error during import confirmation:', error);
-    
-    // Check if error is a network failure
-    if (error.message && (error.message.includes('Failed to fetch') || error.message.includes('Network') || error.message.includes('network'))) {
-      showToast('⚠️ Error de conexión: Verifica tu conexión a internet y vuelve a intentar la importación', 'error');
-    } else {
-      showToast('Error al confirmar importación: ' + error.message, 'error');
-    }
-    
-    // Re-enable button on error
-    if (btnConfirmar) {
-      btnConfirmar.disabled = false;
-      btnConfirmar.innerHTML = '<i class="fa-solid fa-check mr-2"></i>Confirmar Importación';
-    }
+    if (consulta !== consultaImportacion || negocioId !== requerirNegocioERP() || usuarioId !== currentUser?.id) return;
+    previewData = [];
+    informeImportacion = null;
+    mostrarErrorImportacion(error);
   } finally {
+    importacionEnCurso = false;
     escriturasERP--;
   }
 }

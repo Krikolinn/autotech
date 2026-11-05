@@ -64,8 +64,8 @@ const cadenas = [...fuente.matchAll(/\.from\('(productos|lotes_importacion_excel
 
 test('contrato: todas las altas de productos y lotes incluyen negocio explícito', () => {
   const altas = cadenas.filter(([, , cadena]) => /\.insert\(/.test(cadena));
-  assert.equal(altas.filter(([ , tabla]) => tabla === 'productos').length, 2);
-  assert.equal(altas.filter(([ , tabla]) => tabla === 'lotes_importacion_excel').length, 1);
+  assert.equal(altas.filter(([ , tabla]) => tabla === 'productos').length, 1);
+  assert.equal(altas.filter(([ , tabla]) => tabla === 'lotes_importacion_excel').length, 0);
   for (const [consulta, tabla] of altas) {
     assert.match(consulta, /\.insert\(\[\{\s*refaccionaria_id:\s*negocioActivo\s*,/, tabla);
   }
@@ -73,8 +73,8 @@ test('contrato: todas las altas de productos y lotes incluyen negocio explícito
 
 test('contrato: cada lectura, update y delete de productos filtra por negocio', () => {
   const productos = cadenas.filter(([, tabla, cadena]) => tabla === 'productos' && !/\.insert\(/.test(cadena));
-  assert.equal(productos.filter(([, , cadena]) => /^\s*\.select\(/.test(cadena)).length, 3);
-  assert.equal(productos.filter(([, , cadena]) => /\.update\(/.test(cadena)).length, 3);
+  assert.equal(productos.filter(([, , cadena]) => /^\s*\.select\(/.test(cadena)).length, 2);
+  assert.equal(productos.filter(([, , cadena]) => /\.update\(/.test(cadena)).length, 2);
   for (const [consulta] of productos) {
     assert.match(consulta, /\.eq\('refaccionaria_id',\s*negocioActivo\)/);
     if (/\.(?:update|delete)\(/.test(consulta)) assert.match(consulta, /\.eq\('id',/);

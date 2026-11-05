@@ -387,7 +387,7 @@ test('ventas ERP: cambiar de pestaña activa ventas y carga negocios antes de co
 test('ventas ERP: limpiar el negocio borra resultados e invalida consultas pendientes', async () => {
   let resolver;
   const a = arnesVentas({ consultar: () => new Promise(resolve => { resolver = resolve; }) });
-  Object.assign(a.contexto, { consultaHorarioERP: 0, consultaPedidosERP: 0, consultaPersonalERP: 0, busquedaPersonalERP: 0, consultaAltasERP: 0, altasERP: [], cargandoAltasERP: false });
+  Object.assign(a.contexto, { consultaImportacion: 0, informeImportacion: null, consultaHorarioERP: 0, consultaPedidosERP: 0, consultaPersonalERP: 0, busquedaPersonalERP: 0, consultaAltasERP: 0, altasERP: [], cargandoAltasERP: false });
   a.contexto.cerrarModalEdicion = () => {};
   const fuente = navegador.slice(navegador.indexOf('function limpiarDatosNegocioERP()'), navegador.indexOf('function mostrarNegocioERP()'));
   runInNewContext(fuente, a.contexto);

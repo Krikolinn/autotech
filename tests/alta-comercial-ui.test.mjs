@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import * as core from '../alta-comercial-core.js';
+import * as excel from '../inventory-excel-core.js';
 import * as logistica from '../logistics-core.js';
 import * as negocios from '../erp-negocio-core.js';
 import * as horarios from '../erp-horario-core.js';
@@ -123,7 +124,7 @@ function navegador(modulo = 'logistics-ecosystem.js') {
     localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
     confirm(mensaje) { dialogos.push(['confirm', mensaje]); return true; }, prompt(mensaje) { dialogos.push(['prompt', mensaje]); return 'Motivo operativo'; },
     dependencias: {
-      './app.js': { supabaseClient: cliente, showToast: (...args) => toasts.push(args) }, './alta-comercial-core.js': core,
+      './app.js': { supabaseClient: cliente, showToast: (...args) => toasts.push(args) }, './alta-comercial-core.js': core, './inventory-excel-core.js': excel,
       './logistics-core.js': logistica, './erp-negocio-core.js': negocios, './erp-horario-core.js': horarios, './erp-administracion-core.js': administracion,
       './config-publica.js': { CONFIG_MAPAS: {} }, './ui-motion.js': { abrirDialogo() {}, cerrarDialogo() {}, registrarCierreConEscape() {} },
     },
