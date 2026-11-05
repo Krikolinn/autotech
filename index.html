@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AutoTech Pro - Refacciones Automotrices</title>
+  <script src="invitacion-inicial.js"></script>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -52,6 +53,11 @@
 </head>
 <body class="text-slate-100 min-h-screen flex flex-col font-sans" style="background:#080a0f;">
   <a href="#catalogo" class="enlace-saltar">Saltar al catálogo</a>
+  <aside id="invitacion-aviso" class="glass-card p-4" aria-label="Invitación al equipo" hidden>
+    <p id="invitacion-resultado" role="status"></p>
+    <button id="invitacion-continuar" type="button" class="btn-primary px-3 py-2 rounded-xl">Iniciar sesión / Continuar invitación</button>
+    <button id="invitacion-descartar" type="button" class="btn-secondary px-3 py-2 rounded-xl">Descartar</button>
+  </aside>
   <!-- Modo demostración: lo enciende configuracion_publica.modo_demo (app.js). No se puede cerrar. -->
   <div id="banner-modo-demo" class="banner-demo hidden" role="status">
     <strong>MODO DEMOSTRACIÓN</strong> · Negocios, productos, precios y reseñas marcados «DEMO» son ficticios. Los pedidos de demostración no se surten ni se cobran.
@@ -428,6 +434,7 @@
       <label for="servicios-establecimiento">Establecimiento</label>
       <select id="servicios-establecimiento" class="search-input w-full px-3 py-2 rounded-xl"></select>
       <div id="servicios-preparacion" aria-live="polite"></div>
+      <section id="servicios-equipo" aria-label="Equipo del establecimiento" aria-live="polite"></section>
       <form id="servicios-disponibilidad" class="servicios-formulario" data-servicios-operacion>
         <label for="servicios-disponible">Declarar disponibilidad</label>
         <select id="servicios-disponible" class="search-input px-3 py-2 rounded-xl"><option value="disponible">Disponible</option><option value="no_disponible">No disponible</option></select>
@@ -1460,6 +1467,7 @@
         <button id="erp-tab-btn-pedidos" class="erp-tab" onclick="window.ERPModule?.switchERPTab('pedidos')">Pedidos</button>
         <button id="erp-tab-btn-ventas" class="erp-tab" onclick="window.ERPModule?.switchERPTab('ventas')">Ventas y comisiones</button>
         <button id="erp-tab-btn-horario" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('horario')">Horario</button>
+        <button id="erp-tab-btn-equipo" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('equipo')">Equipo</button>
         <button id="erp-tab-btn-personal" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
         <button id="erp-tab-btn-altas" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('altas')">Altas comerciales</button>
       </div>
@@ -1499,6 +1507,9 @@
         <div id="erp-horario-editor" aria-live="polite"></div>
       </div>
 
+      <div id="erp-tab-equipo" class="erp-tab-content hidden">
+        <div id="erp-equipo" aria-live="polite"></div>
+      </div>
       <div id="erp-tab-personal" class="erp-tab-content hidden">
         <div class="flex gap-3 flex-wrap items-end mb-4">
           <div><label for="erp-personal-correo" class="block text-sm">Correo del usuario</label>
@@ -1765,6 +1776,7 @@
       ['ProfileModule', './customer-profile.js'],
       ['ERPModule', './inventory-excel.js'],
       ['PublicacionModule', './negocio-publicacion.js'],
+      ['EquipoModule', './equipo-personal.js'],
       ['LogisticsModule', './logistics-ecosystem.js'],
       ['ServiciosModule', './servicios-solicitud.js'],
       ['AvisosModule', './avisos.js'],

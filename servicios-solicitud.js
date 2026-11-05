@@ -133,7 +133,7 @@ async function cargarPersonal() {
   const version = versionSesion;
   const idUsuario = usuario.id;
   const { data, error } = await supabaseClient.from('personal_establecimiento')
-    .select('establecimiento_id, establecimientos_servicio(id,nombre)').eq('usuario_id', idUsuario).eq('activo', true);
+    .select('establecimiento_id, rol_negocio, establecimientos_servicio(id,nombre)').eq('usuario_id', idUsuario).eq('activo', true);
   if (version !== versionSesion || consulta !== consultaPersonal || noActivado) return;
   // El rol se consulta después de la lectura para recoger el binding vivo de auth.js.
   const rol = rolSesion();
@@ -146,7 +146,7 @@ async function cargarPersonal() {
     lista = respuesta.data ?? [];
   } else {
     if (error) throw error;
-    lista = (data ?? []).map(f => ({ id: f.establecimiento_id, nombre: f.establecimientos_servicio?.nombre ?? `Establecimiento ${f.establecimiento_id}` }));
+    lista = (data ?? []).map(f => ({ id: f.establecimiento_id, rol_negocio: f.rol_negocio, nombre: f.establecimientos_servicio?.nombre ?? `Establecimiento ${f.establecimiento_id}` }));
   }
   if (version !== versionSesion || consulta !== consultaPersonal || noActivado) return;
   establecimientos = lista.filter((e, i) => lista.findIndex(x => String(x.id) === String(e.id)) === i);
@@ -166,6 +166,8 @@ export async function actualizarBandeja(datosAvisos) {
   const version = versionSesion;
   const id = establecimientoId();
   window.PublicacionModule?.cargarPreparacionNegocio('servicios-preparacion', 'establecimiento', id);
+  window.EquipoModule?.cargarEquipo('servicios-equipo', 'establecimiento', id,
+    rolSesion() === 'superadmin' || establecimientos.some(e => String(e.id) === id && e.rol_negocio === 'admin'));
   if (!id || !establecimientos.some(e => String(e.id) === id)) return;
   const consulta = ++consultaBandeja;
   const datos = Array.isArray(datosAvisos)
@@ -193,6 +195,7 @@ async function cambiarSesion(nuevoUsuario, forzar = false) {
   el('servicios-bandeja').replaceChildren();
   el('servicios-establecimiento').replaceChildren();
   window.PublicacionModule?.cargarPreparacionNegocio('servicios-preparacion', 'establecimiento', null);
+  window.EquipoModule?.limpiarEquipo('servicios-equipo');
   el('servicios-panel').hidden = true;
   cerrarPanel();
   ponerResultado('servicios-resultado', '');
@@ -397,3 +400,6 @@ export async function inicializarServicios() {
 }
 if (window.__modulosListos) inicializarServicios();
 else window.addEventListener('autotech:modulos-listos', () => { inicializarServicios(); }, { once: true });
+window.addEventListener('autotech:equipo', () => {
+  if (usuario && !noActivado) cargarPersonal().then(() => actualizarBandeja()).catch(error => fallo(error, 'servicios-proveedor-resultado'));
+});

@@ -62,6 +62,7 @@ let cargandoAltasERP = false;
 const AVISO_NEGOCIO_ERP = 'Tu cuenta no está asignada a ninguna refaccionaria. Pide a AutoTech que te asigne.';
 
 function limpiarDatosNegocioERP() {
+  globalThis.window?.EquipoModule?.limpiarEquipo('erp-equipo');
   consultaHorarioERP++;
   estadoHorarioERP = null;
   horarioDisponibleERP = false;
@@ -91,6 +92,11 @@ function mostrarNegocioERP() {
   globalThis.window?.PublicacionModule?.cargarPreparacionNegocio('erp-preparacion', 'refaccionaria', negocioActivo);
   const superadmin = currentRole === 'superadmin';
   document.getElementById('erp-tab-btn-horario')?.classList.toggle('hidden', !puedeEditarHorarioERP());
+  document.getElementById('erp-tab-btn-equipo')?.classList.toggle('hidden', !puedeEditarHorarioERP());
+  if (!puedeEditarHorarioERP()) {
+    document.getElementById('erp-tab-equipo')?.classList.add('hidden');
+    globalThis.window?.EquipoModule?.limpiarEquipo('erp-equipo');
+  }
   if (!puedeEditarHorarioERP()) document.getElementById('erp-tab-horario')?.classList.add('hidden');
   document.getElementById('erp-tab-btn-personal')?.classList.toggle('hidden', !superadmin);
   document.getElementById('erp-tab-btn-altas')?.classList.toggle('hidden', !superadmin);
@@ -227,7 +233,7 @@ function restaurarBotonGuardarEdicion() {
 // ── PUBLIC API ─────────────────────────────
 // Tab Management
 export async function switchERPTab(tabName, cargar = true) {
-  if (tabName === 'horario') {
+  if (tabName === 'horario' || tabName === 'equipo') {
     await cargarNegociosERP();
     if (!puedeEditarHorarioERP()) return;
   }
@@ -237,7 +243,7 @@ export async function switchERPTab(tabName, cargar = true) {
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
-  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'horario'];
+  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'horario', 'equipo'];
   tabContents.forEach(tab => {
     const content = document.getElementById(`erp-tab-${tab}`);
     if (content) {
@@ -246,7 +252,7 @@ export async function switchERPTab(tabName, cargar = true) {
   });
   
   // Remove active class from all tab buttons
-  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'horario'];
+  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'horario', 'equipo'];
   tabButtons.forEach(tab => {
     const btn = document.getElementById(`erp-tab-btn-${tab}`);
     if (btn) {
@@ -276,6 +282,7 @@ export async function switchERPTab(tabName, cargar = true) {
   if (tabName === 'inventory') await loadInventoryTable();
   else if (tabName === 'dashboard') await loadDashboard();
   else if (tabName === 'horario') await cargarHorarioERP();
+  else if (tabName === 'equipo') await globalThis.window?.EquipoModule?.cargarEquipo('erp-equipo', 'refaccionaria', negocioActivo, puedeEditarHorarioERP());
   else if (tabName === 'pedidos') {
     await cargarNegociosERP();
     await cargarBandejaPedidosERP();
@@ -644,6 +651,8 @@ async function manejarAccionAltaERP(event) {
 
 // Invalida también si la misma cuenta pierde el rol, o sale y vuelve durante una consulta.
 if (typeof window.addEventListener === 'function') window.addEventListener('autotech:sesion', () => {
+  document.getElementById('erp-tab-btn-equipo')?.classList.add('hidden');
+  document.getElementById('erp-tab-equipo')?.classList.add('hidden');
   erpAbiertoParaAvisos = false;
   generacionAltasERP++;
   consultaAltasERP++;
@@ -656,6 +665,11 @@ if (typeof window.addEventListener === 'function') window.addEventListener('auto
   document.getElementById('erp-tab-btn-altas')?.classList.toggle('hidden', currentRole !== 'superadmin');
   document.getElementById('erp-tab-altas')?.classList.add('hidden');
   bloquearAltasERP();
+});
+
+if (typeof window.addEventListener === 'function') window.addEventListener('autotech:equipo', async () => {
+  await cargarNegociosERP();
+  if (pestañaActivaERP === 'equipo' && !puedeEditarHorarioERP()) await switchERPTab('dashboard');
 });
 
 export async function cargarPersonalERP() {
