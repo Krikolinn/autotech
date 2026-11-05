@@ -12,6 +12,7 @@ DROP FUNCTION public.notificaciones_registrar_intento(bigint,text,text,text,text
 DROP FUNCTION public.notificaciones_evento_proveedor(text,text,text);
 DROP FUNCTION public.admin_configurar_canal_notificacion(text,boolean,text);
 DROP FUNCTION public.admin_configurar_limites_notificacion(text,integer,integer);
+DROP FUNCTION public.admin_resumen_notificaciones();
 DROP FUNCTION public.mis_notificaciones(integer,boolean);
 DROP FUNCTION public.marcar_notificaciones_leidas(bigint[]);
 DROP FUNCTION public.negocio_resumen_pendientes(text,bigint);

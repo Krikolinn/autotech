@@ -504,6 +504,16 @@ prueba('un fallo al registrar avisos nunca bloquea checkout ni auxilio vial',()=
   } finally { sql('ALTER TABLE public.notificaciones DROP CONSTRAINT prueba_falla;'); }
 });
 
+prueba('supervisión del superadmin: solo conteos agregados; nadie más la consulta',()=>{
+  checkout();
+  for (const n of ['admin','cliente']) assert.equal(pg.ejecutar('SELECT public.admin_resumen_notificaciones();',{rol:'authenticated',usuario:usuarios[n]}).ok,false);
+  assert.equal(pg.ejecutar('SELECT public.admin_resumen_notificaciones();',{rol:'anon'}).ok,false);
+  const r=json('SELECT public.admin_resumen_notificaciones();','superadmin');
+  assert.ok(r.por_estado.some(x=>x.evento==='pedido_nuevo' && x.canal==='app' && x.total>0));
+  const texto=JSON.stringify(r);
+  for (const prohibido of ['destinatario','"datos"','"correo":','@','token','latitud']) assert.ok(!texto.includes(prohibido), prohibido);
+});
+
 prueba('lease vencido vuelve a reclamarse; resultado de lease anterior no altera al nuevo worker',()=>{
   correo(); checkout(); const n=reclamar(1)[0];
   sql(`UPDATE public.notificaciones SET bloqueada_hasta=now()-interval '1 second' WHERE id=${n.id};`);

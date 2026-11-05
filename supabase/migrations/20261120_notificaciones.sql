@@ -456,6 +456,21 @@ BEGIN
 END;
 $$;
 
+-- Supervisión: solo conteos agregados, nunca contenido ni destinatarios.
+CREATE FUNCTION public.admin_resumen_notificaciones()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT privado.es_superadmin() THEN RAISE EXCEPTION 'Solo superadmin' USING ERRCODE='42501'; END IF;
+  RETURN jsonb_build_object(
+    'canales',(SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.canal),'[]') FROM public.notificaciones_canales c),
+    'por_estado',(SELECT coalesce(jsonb_agg(jsonb_build_object('canal',canal,'evento',evento,'estado',estado,
+      'motivo',motivo_descarte,'total',total) ORDER BY canal,evento,estado),'[]')
+      FROM (SELECT canal,evento,estado,motivo_descarte,count(*) total FROM public.notificaciones
+        GROUP BY canal,evento,estado,motivo_descarte) x),
+    'intentos_24h',(SELECT count(*) FROM public.notificaciones_intentos WHERE ocurrido_en>clock_timestamp()-interval '24 hours'));
+END;
+$$;
+
 CREATE FUNCTION public.notificaciones_reclamar(p_canal text,p_limite integer,p_lease_segundos integer)
 RETURNS TABLE(id bigint,evento text,datos jsonb,clave_idempotencia text,correo text,reclamo_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -614,6 +629,8 @@ GRANT EXECUTE ON FUNCTION public.notificaciones_reclamar(text,integer,integer),
   public.notificaciones_evento_proveedor(text,text,text),
   public.notificaciones_generar_recordatorios() TO service_role;
 REVOKE ALL ON FUNCTION public.admin_configurar_limites_notificacion(text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.admin_resumen_notificaciones() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.admin_resumen_notificaciones() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_configurar_limites_notificacion(text,integer,integer) TO authenticated;
 REVOKE ALL ON FUNCTION public.admin_configurar_canal_notificacion(text,boolean,text),public.mis_notificaciones(integer,boolean),
   public.marcar_notificaciones_leidas(bigint[]),public.negocio_resumen_pendientes(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
