@@ -9,7 +9,7 @@
    el negocio se renombra después.
    ============================================ */
 
-import { escapeHTML, formatearMXN, precioConIva } from './logistics-core.js';
+import { escapeHTML, formatearMXN, precioConIva, argumentoInline } from './logistics-core.js';
 
 const MODALIDADES = Object.freeze({
   recoger_tienda: 'Recoger en mostrador',
@@ -62,6 +62,16 @@ export function modeloComprobante({ pedido, subOrdenes = [], items = [] }) {
         }));
       return {
         tipo: esServicio ? 'servicio' : 'refacciones',
+        ...(!esServicio ? {
+          subOrdenId: s.id,
+          estado: s.estado ?? 'Pendiente',
+          expiraEn: s.expira_en ?? null,
+          entregadaEn: s.entregada_en ?? null,
+          acciones: {
+            puedeVerCodigo: ['Confirmada', 'Lista para recoger', 'En ruta'].includes(s.estado),
+            puedeCancelar: ['Pendiente', 'Confirmada'].includes(s.estado),
+          },
+        } : {}),
         rol: esServicio ? 'Proveedor' : 'Vendedor',
         titulo,
         modalidad: MODALIDADES[s.modalidad_entrega] ?? String(s.modalidad_entrega ?? ''),
@@ -106,6 +116,13 @@ export function htmlComprobante(m) {
     <section class="comprobante__grupo">
       <h4>${escapeHTML(g.rol)}: ${escapeHTML(g.titulo)}</h4>
       <p class="comprobante__meta">${escapeHTML(g.modalidad)}${g.destino ? ` · ${escapeHTML(g.destino)}` : ''}${g.distanciaKm !== null ? ` · ${escapeHTML(g.distanciaKm)} km` : ''}</p>
+      ${g.tipo === 'refacciones' ? `
+        ${fila('Estado', g.estado)}
+        ${g.acciones.puedeVerCodigo ? `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.AuthModule?.verCodigoEntrega(${argumentoInline(g.subOrdenId)})">Ver código de entrega</button>
+          <p>Muestra este código al recibir o recoger tu pedido. Pagas directamente al negocio.</p>` : ''}
+        <div id="codigo-entrega-${escapeHTML(g.subOrdenId)}"></div>
+        ${g.acciones.puedeCancelar ? `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.AuthModule?.cancelarSubordenCliente(${argumentoInline(g.subOrdenId)})">Cancelar esta parte del pedido</button>` : ''}
+      ` : ''}
       <table class="comprobante__tabla">
         <thead><tr><th scope="col">Concepto</th><th scope="col">Cant.</th><th scope="col">Precio unitario</th><th scope="col">Importe</th></tr></thead>
         <tbody>${g.lineas.map((l) => `<tr>

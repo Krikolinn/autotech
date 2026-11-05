@@ -48,3 +48,23 @@ anteriores, el default de negocio 1 y el trigger de rol original; retira el acce
 volver también el rol: `UPDATE public.profiles SET rol = 'empleado' WHERE id = '<id verificado>';`.
 Si se revierte, el ERP nuevo del repositorio mostrará el aviso de «sin asignación» para el personal (falla cerrado), así que
 habría que volver también el frontend al commit `f3047d5` o reintentar la activación.
+
+---
+
+# Fase 2 (separada, requiere OTRA autorización): RES-1/2/3 + COM-1
+
+Se activa solo después de la fase 1 (permisos) y de verificarla. Migraciones: `20261106_comisiones.sql` →
+`20261106_reservas_y_estados.sql`. El frontend correspondiente (acciones en la bandeja, estado/código/cancelación en el
+comprobante) ya está en el repositorio.
+
+- Compatibilidad verificada (2026-11-05, solo lectura): producción tiene 0 pedidos y 0 sub-órdenes, así que no hay pedidos
+  históricos sin reservas ni stock en tránsito.
+- Efecto: desde la activación, el checkout APARTA stock (no lo vende); la venta (`salida_venta`) se registra al entregar con el
+  código. Ventana de reserva provisional 24 h (`configuracion_publica.reserva_horas`, 📋). La expiración automática requiere
+  programar `liberar_reservas_vencidas()` con pg_cron (paso aparte, 📋); mientras tanto, una reserva vencida se expira al
+  intentar confirmarla o con la RPC del superadmin.
+- Sin reglas de comisión sembradas: toda entrega genera `sin_tarifa` hasta que registres tasas validadas.
+- Orden: comprobaciones de solo lectura → 20261106_comisiones → 20261106_reservas_y_estados → pedido de prueba DEMO
+  completo (reservar, confirmar, lista, entregar con código) y verificación de stock, historial y ledger → advisors.
+- Reversión probada: `supabase/operaciones/reversion_res_20261106.sql` (`tests/reversion-res.test.mjs`): devuelve lo
+  reservado al disponible, restaura el checkout anterior y retira las RPC nuevas sin borrar datos.

@@ -7,18 +7,43 @@ export function totalesSubOrden(entrada) {
   return { subtotalNeto, envioNeto, totalConIva: precioConIva(subtotalNeto + envioNeto) };
 }
 
+export function fechaLegible(iso) {
+  if (!iso) return '—';
+  const fecha = new Date(iso);
+  return Number.isNaN(fecha.getTime()) ? '—' : fecha.toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' });
+}
+
+const modalidades = {
+  recoger_tienda: 'Recoger en tienda',
+  envio_directo: 'Envío del negocio',
+  auxilio_vial_express: 'Entrega urgente',
+};
+
 export function htmlBandejaPedidos(entradas, { mostrarNegocio = false } = {}) {
   if (!entradas?.length) return '<p>No hay pedidos para esta refaccionaria.</p>';
   return entradas.map(entrada => {
     const totales = totalesSubOrden(entrada);
+    const permitidas = Array.isArray(entrada.transiciones_permitidas) ? entrada.transiciones_permitidas : [];
+    const id = entrada.sub_orden_id;
+    const botones = Object.entries({ Confirmada: 'Confirmar', Rechazada: 'Rechazar', 'Lista para recoger': 'Marcar lista para recoger', 'En ruta': 'Marcar en ruta' })
+      .filter(([estado]) => permitidas.includes(estado))
+      .map(([estado, texto]) => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.ERPModule?.cambiarEstadoSubordenERP(${argumentoInline(id)}, ${argumentoInline(estado)})">${texto}</button>`).join('');
+    const entrega = permitidas.includes('Entregada') ? `<div>
+      <label for="erp-codigo-entrega-${escapeHTML(id)}">Código de entrega (6 dígitos)</label>
+      <input id="erp-codigo-entrega-${escapeHTML(id)}" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off">
+      <label><input id="erp-cobro-entrega-${escapeHTML(id)}" type="checkbox"> El cliente pagó directamente al negocio</label>
+      <button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.ERPModule?.confirmarEntregaERP(${argumentoInline(id)})">Confirmar entrega</button>
+    </div>` : '';
     const mapa = entrada.destino_lat != null && entrada.destino_lng != null
       ? `<a href="https://www.openstreetmap.org/?mlat=${escapeHTML(encodeURIComponent(entrada.destino_lat))}&amp;mlon=${escapeHTML(encodeURIComponent(entrada.destino_lng))}" rel="noopener noreferrer" target="_blank">Ver en mapa</a>` : '';
     return `<article class="rounded-xl border border-white/10 p-4 mb-4">
       <h3>Pedido #${escapeHTML(entrada.pedido_id)}-${escapeHTML(entrada.sub_orden_id)} ${entrada.es_demo ? '<span>DEMO</span>' : ''}</h3>
-      <p>Fecha: ${escapeHTML(entrada.creado_en)}</p>
+      <p>Fecha: ${escapeHTML(fechaLegible(entrada.creado_en))}</p>
       ${mostrarNegocio ? `<p>Refaccionaria: ${escapeHTML(entrada.refaccionaria)}</p>` : ''}
       <p>Sub-orden: ${escapeHTML(entrada.estado_sub_orden)} · Pedido: ${escapeHTML(entrada.estado_pedido)}</p>
-      <p>Modalidad: ${escapeHTML(entrada.modalidad_entrega)}</p>
+      ${entrada.estado_sub_orden === 'Pendiente' && entrada.expira_en ? `<p>Reservado hasta ${escapeHTML(fechaLegible(entrada.expira_en))}</p>` : ''}
+      ${entrada.entregada_en ? `<p>Entregada ${escapeHTML(fechaLegible(entrada.entregada_en))} · cobro reportado: ${entrada.cobro_reportado ? 'sí' : 'no'}</p>` : ''}
+      <p>Modalidad: ${escapeHTML(modalidades[entrada.modalidad_entrega] ?? entrada.modalidad_entrega)}</p>
       <p>Destino: ${escapeHTML(entrada.destino_texto)} ${mapa}</p>
       <p>Notas del cliente: ${escapeHTML(entrada.notas_cliente)}</p>
       <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr><th>Producto</th><th>SKU</th><th>Precio unitario (sin IVA)</th><th>Subtotal (sin IVA)</th></tr></thead>
@@ -26,6 +51,8 @@ export function htmlBandejaPedidos(entradas, { mostrarNegocio = false } = {}) {
       <p>Subtotal (sin IVA): ${formatearMXN(totales.subtotalNeto)}</p>
       <p>Envío (sin IVA): ${formatearMXN(totales.envioNeto)}</p>
       <p class="font-bold">Total a cobrar (IVA incl.): ${formatearMXN(totales.totalConIva)}</p>
+      ${botones}${entrega}
+      <p>El código confirma la entrega; no comprueba el pago.</p>
     </article>`;
   }).join('');
 }

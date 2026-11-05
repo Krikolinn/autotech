@@ -16,6 +16,8 @@ const ARCHIVOS = [
   MIGRACION,
   'supabase/migrations/20261105_administracion_personal.sql',
   'supabase/migrations/20261105_bandeja_pedidos_negocio.sql',
+  'supabase/migrations/20261106_comisiones.sql',
+  'supabase/migrations/20261106_reservas_y_estados.sql',
 ].map((relativa) => path.join(RAIZ, relativa));
 
 const usuarios = {
@@ -138,7 +140,9 @@ prueba('NEG-4: deniega negocios ajenos, alcance global, cliente, anon y membres√
 prueba('NEG-4: contrato cerrado de JSON y recogida sin coordenadas', () => {
   const claves = ['sub_orden_id', 'pedido_id', 'refaccionaria_id', 'refaccionaria', 'creado_en',
     'estado_sub_orden', 'estado_pedido', 'es_demo', 'modalidad_entrega', 'destino_tipo', 'destino_texto',
-    'destino_lat', 'destino_lng', 'distancia_km', 'costo_envio', 'notas_cliente', 'items'].sort();
+    'destino_lat', 'destino_lng', 'distancia_km', 'costo_envio', 'notas_cliente', 'items',
+    // RES-1..3 (20261106_reservas_y_estados.sql): estado operativo, nunca el c√≥digo de entrega.
+    'expira_en', 'entregada_en', 'cobro_reportado', 'transiciones_permitidas'].sort();
   const clavesItem = ['producto_id', 'nombre_producto', 'sku', 'cantidad', 'precio_unitario', 'subtotal'].sort();
   for (const r of bandeja('superadmin')) {
     assert.deepEqual(Object.keys(r).sort(), claves);

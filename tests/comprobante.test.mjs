@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { modeloComprobante, htmlComprobante } from '../comprobante-core.js';
-import { formatearMXN } from '../logistics-core.js';
+import { formatearMXN, argumentoInline, escapeHTML } from '../logistics-core.js';
 
 // Pedido multidestino real de la prueba E2E (#2): express desde sucursal 1 + recoger en sucursal 3.
 const PEDIDO = {
@@ -83,4 +83,40 @@ test('[comprobante] sin pedido no se construye nada', () => {
   const vacio = modeloComprobante({ pedido: { id: 7, items: null } });
   assert.deepEqual(vacio.grupos, []);
   assert.equal(vacio.resumen.total, 0);
+});
+
+
+test('[comprobante] acciones por estado y datos de cada grupo de refacciones', () => {
+  for (const estado of ['Pendiente', 'Confirmada', 'Lista para recoger', 'En ruta', 'Entregada', 'Cancelada', 'Rechazada', 'Expirada', 'desconocido']) {
+    const sub = { ...SUB_ORDENES[0], estado, expira_en: '2026-11-06T12:00:00Z', entregada_en: null };
+    const m = modeloComprobante({ pedido: PEDIDO, subOrdenes: [sub] });
+    const g = m.grupos[0];
+    const codigo = ['Confirmada', 'Lista para recoger', 'En ruta'].includes(estado);
+    const cancelar = ['Pendiente', 'Confirmada'].includes(estado);
+    assert.equal(g.subOrdenId, sub.id);
+    assert.equal(g.estado, estado);
+    assert.equal(g.expiraEn, sub.expira_en);
+    assert.equal(g.entregadaEn, null);
+    assert.deepEqual(g.acciones, { puedeVerCodigo: codigo, puedeCancelar: cancelar });
+    const html = htmlComprobante(m);
+    assert.ok(html.includes(`<span>${estado}</span>`));
+    assert.equal(html.includes('>Ver código de entrega</button>'), codigo);
+    assert.equal(html.includes('>Cancelar esta parte del pedido</button>'), cancelar);
+    assert.equal(html.includes('Muestra este código al recibir o recoger tu pedido. Pagas directamente al negocio.'), codigo);
+    assert.ok(html.includes(`id="codigo-entrega-${sub.id}"`));
+  }
+});
+
+test('[comprobante] servicios sin acciones y argumentos/atributos escapados', () => {
+  for (const estado of ['Pendiente', 'Confirmada', 'En ruta']) {
+    const m = modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], tipo_suborden: 'servicio', estado }] });
+    assert.equal(m.grupos[0].acciones, undefined);
+    assert.doesNotMatch(htmlComprobante(m), /<button|codigo-entrega-|Muestra este código/);
+  }
+  const id = `x'"<img>`;
+  const html = htmlComprobante(modeloComprobante({ pedido: PEDIDO, subOrdenes: [{ ...SUB_ORDENES[0], id, estado: 'Confirmada' }] }));
+  assert.ok(html.includes(`verCodigoEntrega(${argumentoInline(id)})`));
+  assert.ok(html.includes(`cancelarSubordenCliente(${argumentoInline(id)})`));
+  assert.ok(html.includes(`id="codigo-entrega-${escapeHTML(id)}"`));
+  assert.doesNotMatch(html, /<img>/);
 });

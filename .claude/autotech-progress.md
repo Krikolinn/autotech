@@ -19,16 +19,31 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- Modelo comercial provisional (D-2/D-3): marketplace intermediario multi-negocio + software de gestión. Backlog:
-  `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
-- Estructura de administración (decisión del usuario, 2026-11-05): la cuenta del propietario (id Auth 62ca6c99-…) será el
-  ÚNICO superadmin, global, sin refaccionaria; la segunda cuenta queda pendiente de asignación (rol intacto); las 3
-  refaccionarias siguen DEMO sin propietario. Promoción solo por consola, por id verificado.
-- NEG-1/2/3 + AC-7: commit 0df4462. NEG-4/NEG-5 (SQL + frontend) + reversión: SIN COMMIT.
-- NADA aplicado en producción. Plan: `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md` (requiere autorización específica porque
-  la segunda cuenta pierde la escritura del ERP). Reversión probada: `supabase/operaciones/reversion_neg_20261105.sql`.
+- Modelo comercial definitivo de desarrollo (2026-11-05): 3 líneas (refacciones, auxilio/servicios, ERP); intermediario;
+  comisiones configurables sin tasas sembradas; reservas; estados por sub-orden; código de entrega; solicitudes de servicio;
+  piloto en zona limitada. Integrado en `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
+- Commits: NEG-1/2/3+AC-7 0df4462; NEG-4/5 a80e359. RES-1/2/3 + COM-1 + RES-4: SIN COMMIT.
+- NADA aplicado en producción. Plan en `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md` (fase 1 permisos; fase 2 reservas y
+  comisiones, cada una con su autorización). Reversiones probadas en `supabase/operaciones/`.
+- Siguiente: SRV-1 (diseño en `.claude/tareas/SRV-1_DISENO_AUXILIO_VIAL.md`), decisiones 📋 de zona piloto.
 
-## NEG-5 + NEG-4 (2026-11-05) — administración de personal y bandeja de pedidos — SIN COMMIT, SIN APLICAR
+## RES-1/2/3 + COM-1 + RES-4 (2026-11-05) — ciclo reserva → confirmación → entrega → comisión — SIN COMMIT
+- `20261106_comisiones.sql`: reglas (global/categoría/negocio/convenio, vigencia) SIN filas; ledger (sin_tarifa, devengada,
+  anulada, facturada, liquidada) devengado solo al entregar; base = subtotal sin IVA ni envío (📋); ajustes; RPC superadmin
+  auditadas; el admin del negocio lee sus filas.
+- `20261106_reservas_y_estados.sql`: `productos.stock` = disponible, `stock_reservado`; checkout idéntico salvo el bloque de
+  stock (aparta, no vende, crea `reservas_stock` e historial); máquina de estados por sub-orden con historial y estado del
+  pedido derivado; liberación transaccional en rechazo/cancelación/expiración; código de entrega de 6 dígitos
+  (gen_random_uuid, 5 intentos, regenerable por el cliente); venta `salida_venta` al entregar; RPC del negocio, del cliente y
+  de expiración; la bandeja añade transiciones permitidas (nunca el código).
+- RES-4 frontend: botones de la bandeja según transiciones, formulario de entrega con código y «cobro reportado» (aviso: el
+  código no prueba el pago); en el comprobante, estado por sub-orden, «Ver código de entrega», «Generar otro» y cancelar.
+- Revisión Claude: diff del checkout = solo el bloque de stock; contrato cerrado de la bandeja actualizado; reversión RES
+  escrita y probada. Pendiente menor: migraciones 20261106 no idempotentes (son atómicas).
+- Pruebas: 419 + 3 reversión RES = 422/422. Codex: SQL 766k entrada (711k caché) / 26k salida (effort high); frontend
+  297k (265k caché) / 6k.
+
+## NEG-5 + NEG-4 (2026-11-05) — administración de personal y bandeja de pedidos — commit a80e359, SIN APLICAR
 - `20261105_administracion_personal.sql`: `auditoria_administrativa` (lectura solo superadmin, sin escritura desde el
   navegador); trigger de rol: con sesión directa nunca cambia; dentro de RPC SECURITY DEFINER solo entre cliente/empleado/
   admin_refaccionaria, nunca superadmin ni sobre uno mismo; superadmin solo por consola. RPC solo superadmin:

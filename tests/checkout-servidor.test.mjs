@@ -27,6 +27,10 @@ const ARCHIVOS = [
   'supabase/migrations/20261103_rls_rendimiento.sql',
   'supabase/migrations/20261103_modo_demo.sql',
   'supabase/migrations/20261104_personal_por_refaccionaria.sql',
+  'supabase/migrations/20261105_administracion_personal.sql',
+  'supabase/migrations/20261105_bandeja_pedidos_negocio.sql',
+  'supabase/migrations/20261106_comisiones.sql',
+  'supabase/migrations/20261106_reservas_y_estados.sql',
 ].map((relativa) => path.join(RAIZ, relativa));
 const DATOS = path.join(RAIZ, 'tests/sql/datos-checkout.sql');
 
@@ -84,7 +88,7 @@ const PARTIDA_SIMPLE = { producto_id: 1, cantidad: 2, destino: { tipo: 'direccio
 
 // ── Checkout normal ──
 
-test('[checkout servidor] pedido multidestino: totales iguales a logistics-core, stock descontado y movimientos', { skip: omitir }, () => {
+test('[checkout servidor] pedido multidestino: totales iguales a logistics-core, stock reservado sin venta', { skip: omitir }, () => {
   const solicitud = {
     partidas: [
       PARTIDA_SIMPLE,
@@ -136,8 +140,9 @@ test('[checkout servidor] pedido multidestino: totales iguales a logistics-core,
   assert.equal(stock(1), 2, '5 − (2 + 1)');
   assert.equal(stock(2), 1, '2 − 1');
   assert.equal(Number(pg.valor('SELECT stock FROM public.productos WHERE id = 1')), 2, 'la columna gemela stock se sincroniza');
-  assert.equal(pg.valor(`SELECT string_agg(producto_id || ':' || cantidad || ':' || tipo_movimiento, ',' ORDER BY producto_id) FROM public.movimientos_inventario WHERE pedido_id = ${pedidoId}`),
-    '1:3:salida_venta,2:1:salida_venta');
+  assert.equal(Number(pg.valor(`SELECT count(*) FROM public.movimientos_inventario WHERE pedido_id = ${pedidoId}`)), 0);
+  assert.equal(pg.valor(`SELECT string_agg(producto_id || ':' || cantidad, ',' ORDER BY producto_id, cantidad) FROM public.reservas_stock WHERE pedido_id = ${pedidoId}`),
+    '1:1,1:2,2:1');
 });
 
 test('[checkout servidor] solo servicios: servicio móvil sale de la base del proveedor', { skip: omitir }, () => {
@@ -326,7 +331,8 @@ test('[checkout servidor] diez compradores simultáneos por 5 piezas: exactament
   assert.equal(resultados.filter((r) => r.ok).length, 5);
   assert.ok(resultados.filter((r) => !r.ok).every((r) => r.codigo === 'stock_insuficiente'));
   assert.equal(stock(1), 0);
-  assert.equal(Number(pg.valor("SELECT coalesce(sum(cantidad), 0) FROM public.movimientos_inventario WHERE tipo_movimiento = 'salida_venta'")), 5);
+  assert.equal(Number(pg.valor("SELECT coalesce(sum(cantidad), 0) FROM public.reservas_stock WHERE estado = 'activa'")), 5);
+  assert.equal(contar('movimientos_inventario'), 0);
 });
 
 test('[checkout servidor] compras cruzadas de dos productos en orden inverso no se interbloquean', { skip: omitir }, async () => {
@@ -364,7 +370,7 @@ test('[checkout servidor] misma clave de idempotencia: un solo pedido y un solo 
 test('[checkout servidor] rollback: si falla una escritura intermedia no queda pedido parcial ni stock descontado', { skip: omitir }, () => {
   pg.valor(`CREATE OR REPLACE FUNCTION public.falla_prueba() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN IF NEW.producto_id = 2 THEN RAISE EXCEPTION 'falla_simulada'; END IF; RETURN NEW; END; $$;
-    CREATE TRIGGER falla_prueba BEFORE INSERT ON public.movimientos_inventario FOR EACH ROW EXECUTE FUNCTION public.falla_prueba();`);
+    CREATE TRIGGER falla_prueba BEFORE INSERT ON public.reservas_stock FOR EACH ROW EXECUTE FUNCTION public.falla_prueba();`);
   try {
     const r = rpc('checkout_crear_pedido', {
       partidas: [PARTIDA_SIMPLE, { producto_id: 2, cantidad: 1, destino: { tipo: 'recoger_tienda' } }],
@@ -377,6 +383,6 @@ test('[checkout servidor] rollback: si falla una escritura intermedia no queda p
     assert.equal(stock(1), 5, 'el descuento del producto 1 (anterior al fallo) se revierte');
     assert.equal(stock(2), 2);
   } finally {
-    pg.valor('DROP TRIGGER falla_prueba ON public.movimientos_inventario; DROP FUNCTION public.falla_prueba();');
+    pg.valor('DROP TRIGGER falla_prueba ON public.reservas_stock; DROP FUNCTION public.falla_prueba();');
   }
 });

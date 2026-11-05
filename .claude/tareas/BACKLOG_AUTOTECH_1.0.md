@@ -19,6 +19,38 @@ Leyenda: 🛠️ técnico, se puede hacer ya · 📋 requiere decisión del usua
 - Ninguna refaccionaria puede ver los pedidos que recibe: `pedidos`, `sub_ordenes_envio` y `pedido_items` solo los ve el comprador.
 - Hay 2 perfiles, ambos `empleado`. `tests/rls-erp.test.mjs` ya prueba RLS contra PostgreSQL local con las migraciones reales.
 
+## Modelo comercial de desarrollo (decisión del usuario, 2026-11-05)
+- Tres líneas: (1) refacciones y productos, (2) auxilio vial y servicios mecánicos, (3) ERP y herramientas para negocios.
+  AutoTech es intermediario: no tiene inventario ni flotilla propia.
+- Monetización soportada desde la arquitectura: comisión por venta de refacciones COMPLETADA, comisión por servicio/grúa
+  COMPLETADO, suscripciones opcionales al ERP; publicidad y logística después. Tasas configurables por categoría, negocio o
+  convenio; NINGUNA tasa definida sin validación comercial (📋). Ledger auditable: operación, negocio, base, tasa, importe,
+  estado, ajustes, liquidación. Comisión devengada ≠ dinero cobrado. Sin pasarela ni cobros en esta etapa.
+- Pedidos: checkout autoritativo en Supabase; reserva temporal de stock (disponible / reservado / físico / vendido); el negocio
+  confirma o rechaza; estados por sub-orden; recogida con pago directo; código de entrega de un solo uso (no prueba de pago).
+- Servicios: solicitudes separadas del checkout (cambio de llanta, batería, mecánica móvil menor, diagnóstico, grúa, traslado a
+  taller, otros), con proveedor, capacidades, cobertura, disponibilidad CONFIRMADA, cotización, aceptación, estados,
+  cancelación, evidencia y comisión. Sin ETA por distancia recta. Casos inseguros → traslado a taller. El agente orienta y
+  clasifica, no diagnostica; peligro inmediato → seguridad y emergencias primero.
+- Logística: A recogida, B repartidor propio del negocio, C proveedor externo (fase posterior). Sin flota de AutoTech.
+  Entrega de mercancía, asistencia mecánica y remolque son cosas distintas.
+- Cumplimiento: verificación de identidad, negocio, habilidades, equipo, seguros y documentos antes de prestadores reales;
+  revisión profesional (laboral, fiscal, contractual, PROFECO) = ⚖️ pendiente. Nada DEMO como verificado.
+- Piloto en zona limitada antes de cualquier reparto bajo demanda.
+
+## Bloques comerciales siguientes (orden)
+| # | Tarea | Tipo | Depende de |
+|---|---|---|---|
+| RES-1 | 🟡 Hecho local (sin aplicar). Reserva de stock en checkout (`stock` = disponible, `stock_reservado`, `reservas_stock`), expiración transaccional, liberación auditada. | 🛠️🔐 | NEG-1; ventana de reserva 📋 (provisional 24 h, configurable) |
+| RES-2 | 🟡 Hecho local (sin aplicar). Estados por sub-orden con máquina de transiciones e historial: Pendiente → Confirmada / Rechazada → Lista para recoger / En ruta → Entregada; Cancelada (cliente) y Expirada. Estado del pedido derivado. | 🛠️🔐 | RES-1 |
+| RES-3 | 🟡 Hecho local (sin aplicar). Código de entrega de un solo uso (intentos limitados, regenerable por el cliente); la venta (`salida_venta`) se registra al entregar; «cobro reportado por el negocio» como dato, no como prueba. | 🛠️🔐 | RES-2 |
+| COM-1 | 🟡 Hecho local (sin aplicar). Reglas de comisión (global/categoría/negocio/convenio, vigencia) SIN tasas sembradas; ledger devengado solo al completar; sin regla → `sin_tarifa`; ajustes y estados facturada/liquidada auditados. | 🛠️🔐 | RES-3; tasas y base de cálculo 📋 |
+| RES-4 | 🟡 Hecho local (sin aplicar). Frontend: acciones en la bandeja (confirmar, rechazar, lista, en ruta, entregar con código); el cliente ve estado y código en «Mis pedidos» y puede cancelar mientras proceda. | 🛠️ | RES-1..3 |
+| SRV-1 | 📐 Diseñado (`.claude/tareas/SRV-1_DISENO_AUXILIO_VIAL.md`). Solicitudes de auxilio vial reutilizando `establecimientos_servicio`, `cotizarServicio` y el ecosistema (ver diseño en progreso). | 🛠️🔐 | NEG-*; cobertura/verificación 📋 |
+| LOG-1 | Métodos de entrega por negocio (recogida, repartidor propio) con tarifas reales declaradas por el negocio. | 🛠️ | RES-4 |
+| SUB-1 | Suscripciones ERP: planes y estado por negocio (sin cobro). | 🛠️ | precios 📋 |
+| CMP-1 | Verificación de prestadores y negocios (documentos, seguros) antes de marcar «verificado». | 🛠️📋⚖️ | revisión legal |
+
 ## P0 — imprescindible para 1.0
 
 | # | Tarea | Tipo | Depende de |

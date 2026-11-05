@@ -5,7 +5,7 @@
 
 import { supabaseClient } from './app.js';
 import { showToast } from './app.js';
-import { escapeHTML } from './logistics-core.js';
+import { escapeHTML, argumentoInline } from './logistics-core.js';
 import { RETORNO_AUTH } from './app.js';
 import { validarCorreo, validarNuevaContrasena, mensajeErrorAuth } from './auth-core.js';
 import { modeloComprobante, htmlComprobante } from './comprobante-core.js';
@@ -422,7 +422,7 @@ async function loadOrderHistory() {
               <div class="text-xs font-black text-white">#${order.id.toString().slice(-6).toUpperCase()}</div>
               <div class="text-[10px] text-zinc-500 mt-0.5">${date}</div>
             </div>
-            <span class="badge badge-green">${escapeHTML(order.estado || 'Confirmado')}</span>
+            <span class="badge ${order.estado === 'Cancelado' ? 'badge-red' : order.estado === 'Completado' ? 'badge-green' : 'badge-orange'}">${escapeHTML(order.estado || 'Confirmado')}</span>
           </div>
           <div class="flex justify-between items-center">
             <div class="flex items-center gap-1.5 text-[10px] text-zinc-400">
@@ -445,10 +445,13 @@ async function loadOrderHistory() {
  * Abre el comprobante de un pedido propio. RLS solo deja leer pedidos, sub-órdenes y partidas del
  * usuario con sesión, así que un id ajeno devuelve «no encontrado».
  */
+let pedidoComprobanteActual = null;
+
 export async function abrirComprobante(pedidoId) {
   const contenedor = document.getElementById('comprobante-contenido');
   const modal = document.getElementById('comprobante-modal');
   if (!contenedor || !modal) return;
+  pedidoComprobanteActual = pedidoId;
   contenedor.innerHTML = '<p class="text-zinc-400 text-xs py-6 text-center">Cargando comprobante…</p>';
   modal.classList.remove('hidden');
   try {
@@ -470,7 +473,46 @@ export async function abrirComprobante(pedidoId) {
   }
 }
 
+export async function verCodigoEntrega(id, regenerar = false) {
+  const contenedor = document.getElementById(`codigo-entrega-${id}`);
+  const usuarioId = currentUser?.id;
+  if (!contenedor || !usuarioId) return;
+  if (regenerar && !confirm('¿Generar otro código? El anterior dejará de funcionar.')) return;
+  try {
+    const { data, error } = await supabaseClient.rpc('cliente_codigo_entrega', {
+      p_sub_orden_id: id, p_regenerar: regenerar,
+    });
+    if (usuarioId !== currentUser?.id || contenedor !== document.getElementById(`codigo-entrega-${id}`)) return;
+    if (error) throw error;
+    contenedor.innerHTML = `<p class="text-3xl font-bold">${escapeHTML(data)}</p>
+      <button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="window.AuthModule?.verCodigoEntrega(${argumentoInline(id)}, true)">Generar otro código</button>`;
+  } catch (error) {
+    if (usuarioId === currentUser?.id) showToast(error.message, 'error');
+  }
+}
+
+export async function cancelarSubordenCliente(id) {
+  const usuarioId = currentUser?.id;
+  const pedidoId = pedidoComprobanteActual;
+  if (!usuarioId || pedidoId == null) return;
+  if (!confirm('¿Cancelar esta parte del pedido?')) return;
+  try {
+    const { error } = await supabaseClient.rpc('cliente_cancelar_suborden', {
+      p_sub_orden_id: id, p_motivo: null,
+    });
+    if (usuarioId !== currentUser?.id) return;
+    if (error) throw error;
+    showToast('Esta parte del pedido fue cancelada', 'success');
+    if (pedidoId === pedidoComprobanteActual) await abrirComprobante(pedidoId);
+    await loadOrderHistory();
+  } catch (error) {
+    if (usuarioId === currentUser?.id) showToast(error.message, 'error');
+  }
+}
+
 export function cerrarComprobante() {
+  pedidoComprobanteActual = null;
+  document.getElementById('comprobante-contenido')?.replaceChildren();
   document.getElementById('comprobante-modal')?.classList.add('hidden');
 }
 

@@ -257,6 +257,59 @@ export async function cargarBandejaPedidosERP() {
   }
 }
 
+export async function cambiarEstadoSubordenERP(id, estado) {
+  if (!currentUser?.id || escriturasERP > 0) return;
+  if (!['Confirmada', 'Rechazada', 'Lista para recoger', 'En ruta'].includes(estado)) return;
+  let motivo = null;
+  if (estado === 'Rechazada') {
+    motivo = prompt('Motivo del rechazo:')?.trim();
+    if (!motivo) return;
+  } else if (!confirm(`¿Cambiar esta parte del pedido a «${estado}»?`)) return;
+  await guardarAccionSubordenERP('negocio_cambiar_estado_suborden', {
+    p_sub_orden_id: id, p_estado: estado, p_motivo: motivo,
+  });
+}
+
+export async function confirmarEntregaERP(id) {
+  if (!currentUser?.id || escriturasERP > 0) return;
+  const codigo = document.getElementById(`erp-codigo-entrega-${id}`)?.value ?? '';
+  const cobro = document.getElementById(`erp-cobro-entrega-${id}`);
+  if (!/^[0-9]{6}$/.test(codigo) || !cobro) {
+    showToast('Ingresa el código de 6 dígitos', 'warning');
+    return;
+  }
+  await guardarAccionSubordenERP('negocio_confirmar_entrega', {
+    p_sub_orden_id: id, p_codigo: codigo, p_cobro_reportado: cobro.checked,
+  });
+}
+
+async function guardarAccionSubordenERP(rpc, parametros) {
+  const usuarioId = currentUser?.id;
+  const rol = currentRole;
+  escriturasERP++;
+  try {
+    const { data, error } = await supabaseClient.rpc(rpc, parametros);
+    if (usuarioId !== currentUser?.id || rol !== currentRole) return;
+    if (error) throw error;
+    if (data?.ok === false) {
+      if (rpc === 'negocio_confirmar_entrega') {
+        showToast(data.intentos_restantes === 0
+          ? 'Código bloqueado: pide al cliente que genere uno nuevo'
+          : `Código incorrecto. Intentos restantes: ${data.intentos_restantes}`, 'warning');
+        return;
+      }
+      showToast('La reserva ha expirado', 'warning');
+    } else {
+      showToast('Pedido actualizado', 'success');
+    }
+    await cargarBandejaPedidosERP();
+  } catch (error) {
+    if (usuarioId === currentUser?.id && rol === currentRole) showToast(error.message, 'error');
+  } finally {
+    escriturasERP--;
+  }
+}
+
 export async function cargarPersonalERP() {
   if (currentRole !== 'superadmin' || !currentUser?.id) return;
   const usuarioId = currentUser.id;
