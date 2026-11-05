@@ -19,15 +19,30 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   Sin credenciales ni datos privados en este archivo.
 
 ## Bloque actual
-- Modelo comercial definitivo de desarrollo (2026-11-05): 3 líneas (refacciones, auxilio/servicios, ERP); intermediario;
-  comisiones configurables sin tasas sembradas; reservas; estados por sub-orden; código de entrega; solicitudes de servicio;
-  piloto en zona limitada. Integrado en `.claude/tareas/BACKLOG_AUTOTECH_1.0.md`.
-- Commits: NEG-1/2/3+AC-7 0df4462; NEG-4/5 a80e359. RES-1/2/3 + COM-1 + RES-4: SIN COMMIT.
-- NADA aplicado en producción. Plan en `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md` (fase 1 permisos; fase 2 reservas y
-  comisiones, cada una con su autorización). Reversiones probadas en `supabase/operaciones/`.
-- Siguiente: SRV-1 (diseño en `.claude/tareas/SRV-1_DISENO_AUXILIO_VIAL.md`), decisiones 📋 de zona piloto.
+- Commits: NEG-1/2/3+AC-7 0df4462; NEG-4/5 a80e359; RES-1/2/3+COM-1+RES-4 7a509d7. RES-5 + COM-2 + preparación de
+  activación: SIN COMMIT.
+- NADA aplicado en producción. Plan por fases en `.claude/tareas/ACTIVACION_NEG_PRODUCCION.md`: Fase A (permisos +
+  superadmin) pendiente de autorización; Fase B (reservas, vencimiento, comisiones, fiscal) solo después y con su autorización.
+  pg_cron disponible en el proyecto, no instalado (se instala en la Fase B).
+- Fiscal: `.claude/tareas/FISCAL_REQUISITOS_PLATAFORMA.md` (investigación con fuentes; decisiones ⚖️ pendientes).
+- Siguiente: SRV-1a (SQL de catálogos, capacidades, cobertura, disponibilidad y personal de prestadores).
 
-## RES-1/2/3 + COM-1 + RES-4 (2026-11-05) — ciclo reserva → confirmación → entrega → comisión — SIN COMMIT
+## RES-5 + COM-2 (2026-11-05) — vencimientos, límites, datos fiscales y conciliación — SIN COMMIT
+- `20261107_vencimientos_y_limites.sql`: plazos provisionales configurables (respuesta 30 min hábiles según
+  `horarios_refaccionaria` y zona horaria; recogida 24 h, máx. 72 h; En ruta sin plazo); Confirmada/Lista → Expirada por no
+  recoger; `liberar_reservas_vencidas` idempotente; job pg_cron `autotech_liberar_reservas` */5 si existe el esquema cron;
+  límites (3 pedidos abiertos, 5 por hora, 10 unidades por producto) con advisory lock por usuario; checkout = 20261106 + lock +
+  límites − UPDATE de plazo (diff verificado). `negocio_guardar_horario` (admin, auditado). Bandeja: plazo y `vence_por`.
+  ERP: «Responder/Recoger antes de…» y horas de recogida al confirmar.
+- `20261108_datos_fiscales_y_conciliacion.sql`: datos fiscales por negocio (RFC, CURP, régimen, CP, domicilio, CLABE con
+  dígito verificador) con SELECT por columnas sin CURP/CLABE, vista enmascarada y reporte mensual auditado; ledger con
+  fecha/neto/IVA/total de la operación; pagos de comisión reportados y conciliación; sin retenciones.
+- Claude: ajustó cadenas de pruebas (checkout y demo con 20261107; RES/COM/bandeja en 20261106), dos expectativas por los
+  límites nuevos, gating de acciones del comprobante por fase, respaldo de definiciones de producción, prueba de acceso de la
+  segunda cuenta y reversión RES extendida a 20261107.
+- Pruebas: 454/454. Codex: RES-5 1.22M entrada (1.15M caché) / 25.8k salida; COM-2 374k (313k) / 23k.
+
+## RES-1/2/3 + COM-1 + RES-4 (2026-11-05) — ciclo reserva → confirmación → entrega → comisión — commit 7a509d7
 - `20261106_comisiones.sql`: reglas (global/categoría/negocio/convenio, vigencia) SIN filas; ledger (sin_tarifa, devengada,
   anulada, facturada, liquidada) devengado solo al entregar; base = subtotal sin IVA ni envío (📋); ajustes; RPC superadmin
   auditadas; el admin del negocio lee sus filas.

@@ -1,4 +1,6 @@
-# Activación en producción de NEG-1/2/3/4/5 (plan; NO ejecutado — requiere autorización específica)
+# Activación en producción (plan; NO ejecutado — cada fase requiere autorización específica)
+
+# Fase A: NEG-1/2/3/4/5 + superadmin
 
 Proyecto Supabase: `uiizllxjrsstefjesmny`. Fecha del plan: 2026-11-05.
 
@@ -42,6 +44,16 @@ El frontend correspondiente (ERP por negocio, pestañas Pedidos y Personal) ya e
 6. **Navegador** (tú, con tu sesión; recarga forzada): chip «Superadmin», ERP con selector de las 3 refaccionarias DEMO,
    dashboard e inventario por negocio, pestaña Pedidos (y «Toda la plataforma»), pestaña Personal con la auditoría de arranque.
 
+## Respaldo previo
+`supabase/operaciones/respaldo_definiciones_pre_fase_a_20261105.sql`: políticas, funciones y defaults vigentes extraídos de
+producción en solo lectura (2026-11-05). Datos que cambian: solo el rol de tu perfil.
+
+## Compatibilidad verificada
+- La otra cuenta (empleado sin negocio) conserva compra, perfil, pedidos y catálogo (prueba «Fase A» en
+  `tests/checkout-servidor.test.mjs`); solo pierde escritura de inventario.
+- El frontend del repositorio no ofrece acciones de la Fase B mientras no exista: la bandeja sin `transiciones_permitidas`
+  no muestra botones y el comprobante solo ofrece código/cancelación si la fila trae `expira_en` (columna de la Fase B).
+
 ## Reversión (plan B)
 `supabase/operaciones/reversion_neg_20261105.sql` (probada en `tests/reversion-neg.test.mjs`): restaura las políticas
 anteriores, el default de negocio 1 y el trigger de rol original; retira el acceso a las RPC nuevas; NO borra datos. Para
@@ -51,20 +63,18 @@ habría que volver también el frontend al commit `f3047d5` o reintentar la acti
 
 ---
 
-# Fase 2 (separada, requiere OTRA autorización): RES-1/2/3 + COM-1
+# Fase B (separada; NO autorizada todavía): RES-1/2/3/5 + COM-1/2
 
-Se activa solo después de la fase 1 (permisos) y de verificarla. Migraciones: `20261106_comisiones.sql` →
-`20261106_reservas_y_estados.sql`. El frontend correspondiente (acciones en la bandeja, estado/código/cancelación en el
-comprobante) ya está en el repositorio.
+Requisito del usuario cumplido localmente: vencimiento automático implementado y probado (20261107, job pg_cron cada 5 min,
+`tests/vencimientos.test.mjs`). Se aplica solo después de la Fase A y con autorización propia.
 
-- Compatibilidad verificada (2026-11-05, solo lectura): producción tiene 0 pedidos y 0 sub-órdenes, así que no hay pedidos
-  históricos sin reservas ni stock en tránsito.
-- Efecto: desde la activación, el checkout APARTA stock (no lo vende); la venta (`salida_venta`) se registra al entregar con el
-  código. Ventana de reserva provisional 24 h (`configuracion_publica.reserva_horas`, 📋). La expiración automática requiere
-  programar `liberar_reservas_vencidas()` con pg_cron (paso aparte, 📋); mientras tanto, una reserva vencida se expira al
-  intentar confirmarla o con la RPC del superadmin.
-- Sin reglas de comisión sembradas: toda entrega genera `sin_tarifa` hasta que registres tasas validadas.
-- Orden: comprobaciones de solo lectura → 20261106_comisiones → 20261106_reservas_y_estados → pedido de prueba DEMO
-  completo (reservar, confirmar, lista, entregar con código) y verificación de stock, historial y ledger → advisors.
-- Reversión probada: `supabase/operaciones/reversion_res_20261106.sql` (`tests/reversion-res.test.mjs`): devuelve lo
-  reservado al disponible, restaura el checkout anterior y retira las RPC nuevas sin borrar datos.
+1. Comprobaciones de solo lectura: 0 pedidos abiertos (hoy 0 pedidos), fase A verificada, advisors limpios.
+2. `CREATE EXTENSION IF NOT EXISTS pg_cron;` (incluida en Supabase, sin costo adicional; no requiere secretos).
+3. Migraciones en orden: `20261106_comisiones.sql` → `20261106_reservas_y_estados.sql` → `20261107_vencimientos_y_limites.sql`
+   → `20261108_datos_fiscales_y_conciliacion.sql`. 20261107 registra el job `autotech_liberar_reservas` (*/5).
+4. Verificación: `SELECT * FROM cron.job`; pedido de prueba DEMO completo (reservar → confirmar con plazo → lista → entregar
+   con código) y comprobación de stock, historial, ledger (`sin_tarifa`) y vencimiento real de una reserva de prueba.
+5. Valores provisionales que quedan activos (configurables en `configuracion_publica`): respuesta 30 min hábiles, recogida
+   24 h (máx. 72 h), 3 pedidos abiertos por usuario, 5 por hora, 10 unidades por producto, zona America/Monterrey,
+   IVA 0.16. Sin horarios estructurados cargados, el plazo de respuesta corre en tiempo continuo.
+6. Reversión probada: `supabase/operaciones/reversion_res_20261106.sql` (también retira el job y los triggers de 20261107).

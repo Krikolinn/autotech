@@ -47,6 +47,8 @@ Leyenda: 🛠️ técnico, se puede hacer ya · 📋 requiere decisión del usua
 | COM-1 | 🟡 Hecho local (sin aplicar). Reglas de comisión (global/categoría/negocio/convenio, vigencia) SIN tasas sembradas; ledger devengado solo al completar; sin regla → `sin_tarifa`; ajustes y estados facturada/liquidada auditados. | 🛠️🔐 | RES-3; tasas y base de cálculo 📋 |
 | RES-4 | 🟡 Hecho local (sin aplicar). Frontend: acciones en la bandeja (confirmar, rechazar, lista, en ruta, entregar con código); el cliente ve estado y código en «Mis pedidos» y puede cancelar mientras proceda. | 🛠️ | RES-1..3 |
 | SRV-1 | 📐 Diseñado (`.claude/tareas/SRV-1_DISENO_AUXILIO_VIAL.md`). Solicitudes de auxilio vial reutilizando `establecimientos_servicio`, `cotizarServicio` y el ecosistema (ver diseño en progreso). | 🛠️🔐 | NEG-*; cobertura/verificación 📋 |
+| RES-5 | 🟡 Hecho local. Plazo de respuesta hábil (30 min), recogida acotada, vencimiento pg_cron, límites anti-abuso. Falta UI de horarios del negocio. | 🛠️🔐 | Fase B |
+| COM-2 | 🟡 Hecho local. Datos fiscales protegidos, operación en el ledger, pagos reportados, reporte mensual; sin retenciones. | 🛠️🔐⚖️ | revisión fiscal |
 | LOG-1 | Métodos de entrega por negocio (recogida, repartidor propio) con tarifas reales declaradas por el negocio. | 🛠️ | RES-4 |
 | SUB-1 | Suscripciones ERP: planes y estado por negocio (sin cobro). | 🛠️ | precios 📋 |
 | CMP-1 | Verificación de prestadores y negocios (documentos, seguros) antes de marcar «verificado». | 🛠️📋⚖️ | revisión legal |
