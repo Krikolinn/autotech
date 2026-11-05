@@ -1,6 +1,39 @@
-# AutoTech — progreso (continuidad para Claude)
+# AutoTech — progreso (continuidad para Claude y Codex)
 
 Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQUITECTURA_AUTOTECH.md).
+
+## Protocolo de equipo (desde 2026-11-04)
+- Roles: Claude coordina (análisis, tareas y criterios, revisión, seguridad, Supabase, verificación final). Codex implementa
+  tareas acotadas vía `codex exec` (ruta absoluta `~/.local/bin/codex`, autenticación ChatGPT, sin API key de pago).
+- Flujo: git status → tarea concreta (archivos, criterios, pruebas) → Codex → git status/diff → Claude corre las pruebas →
+  acepta o pide correcciones. Un solo agente escribe a la vez en el workspace. Sin commits automáticos.
+- Sandbox: `read-only` para inspección, `workspace-write` solo para tareas autorizadas. Nunca `danger-full-access` ni
+  `--dangerously-bypass-*`. Codex no toca Supabase de producción ni precios/tarifas/RLS/checkout sin tarea autorizada.
+- Cada ejecución: `--json` (eventos) y `-o` (último mensaje) a archivos del scratchpad; revisar código de salida y eventos
+  de error. Clasificar: cuota/uso agotado · red/5xx temporal · autenticación · sandbox/permisos · fallo del código.
+  Un fallo de red se reintenta una vez; una cuota agotada no se reintenta.
+- Codex sin cuota: no delegar más, revisar git status/diff, ver qué alcanzó a cambiar y probar, y Claude continúa la
+  tarea directamente con las mismas reglas. Una sola comprobación posterior si se conoce la hora de restablecimiento.
+- Sin compras de créditos, suscripciones, API keys de pago, canje de restablecimientos ni cambio a modelos con cobro extra.
+- Tras cada bloque importante, registrar abajo: tarea, responsable, estado, archivos, pruebas, pendiente, bloqueos.
+  Sin credenciales ni datos privados en este archivo.
+
+## Bloque actual
+- Tarea: ninguna en curso. Esperando revisión/commit del usuario de T1.
+- Codex: conexión verificada 2026-11-04 (v0.166.0, modelo gpt-6.1-sol, sandbox read-only, salida 0, ~15k tokens por
+  una pregunta corta que leyó un archivo completo → dar a Codex archivos y líneas concretos).
+
+## T1 (2026-11-04) — primera delegación a Codex — LISTA, SIN COMMIT
+- Problema: la herramienta `entrada_por_voz_manos_sucias` decía «El botón de micrófono está activo», pero index.html no
+  tiene `.chat-voice-btn` (`activarMicrofono()` existe y nadie la llama).
+- Responsable: Codex implementó (workspace-write, salida 0, 146k tokens de entrada / 135k en caché, 1.9k de salida);
+  Claude revisó el diff, reacomodó un comentario y verificó.
+- Archivos: ai-agent-core.js (nueva `disponibilidadVoz`, descripción y comentario de la herramienta 13), ai-agent.js
+  (caso 13 usa `disponibilidadVoz` y exige el botón), tests/agente-ia.test.mjs (prueba de los 4 casos).
+- Pruebas: suite 322/322 fuera del sandbox. Navegador: sin botón → `disponible: false` con el motivo; sin errores de consola.
+- Limitación conocida: dentro del sandbox de Codex `tests/sintaxis-modulos.test.mjs` falla (escribe en os.tmpdir() y lanza
+  `node --check`); fuera pasa. Claude debe correr esa prueba, no fiarse del informe de Codex.
+- Pendiente (decisión): agregar o no un botón de micrófono real que llame a `activarMicrofono()`.
 
 ## Hecho (2026-11-02) — commit 2e91b48 en rama auditoria-endurecimiento
 - Baseline 241/241 → 248/248.

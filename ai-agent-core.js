@@ -51,9 +51,10 @@ export const ACCIONES_PERFIL = Object.freeze(['listar_garage', 'listar_direccion
 /**
  * Las 14 herramientas de la Sección 2.2, en el formato `functionDeclarations` de Gemini.
  * Diferencias deliberadas con el texto del plan (ver PLAN_MAESTRO, estado de la Fase 5):
- * - 13 (voz) y 14 (foto) dependen de un gesto de la persona: el micrófono y la foto se activan con
- *   botones del chat. La foto viaja como imagen en el mensaje (el modelo la ve) y la herramienta 14
- *   recibe lo que el modelo leyó (NIV, vehículo, pieza) para validarlo y buscar compatibles.
+ * - 13 (voz) solo se ofrece si el chat tiene botón de micrófono; hoy no lo tiene.
+ * - 14 (foto) depende de un gesto de la persona. La foto viaja como imagen en el mensaje (el modelo
+ *   la ve) y la herramienta 14 recibe lo que el modelo leyó (NIV, vehículo, pieza) para validarlo y
+ *   buscar compatibles.
  * - 10 nunca cobra: muestra la Tarjeta de Pre-Orden y espera el botón "Autorizar".
  */
 export const HERRAMIENTAS_AGENTE = Object.freeze([
@@ -273,7 +274,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
   },
   {
     name: 'entrada_por_voz_manos_sucias',
-    description: 'Indica si el navegador permite dictar por voz y resalta el botón de micrófono del chat (el navegador exige que la persona lo pulse).',
+    description: 'Indica si el chat permite dictar por voz. Si responde disponible: false, explica el motivo y pide al cliente que escriba su mensaje.',
     parameters: { type: 'OBJECT', properties: {} },
   },
   {
@@ -363,6 +364,20 @@ function validarValor(valor, esquema, ruta) {
     default:
       return { error: `${ruta}: tipo de esquema no soportado` };
   }
+}
+
+/** Indica si el chat permite dictar por voz según su interfaz y el navegador. */
+export function disponibilidadVoz({ hayReconocimiento, contextoSeguro, hayBoton }) {
+  if (!hayBoton) {
+    return { disponible: false, motivo: 'La app todavía no tiene botón de micrófono; el cliente debe escribir su mensaje o adjuntar una foto.' };
+  }
+  if (!contextoSeguro) {
+    return { disponible: false, motivo: 'El reconocimiento de voz requiere una conexión segura (HTTPS).' };
+  }
+  if (!hayReconocimiento) {
+    return { disponible: false, motivo: 'El navegador no soporta reconocimiento de voz.' };
+  }
+  return { disponible: true, instruccion: 'El botón de micrófono está activo. Cuando el cliente lo pulse podrá dictar su mensaje.' };
 }
 
 // ══════════════════════════════════════════

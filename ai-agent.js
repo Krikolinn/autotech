@@ -32,6 +32,7 @@ import {
   HERRAMIENTAS_AGENTE,
   herramientasParaGemini,
   validarArgumentosHerramienta,
+  disponibilidadVoz,
   ejecutarCicloAgente,
   textoPlanoParaChat,
   quitarImagenesDelHistorial,
@@ -725,20 +726,11 @@ async function ejecutarHerramienta(nombre, args) {
 
     // ── 13. entrada_por_voz_manos_sucias ──────────────────────────────────
     case 'entrada_por_voz_manos_sucias': {
-      const disponible = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
-      const seguro = window.isSecureContext === true;
-      if (!disponible || !seguro) {
-        return {
-          disponible: false,
-          motivo: !seguro
-            ? 'El reconocimiento de voz requiere una conexión segura (HTTPS).'
-            : 'El navegador no soporta reconocimiento de voz.',
-        };
-      }
-      return {
-        disponible: true,
-        instruccion: 'El botón de micrófono está activo. Cuando el cliente lo pulse podrá dictar su mensaje.',
-      };
+      return disponibilidadVoz({
+        hayReconocimiento: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
+        contextoSeguro: window.isSecureContext === true,
+        hayBoton: Boolean(document.querySelector('.chat-voice-btn')),
+      });
     }
 
     // ── 14. reconocimiento_visual_pieza_o_vin ─────────────────────────────

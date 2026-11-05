@@ -25,6 +25,7 @@ import {
   HERRAMIENTAS_AGENTE,
   herramientasParaGemini,
   validarArgumentosHerramienta,
+  disponibilidadVoz,
   normalizarTexto,
   coincideConsulta,
   filtrarFilasAgente,
@@ -1059,6 +1060,25 @@ test('Agente IA: los 3 caminos — GPS denegado no inventa coordenadas en la res
 // ══════════════════════════════════════════
 
 // ── RECONOCIMIENTO DE VOZ ─────────────────
+
+test('Agente IA: disponibilidadVoz — comprueba botón, HTTPS y reconocimiento', () => {
+  assert.deepEqual(disponibilidadVoz({ hayReconocimiento: true, contextoSeguro: true, hayBoton: false }), {
+    disponible: false,
+    motivo: 'La app todavía no tiene botón de micrófono; el cliente debe escribir su mensaje o adjuntar una foto.',
+  });
+  assert.deepEqual(disponibilidadVoz({ hayReconocimiento: true, contextoSeguro: false, hayBoton: true }), {
+    disponible: false,
+    motivo: 'El reconocimiento de voz requiere una conexión segura (HTTPS).',
+  });
+  assert.deepEqual(disponibilidadVoz({ hayReconocimiento: false, contextoSeguro: true, hayBoton: true }), {
+    disponible: false,
+    motivo: 'El navegador no soporta reconocimiento de voz.',
+  });
+  assert.deepEqual(disponibilidadVoz({ hayReconocimiento: true, contextoSeguro: true, hayBoton: true }), {
+    disponible: true,
+    instruccion: 'El botón de micrófono está activo. Cuando el cliente lo pulse podrá dictar su mensaje.',
+  });
+});
 
 test('Agente IA: entrada_por_voz — la herramienta no requiere args', () => {
   const r = validarArgumentosHerramienta('entrada_por_voz_manos_sucias', {});
