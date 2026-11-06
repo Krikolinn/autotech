@@ -16,6 +16,12 @@ BEGIN
  RETURN public.cliente_contacto_servicio(s.id);
 END;
 $$;
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticator') THEN
+  ALTER ROLE authenticator RESET pgrst.db_pre_request;
+ END IF;
+END $$;
+DROP FUNCTION public.verificar_cuenta_activa();
 DROP FUNCTION public.mantenimiento_privacidad();
 DROP FUNCTION privado.minimizar_descripciones_servicio();
 DROP FUNCTION privado.minimizar_destinos_pedidos();
@@ -88,5 +94,7 @@ BEGIN
     VALUES(auth.uid(),'otorgar_permiso_interno',p_usuario_id,jsonb_build_object('permiso',p_permiso));
 END;
 $$;
+DROP TABLE privado.ajustes_privacidad;
 COMMIT;
 NOTIFY pgrst, 'reload schema';
+NOTIFY pgrst, 'reload config';

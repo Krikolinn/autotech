@@ -61,7 +61,7 @@ const crear=(tipo='acceso',n='titular')=>json(`SELECT public.arco_crear_solicitu
 const tomar=id=>sql(`SELECT public.arco_tomar(${id});`,'operador');
 const verificar=id=>sql(`SELECT public.arco_registrar_verificacion(${id},'cuenta_autenticada','Verificación presencial sin copia');`,'operador');
 const resolver=id=>sql(`SELECT public.arco_resolver(${id},'procedente',NULL,'Derecho acreditado');`,'operador');
-before(async()=>{if(skip)return;pg=await crearPostgresLocal({binarios,archivos:ARCHIVOS});cronAntes=cron();sql('ALTER TABLE public.resenas_ecosistema ADD COLUMN autor_nombre text;');sql(migracion);});
+before(async()=>{if(skip)return;pg=await crearPostgresLocal({binarios,archivos:ARCHIVOS});cronAntes=cron();sql('ALTER TABLE public.resenas_ecosistema ADD COLUMN autor_nombre text;');sql("DO $r$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticator') THEN CREATE ROLE authenticator NOLOGIN; END IF; END $r$;");sql(migracion);});
 after(()=>pg?.detener());
 afterEach(()=>{if(!skip)assert.equal(cron(),cronAntes);});
 beforeEach(()=>{
@@ -74,6 +74,7 @@ beforeEach(()=>{
  INSERT INTO public.profiles(id,email,full_name,rol) VALUES ${Object.entries(ids).map(([n,id])=>`('${id}','${n}@test.local','${n}','${n==='superadmin'?'superadmin':'cliente'}')`).join(',')};
  INSERT INTO public.operadores_internos(usuario_id,permiso,otorgado_por) VALUES('${ids.operador}','atender_arco','${ids.superadmin}');
  UPDATE public.configuracion_publica SET valor='true' WHERE clave='modo_demo';
+ UPDATE privado.ajustes_privacidad SET valor=true WHERE clave='anonimizacion_habilitada';
  UPDATE public.refaccionarias SET abierto_24h=true;
  UPDATE public.configuracion_publica SET valor='null' WHERE clave IN ('retencion_destino_pedidos_dias','retencion_descripcion_servicio_dias');`);
 });
@@ -242,5 +243,30 @@ prueba('minimización del snapshot respeta hermanas activas aunque compartan ped
  const v=json('SELECT items FROM public.pedidos WHERE id=950;');assert.equal(v.sub_ordenes[0].destino.lat,25.12);assert.ok(!('etiqueta' in v.sub_ordenes[0].destino));assert.equal(v.sub_ordenes[1].destino.lat,25.654321);assert.equal(v.sub_ordenes[1].destino.etiqueta,'Activa');
 });
 prueba('reversión restaura permisos y funciones; reaplicación, sin cambios cron',()=>{
- sql(reversion);assert.equal(sql("SELECT to_regprocedure('public.arco_bandeja(text)') IS NULL;"),'t');assert.equal(sql("SELECT pg_get_functiondef('public.mis_permisos_internos()'::regprocedure) LIKE '%atender_arco%';"),'f');sql(migracion);assert.equal(cron(),cronAntes);
+ sql(reversion);assert.equal(sql("SELECT to_regprocedure('public.arco_bandeja(text)') IS NULL;"),'t');assert.equal(sql("SELECT pg_get_functiondef('public.mis_permisos_internos()'::regprocedure) LIKE '%atender_arco%';"),'f');
+ assert.equal(sql("SELECT count(*) FROM pg_db_role_setting WHERE setrole='authenticator'::regrole AND array_to_string(setconfig,',') LIKE '%db_pre_request%';"),'0');
+ assert.equal(sql("SELECT to_regclass('privado.ajustes_privacidad') IS NULL;"),'t');sql(migracion);assert.equal(cron(),cronAntes);
+});
+prueba('anonimización apagada por defecto: la cancelación procedente no cambia nada',()=>{
+ sql("UPDATE privado.ajustes_privacidad SET valor=false WHERE clave='anonimizacion_habilitada';");
+ sql(`INSERT INTO public.direcciones_clientes(user_id,alias,direccion_completa) VALUES('${ids.titular}','Casa','Conservar');`);
+ const direccionesAntes=sql(`SELECT count(*) FROM public.direcciones_clientes WHERE user_id='${ids.titular}';`);
+ const id=crear('cancelacion');tomar(id);verificar(id);resolver(id);
+ const r=ejecutar(`SELECT public.arco_ejecutar_cancelacion(${id});`,'operador');
+ assert.equal(r.ok,false);assert.match(r.mensaje,/anonimizacion_deshabilitada/);
+ assert.equal(sql(`SELECT count(*) FROM public.direcciones_clientes WHERE user_id='${ids.titular}';`),direccionesAntes);
+ assert.equal(sql(`SELECT count(*) FROM public.cuentas_estado WHERE usuario_id='${ids.titular}' AND estado='anonimizada';`),'0');
+ assert.equal(sql(`SELECT count(*) FROM auth.users WHERE id='${ids.titular}' AND email LIKE 'anonimizado+%';`),'0');
+ assert.equal(sql(`SELECT ejecutada_en IS NULL FROM public.solicitudes_arco WHERE id=${id};`),'t');
+ rechaza("UPDATE privado.ajustes_privacidad SET valor=true;",'operador');rechaza("SELECT * FROM privado.ajustes_privacidad;",'superadmin');
+});
+prueba('JWT previos: la verificación previa rechaza cuentas desactivadas y anonimizadas',()=>{
+ assert.match(sql("SELECT array_to_string(setconfig,',') FROM pg_db_role_setting WHERE setrole='authenticator'::regrole;"),/pgrst\.db_pre_request=public\.verificar_cuenta_activa/);
+ sql('SELECT public.verificar_cuenta_activa();','titular');sql('SELECT public.verificar_cuenta_activa();','anon');sql('SELECT public.verificar_cuenta_activa();','service_role');
+ for(const estado of ['desactivada','anonimizada']){
+  sql(`INSERT INTO public.cuentas_estado(usuario_id,estado) VALUES('${ids.titular}','${estado}') ON CONFLICT(usuario_id) DO UPDATE SET estado=EXCLUDED.estado;`);
+  const r=ejecutar('SELECT public.verificar_cuenta_activa();','titular');assert.equal(r.ok,false);assert.match(r.mensaje,/cuenta_desactivada/);
+  sql('SELECT public.verificar_cuenta_activa();','ajeno');
+ }
+ sql(`UPDATE public.cuentas_estado SET estado='activa' WHERE usuario_id='${ids.titular}';`);sql('SELECT public.verificar_cuenta_activa();','titular');
 });

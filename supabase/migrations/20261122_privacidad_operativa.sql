@@ -26,6 +26,9 @@ BEGIN
     VALUES(auth.uid(),'otorgar_permiso_interno',p_usuario_id,jsonb_build_object('permiso',p_permiso));
 END;
 $$;
+CREATE TABLE privado.ajustes_privacidad (clave text PRIMARY KEY CHECK (clave IN ('anonimizacion_habilitada')), valor boolean NOT NULL);
+INSERT INTO privado.ajustes_privacidad VALUES ('anonimizacion_habilitada',false);
+REVOKE ALL ON privado.ajustes_privacidad FROM PUBLIC,anon,authenticated,service_role;
 CREATE TABLE public.cuentas_estado (
  usuario_id uuid PRIMARY KEY REFERENCES auth.users(id),
  estado text NOT NULL CHECK (estado IN ('activa','desactivada','cancelacion_solicitada','bloqueada','anonimizada')),
@@ -364,6 +367,10 @@ CREATE FUNCTION public.arco_ejecutar_cancelacion(p_id bigint) RETURNS void LANGU
 DECLARE v public.solicitudes_arco:=privado.arco_bloquear(p_id,true);
 BEGIN
  IF v.tipo<>'cancelacion' OR v.estado<>'procedente' OR v.resultado<>'procedente' OR v.verificada_en IS NULL THEN RAISE EXCEPTION 'Cancelación no disponible' USING ERRCODE='42501'; END IF;
+ -- Irreversible: apagada hasta la revisión legal; solo se enciende con SQL del dueño.
+ IF NOT coalesce((SELECT valor FROM privado.ajustes_privacidad WHERE clave='anonimizacion_habilitada'),false) THEN
+  RAISE EXCEPTION 'anonimizacion_deshabilitada' USING ERRCODE='42501',
+   HINT='La anonimización de cuentas está deshabilitada hasta concluir la revisión legal.'; END IF;
  PERFORM 1 FROM auth.users WHERE id=v.titular_id FOR UPDATE;
  IF privado.impedimentos_cancelacion(v.titular_id)<>'[]'::jsonb THEN RAISE EXCEPTION 'cancelacion_con_impedimentos' USING ERRCODE='22023'; END IF;
  IF v.ejecutada_en IS NOT NULL THEN RETURN; END IF;
@@ -554,5 +561,22 @@ REVOKE ALL ON FUNCTION public.mantenimiento_privacidad() FROM PUBLIC,anon,authen
 GRANT EXECUTE ON FUNCTION public.mantenimiento_privacidad() TO service_role;
 REVOKE ALL ON FUNCTION privado.minimizar_snapshot_pedido(bigint,jsonb,int) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION privado.minimizar_snapshot_destinos(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+-- Los JWT emitidos antes de desactivar siguen siendo válidos hasta expirar: PostgREST consulta esta función antes
+-- de cada petición y rechaza las cuentas desactivadas o anonimizadas aunque el token aún no venza.
+CREATE FUNCTION public.verificar_cuenta_activa() RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF auth.uid() IS NOT NULL AND EXISTS (SELECT 1 FROM public.cuentas_estado
+   WHERE usuario_id=auth.uid() AND estado IN ('desactivada','anonimizada')) THEN
+  RAISE EXCEPTION 'cuenta_desactivada' USING ERRCODE='42501', HINT='La cuenta está desactivada.';
+ END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.verificar_cuenta_activa() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.verificar_cuenta_activa() TO anon,authenticated,service_role;
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticator') THEN
+  ALTER ROLE authenticator SET pgrst.db_pre_request='public.verificar_cuenta_activa';
+ END IF;
+END $$;
 COMMIT;
 NOTIFY pgrst, 'reload schema';
+NOTIFY pgrst, 'reload config';
