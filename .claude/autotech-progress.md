@@ -339,3 +339,8 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   impedimentos, anonimización sin borrar auth.users), versiones legales (borradores solo en demo), minimización
   apagada por defecto, chat heredado sin persistencia. Codex implementó; Claude corrigió pruebas, renderizado y textos.
   Pendiente: autorización para aplicar 20261122; plazos jurídicos; calendario de días inhábiles.
+- ACTIVACIÓN PRIVACIDAD (2026-11-05): 20261122 en producción con verificación previa de JWT (db_pre_request) y
+  anonimización apagada. Detalle: .claude/tareas/ACTIVACION_PRIVACIDAD_PRODUCCION.md.
+- DEP-1 (2026-11-05, local): `scripts/empaquetar.mjs` → `dist/` (41 archivos, `?v=` en JS/CSS, sin borradores
+  legales), `wrangler.jsonc` solo assets, `despliegue/_headers`. Docs: DESPLIEGUE, FINANZAS_Y_PAGOS, PRESUPUESTO.
+  Nada desplegado; sin recursos externos creados.
