@@ -1,5 +1,4 @@
 import { calcularDistanciaKm, coordenadaValida, escapeHTML, etiquetaDistancia } from './logistics-core.js';
-import { badgeUI } from './ui-sistema-diseno.js';
 
 const menu = document.getElementById('inicio-rutas');
 const abrir = document.getElementById('inicio-menu');
@@ -57,6 +56,30 @@ function contarFiltros() {
 window.addEventListener('autotech:catalogo-presentado', contarFiltros);
 contarFiltros();
 if ('MutationObserver' in window) new MutationObserver(contarFiltros).observe(document.getElementById('banner-modo-demo'), { attributes: true, attributeFilter: ['class'] });
+// Tipo de negocio legible e icono de cada giro del directorio.
+// Mismos giros que el directorio del mapa (NOMBRE_GIRO en logistics-ecosystem.js).
+const GIROS = Object.freeze({
+  refaccionaria: ['Refaccionaria', 'fa-store'],
+  taller: ['Taller', 'fa-screwdriver-wrench'],
+  vulcanizadora: ['Vulcanizadora', 'fa-circle-dot'],
+  grua: ['Grúa', 'fa-truck-pickup'],
+  otro: ['Servicio', 'fa-location-dot'],
+});
+export function tarjetaNegocioHTML(origen, x) {
+  const [tipo, icono] = GIROS[x.giro] ?? GIROS[x.entidad] ?? GIROS.otro;
+  // La distancia llega en kilómetros con decimales largos: se muestra a una décima.
+  const km = Number.isFinite(x.distancia) ? Math.round(x.distancia * 10) / 10 : NaN;
+  return `<article class="tarjeta-futurista tarjeta-negocio">
+    <header class="tarjeta-negocio__cabecera">
+      <span class="tarjeta-negocio__icono" aria-hidden="true"><i class="fa-solid ${icono}"></i></span>
+      <div class="tarjeta-negocio__titulos"><p class="tarjeta-negocio__tipo">${escapeHTML(tipo)}</p><h3>${escapeHTML(x.nombre)}</h3></div>
+      ${x.esDemo ? '<span class="tarjeta-negocio__demo" title="Negocio de demostración, no verificado">DEMO</span>' : ''}
+    </header>
+    <p class="tarjeta-negocio__distancia"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i><strong>${escapeHTML(etiquetaDistancia(km, origen))}</strong><span>desde tu ubicación</span></p>
+    <button type="button" class="tarjeta-negocio__accion" data-entidad="${escapeHTML(x.entidad)}" data-negocio="${escapeHTML(x.id)}"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i><span>Ver en el mapa</span><i class="fa-solid fa-arrow-right tarjeta-negocio__flecha" aria-hidden="true"></i></button>
+  </article>`;
+}
+
 let revisionCercanos = 0;
 export async function actualizarCercanos() {
   const revision = ++revisionCercanos;
@@ -74,7 +97,7 @@ export async function actualizarCercanos() {
       .filter(x => coordenadaValida(x.lat, x.lng))
       .map(x => ({ ...x, distancia: calcularDistanciaKm(origen.lat, origen.lng, x.lat, x.lng) }))
       .sort((a, b) => a.distancia - b.distancia).slice(0, 4);
-    panel.innerHTML = cercanos.map(x => `<article class="at-card"><h3>${escapeHTML(x.nombre)}</h3>${x.esDemo ? badgeUI('demo') : ''}<p>${escapeHTML(etiquetaDistancia(x.distancia, origen))}</p><button type="button" class="at-btn" data-entidad="${escapeHTML(x.entidad)}" data-negocio="${escapeHTML(x.id)}">Ver en el mapa</button></article>`).join('') || '<p class="at-empty">No hay negocios con ubicación publicada para mostrar. Puedes explorar el mapa.</p>';
+    panel.innerHTML = cercanos.map(tarjetaNegocioHTML.bind(null, origen)).join('') || '<p class="at-empty">No hay negocios con ubicación publicada para mostrar. Puedes explorar el mapa.</p>';
   } catch { if (revision === revisionCercanos) panel.innerHTML = '<p class="at-empty">No pudimos cargar los negocios cercanos. Puedes explorar el mapa o volver a elegir tu ubicación.</p>'; }
 }
 document.getElementById('inicio-cercanos').addEventListener('click', e => {

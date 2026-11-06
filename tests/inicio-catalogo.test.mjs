@@ -178,6 +178,10 @@ test('DOM simulado: cercanos usa origen confirmado, distancia, DEMO y mapa exist
   assert.ok(panel.innerHTML.indexOf('Cerca') < panel.innerHTML.indexOf('Taller'));
   assert.ok(panel.innerHTML.indexOf('Taller') < panel.innerHTML.indexOf('Lejos'));
   assert.match(panel.innerHTML, /DEMO/); assert.match(panel.innerHTML, /km/); assert.match(panel.innerHTML, /Ver en el mapa/);
+  // Tarjeta futurista: distancia a una décima (nunca decimales crudos), tipo legible y DEMO integrado.
+  assert.match(panel.innerHTML, /<strong>1\.1 km<\/strong>/); assert.doesNotMatch(panel.innerHTML, /\d+\.\d{3,} km/);
+  assert.match(panel.innerHTML, /tarjeta-negocio__tipo">Refaccionaria</); assert.match(panel.innerHTML, /tarjeta-negocio__tipo">Taller</);
+  assert.match(panel.innerHTML, /class="tarjeta-negocio__demo"/); assert.match(panel.innerHTML, /class="tarjeta-negocio__accion"/);
   d.eventos.get('inicio-cercanos:click')({ target: { closest: () => ({ dataset: { entidad: 'establecimiento', negocio: '3' } }) } });
   assert.deepEqual(d.mapa, { entidad: 'establecimiento', id: '3' });
 });
