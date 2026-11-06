@@ -73,6 +73,7 @@ producción; **L** = implementado solo localmente; **D** = diseñado, sin implem
 ## 7. Asistente de IA
 | Función | Estado | Hechos relevantes |
 |---|---|---|
+| Chat de respaldo heredado | I | Si el módulo del asesor no carga, `app.js` guardaba el mensaje y la respuesta en `mensajes_chat` sin plazo. Corrección diseñada en 20261122 (deja de guardarlo). |
 | Asesor de refacciones | I | Función `asesor-ia` desplegada; exige sesión. Envía a un proveedor externo de IA (**Groq** y, de respaldo, **Google Gemini**) el texto de la conversación, fotos que el usuario adjunte (pieza, NIV/VIN) y resultados del catálogo. [CONFIRMAR: claves configuradas y condiciones de uso de datos de cada proveedor.] |
 
 ## 8. Infraestructura y terceros
@@ -92,3 +93,6 @@ producción; **L** = implementado solo localmente; **D** = diseñado, sin implem
 - **No hay plazos de conservación definidos** salvo: ubicación SRV minimizada a 30 días y teléfono compartido
   borrado al cerrar el servicio. El resto se conserva hasta eliminación [PENDIENTE DE DEFINIR].
 - No existe un flujo automatizado de eliminación de cuenta ni de solicitudes ARCO: se atenderían manualmente.
+  Diseño local en curso: `docs/PRIVACIDAD_OPERATIVA.md` (20261122).
+- Borrar un usuario de Supabase Auth no es viable: por las llaves foráneas eliminaría registros comerciales en
+  cascada o dejaría pedidos huérfanos. El ciclo de vida se resuelve con bloqueo y anonimización.

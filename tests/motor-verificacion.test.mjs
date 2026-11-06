@@ -61,7 +61,7 @@ before(async () => {
   // La columna de Auth existe en Supabase; se añade al shim ANTES de la cadena hasta 20261118.
   const archivos=ARCHIVOS.filter(p=>!p.endsWith('20261118_invitaciones_personal.sql'));
   pg=await crearPostgresLocal({binarios,archivos});
-  sql('ALTER TABLE auth.users ADD COLUMN email_confirmed_at timestamptz;');
+  sql('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;');
   sql(leer('supabase/migrations/20261118_invitaciones_personal.sql'));
   anteriores=funciones(); sql(MIGRACION);
   semillas=json('SELECT jsonb_agg(to_jsonb(r)) FROM public.reglas_verificacion r;');

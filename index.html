@@ -331,7 +331,7 @@
   </header>
 
   <!-- ══ AUXILIO VIAL: LOS 3 CAMINOS DEL CONDUCTOR VARADO ══ -->
-  <section id="auxilio-vial" class="auxilio-vial relative z-10 px-4 py-10" aria-labelledby="auxilio-vial-titulo">
+  <section id="auxilio-vial" class="auxilio-vial relative z-10 px-4 py-10" aria-labelledby="auxilio-vial-titulo"><aside class="text-xs my-3"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
     <div class="max-w-7xl mx-auto">
       <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
         <div>
@@ -448,7 +448,7 @@
     </div>
   </div>
 
-  <div class="px-4 py-3"><button id="operaciones-acceso" type="button" class="hidden btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.abrirAltasOperacionesERP()">Altas comerciales · Operaciones</button></div>
+  <div class="px-4 py-3"><button id="privacidad-operador-acceso" type="button" class="btn-secondary px-4 py-2 rounded-xl" hidden>Atención ARCO · ERP</button><button id="operaciones-acceso" type="button" class="hidden btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.abrirAltasOperacionesERP()">Altas comerciales · Operaciones</button></div>
   <!-- ══ EMPLOYEE ADMIN BAR ══ -->
   <section id="admin-panel" class="hidden relative z-10 border-b border-amber-500/20 px-4 py-3" style="background:rgba(245,158,11,0.05);">
     <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
@@ -676,8 +676,9 @@
   </div>
 
   <!-- ── MODAL: AUTH (Login / Register) ── -->
-  <div id="auth-modal" role="dialog" aria-modal="true" aria-label="Iniciar sesión o crear cuenta" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50">
+  <div id="auth-modal" role="dialog" aria-modal="true" aria-label="Iniciar sesión o crear cuenta" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
     <div class="modal-panel rounded-3xl w-full max-w-sm relative shadow-2xl p-7">
+      <aside class="text-xs my-3"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
       <button type="button" aria-label="Cerrar" onclick="window.AuthModule.toggleAuthModal()"
         class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm"><span aria-hidden="true">✕</span></button>
 
@@ -962,8 +963,8 @@
               <input type="number" id="garage-ano" aria-label="Año" required min="1990" max="2027" placeholder="Año *"
                 class="search-input w-full px-3 py-2 rounded-xl text-xs">
             </div>
-            <input type="text" id="garage-placas" aria-label="Placas (opcional)" placeholder="Placas (opcional)"
-              class="search-input w-full px-3 py-2 rounded-xl text-xs uppercase">
+            <input type="text" id="garage-placas" aria-describedby="garage-placas-ayuda" aria-label="Placas (opcional)" placeholder="Placas (opcional)"
+              class="search-input w-full px-3 py-2 rounded-xl text-xs uppercase"><p id="garage-placas-ayuda" class="text-xs text-zinc-400">No es necesario para buscar piezas</p>
             <button type="submit"
               class="btn-green w-full text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2">
               <i class="fa-solid fa-plus text-[10px]"></i>
@@ -1021,6 +1022,7 @@
         </div>
       </div>
 
+      <button type="button" id="privacidad-abrir" class="btn-secondary w-full py-3 rounded-xl">Privacidad y mis datos</button>
       <!-- Logout Button (always visible) -->
       <button onclick="window.AuthModule.logout(); window.AuthModule.toggleAccountModal();"
         class="btn-secondary w-full text-zinc-300 font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 mt-6">
@@ -1129,6 +1131,7 @@
   <!-- ── MODAL: CHECKOUT ── -->
   <div id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-titulo" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
     <div class="modal-panel rounded-3xl w-full max-w-md relative shadow-2xl p-7 my-8">
+      <aside class="text-xs my-3"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
       <button type="button" aria-label="Cerrar" onclick="window.CartModule.closeCheckout()"
         class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm"><span aria-hidden="true">✕</span></button>
 
@@ -1474,12 +1477,13 @@
         <button id="erp-tab-btn-operadores" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('operadores')">Operadores</button>
       </div>
 
+      <button type="button" id="privacidad-operador" class="btn-secondary p-3 rounded-xl" hidden>Atención ARCO</button>
       <div id="erp-tab-operadores" class="erp-tab-content hidden">
         <h3 class="font-bold mb-3">Operadores</h3>
         <p>Permisos internos independientes del rol del perfil. Solo superadmin; nunca a sí mismo.</p>
         <label for="erp-operador-correo">Correo de la cuenta</label><input id="erp-operador-correo" type="email" class="search-input" autocomplete="off">
         <label for="erp-operador-permiso">Permiso</label><select id="erp-operador-permiso" class="select-control">
-          <option>revisar_negocios</option><option>revisar_prestadores</option><option>soporte_pedidos</option><option>disputas</option><option>supervisor_operaciones</option>
+          <option>revisar_negocios</option><option>revisar_prestadores</option><option>soporte_pedidos</option><option>disputas</option><option>supervisor_operaciones</option><option>atender_arco</option>
         </select>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP()">Otorgar permiso</button>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP(true)">Revocar permiso</button>
@@ -1855,7 +1859,15 @@
     window.dispatchEvent(new Event('autotech:modulos-listos'));
   </script>
   <script type="module" src="fab-movil.js"></script>
+  <section id="privacidad-panel" role="dialog" aria-modal="true" aria-labelledby="privacidad-titulo" class="fixed inset-0 modal-backdrop hidden overflow-y-auto p-4" style="z-index:65">
+    <div class="glass rounded-2xl p-5 mx-auto my-4" style="max-width:760px;background:#18181b">
+      <h2 id="privacidad-titulo" class="text-xl font-bold">Privacidad y mis datos</h2>
+      <button id="privacidad-cerrar" type="button" class="btn-secondary p-3 rounded-xl">Cerrar privacidad</button>
+      <p id="privacidad-estado" role="status" aria-live="polite"></p><div id="privacidad-contenido"></div>
+    </div>
+  </section>
   <script type="module" src="app.js"></script>
+  <script type="module" src="privacidad.js"></script>
   <div id="notificaciones-modal" role="dialog" aria-modal="true" aria-labelledby="notificaciones-titulo" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50">
     <section class="glass-card-strong rounded-2xl p-5 w-full max-w-lg max-h-[85vh] overflow-y-auto">
       <h2 id="notificaciones-titulo" class="text-xl font-bold">Notificaciones</h2>

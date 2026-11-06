@@ -65,7 +65,7 @@ const normalizar = salida => Object.fromEntries(Object.entries(JSON.parse(salida
 test('[ACT] 20261116–21 se revierten en orden inverso sin residuos y se reaplican', { skip: omitir }, async (t) => {
   const pg = await crearPostgresLocal({ binarios, archivos: BASE });
   t.after(() => pg.detener());
-  ejecutar(pg, 'ALTER TABLE auth.users ADD COLUMN email_confirmed_at timestamptz;');
+  ejecutar(pg, 'ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;');
   const antes = estado(pg);
   for (const sql of NUEVAS) ejecutar(pg, sql);
   assert.notDeepEqual(normalizar(estado(pg)), normalizar(antes));

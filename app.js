@@ -1127,6 +1127,10 @@ window.toggleChat = function() {
   if (abierto) (window.AIAgentModule?.alAbrirChat ?? cargarMensajes)();
 };
 
+let historialChatRespaldo = [];
+let titularChatRespaldo = null;
+let versionChatRespaldo = 0;
+window.addEventListener('autotech:sesion', () => { versionChatRespaldo++; historialChatRespaldo = []; titularChatRespaldo = null; });
 async function cargarMensajes() {
   const cont = document.getElementById('chat-mensajes');
   const { currentUser } = window.AuthModule;
@@ -1141,14 +1145,8 @@ async function cargarMensajes() {
   }
 
   try {
-    const { data, error } = await supabaseClient
-      .from('mensajes_chat')
-      .select('*')
-      .eq('user_id', currentUser.id)
-      .order('id', { ascending: true })
-      .limit(30);
-
-    if (error) throw error;
+    if (titularChatRespaldo !== currentUser.id) { historialChatRespaldo = []; titularChatRespaldo = currentUser.id; }
+    const data = historialChatRespaldo;
 
     if (!data || data.length === 0) {
       cont.innerHTML = `
@@ -1220,21 +1218,24 @@ window.enviarMensaje = async function() {
   btn.disabled = true;
   btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
 
+  const versionChat = versionChatRespaldo;
+  if (titularChatRespaldo !== currentUser.id) { historialChatRespaldo = []; titularChatRespaldo = currentUser.id; }
   try {
-    await supabaseClient.from('mensajes_chat').insert([{
+    historialChatRespaldo.push({
       remitente: 'Cliente',
       mensaje: msg,
       user_id: currentUser.id
-    }]);
+    });
     await cargarMensajes();
 
     const respuestaIA = await consultarIA(msg);
+    if (versionChat !== versionChatRespaldo || window.AuthModule.currentUser?.id !== currentUser.id) return;
 
-    await supabaseClient.from('mensajes_chat').insert([{
+    historialChatRespaldo.push({
       remitente: 'AutoTech AI',
       mensaje: respuestaIA,
       user_id: currentUser.id
-    }]);
+    });
     await cargarMensajes();
   } catch (err) {
     showToast('Error en el chat: ' + err.message, 'error');

@@ -72,7 +72,7 @@ before(async () => {
   if(omitir) return;
   const i=ARCHIVOS.findIndex(p=>p.endsWith('20261118_invitaciones_personal.sql'));
   pg=await crearPostgresLocal({binarios,archivos:ARCHIVOS.slice(0,i)});
-  sql('ALTER TABLE auth.users ADD COLUMN email_confirmed_at timestamptz;');
+  sql('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;');
   for(const archivo of ARCHIVOS.slice(i)) sql(readFileSync(archivo,'utf8'));
   anteriores=esquema(); cronAntes=cron();
   assert.equal(JSON.parse(cronAntes).length,2);

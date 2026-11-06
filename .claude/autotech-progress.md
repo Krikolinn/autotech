@@ -335,3 +335,7 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - PAQUETE LEGAL Y MÓVIL (2026-11-05): docs/legal/00–11 (borradores para abogado y contador; nada publicado).
   MOV-1: Codex agotó su cuota a mitad; Claude completó (arneses de prueba, FAB solo en móvil, aria-busy) y validó
   836/836 y 360–414 px en el navegador. Pendiente: prueba física de tel: (docs/PRUEBA_MOVIL_DISPOSITIVO.md).
+- PRIV-20261122 (2026-11-05, LOCAL, no aplicada): ARCO con permiso `atender_arco`, ciclo de vida (desactivar,
+  impedimentos, anonimización sin borrar auth.users), versiones legales (borradores solo en demo), minimización
+  apagada por defecto, chat heredado sin persistencia. Codex implementó; Claude corrigió pruebas, renderizado y textos.
+  Pendiente: autorización para aplicar 20261122; plazos jurídicos; calendario de días inhábiles.

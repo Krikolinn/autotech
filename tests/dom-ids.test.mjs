@@ -100,7 +100,9 @@ test('[coordenadas simuladas] DOM 3.5: precisión y comprobación del origen tie
 });
 
 test('dom-ids: cada getElementById(\'literal\') de los JS de la raíz y de index.html existe en index.html o en la allowlist', () => {
-  const conocidos = new Set([...idsDeIndex.map(({ id }) => id), ...ALLOWLIST_IDS_DINAMICOS]);
+  const legales = analizarHTML(readFileSync(join(RAIZ, 'privacidad.html'), 'utf8')).marcado;
+  const idsLegales = [...legales.matchAll(RE_ID_EN_MARCADO)].map(m => m[1] ?? m[2] ?? m[3]);
+  const conocidos = new Set([...idsDeIndex.map(({ id }) => id), ...idsLegales, ...ALLOWLIST_IDS_DINAMICOS]);
   const fuentes = [...fuentesJS, { archivo: 'index.html', codigo: pagina.completo, linea: lineaHTML }];
   let consultas = 0;
   const faltantes = [];

@@ -69,7 +69,7 @@ before(async () => {
   if(omitir) return;
   pg=await crearPostgresLocal({binarios,archivos:ARCHIVOS});
   // Supabase real ya tiene esta columna; el shim mínimo histórico no la necesita.
-  sql('ALTER TABLE auth.users ADD COLUMN email_confirmed_at timestamptz;');
+  sql('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;');
   anteriores=funciones();
   sql(MIGRACION);
 });
