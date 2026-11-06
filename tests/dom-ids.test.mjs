@@ -142,7 +142,7 @@ test('dom-ids: los IDs de index.html son únicos', () => {
 
 test('ALTA-2: accesos, formulario accesible y pestaña de revisión comparten los IDs vigentes', () => {
   for (const id of ['btn-mi-negocio', 'alta-form-campos', 'reg-neg-actividades', 'reg-neg-relacion', 'reg-neg-radio', 'alta-solicitudes-lista', 'erp-tab-btn-altas', 'erp-tab-altas', 'erp-altas-estado', 'erp-altas-lista']) assert.ok(idsDeIndex.some(entrada => entrada.id === id), id);
-  assert.match(pagina.marcado, /id="erp-tab-btn-altas" class="erp-tab hidden"/);
+  assert.match(pagina.marcado, /id="erp-tab-btn-altas" aria-pressed="false" class="erp-tab hidden"/);
   assert.match(pagina.marcado, /id="btn-mi-negocio"[^>]*abrirRegistroNegocio\(\)/);
   for (const campo of ['nombre_comercial', 'actividades', 'relacion_negocio', 'telefono_contacto', 'direccion', 'ubicacion', 'radio_cobertura_km', 'descripcion']) {
     assert.ok(pagina.marcado.includes(`aria-describedby="alta-error-${campo}"`), campo);

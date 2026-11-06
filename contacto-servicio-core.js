@@ -22,12 +22,12 @@ export function htmlContacto(lado, datos = null) {
   const llamada = telefono ? `<a href="tel:${telefono}">Llamar</a>` : '';
   const consentimiento = lado === 'cliente' ? `<p>${escapeHTML(datos?.nombre_comercial ?? '')}</p>${llamada}${datos?.telefono_verificado === false ? '<p>Teléfono registrado por el negocio</p>' : ''}
     ${datos?.puede_compartir === false ? '<p>Compartir tu teléfono todavía no está disponible. Usa el teléfono del prestador.</p>' : `<label><input type="checkbox" data-contacto-consentimiento> ${CONSENTIMIENTO_CONTACTO}</label>
-    <label>Tu teléfono <input type="tel" inputmode="tel" autocomplete="tel" class="search-input" data-contacto-telefono></label>
+    <label class="at-field">Tu teléfono <input type="tel" inputmode="tel" autocomplete="tel" class="search-input" data-contacto-telefono></label>
     ${boton('compartir', 'Compartir teléfono')}${boton('retirar', 'Dejar de compartir')}
     <p>${datos?.compartido ? `Compartes tu teléfono terminado en ${escapeHTML(datos.ultimos_dos ?? '')}.` : 'No compartes tu teléfono.'}</p>`}`
     : `${boton('ver', 'Ver contacto')}${datos ? llamada || '<p>El cliente no compartió su teléfono</p>' : ''}`;
   return `<h4>Contacto del servicio</h4>${consentimiento}<div class="contacto-rapidos">${codigosContacto(lado).map(c =>
-    (c === 'llegada_estimada' ? '<label>Minutos declarados <select class="search-input" data-contacto-minutos><option value="">Selecciona minutos</option>' + [5, 10, 15, 20, 30, 45, 60, 90].map(n => `<option value="${n}">${n} min</option>`).join('') + '</select></label>' : '') + boton('mensaje', MENSAJES_CONTACTO[c], `data-codigo="${c}"`)).join('')}</div>
+    (c === 'llegada_estimada' ? '<label class="at-field">Minutos declarados <select class="search-input" data-contacto-minutos><option value="">Selecciona minutos</option>' + [5, 10, 15, 20, 30, 45, 60, 90].map(n => `<option value="${n}">${n} min</option>`).join('') + '</select></label>' : '') + boton('mensaje', MENSAJES_CONTACTO[c], `data-codigo="${c}"`)).join('')}</div>
     <ol>${(datos?.mensajes ?? []).map(m => `<li>${escapeHTML(m.lado === 'cliente' ? 'Cliente' : 'Prestador')}: ${escapeHTML(m.codigo === 'llegada_estimada' && Number.isInteger(m.minutos) ? `Llego en ~${m.minutos} min` : MENSAJES_CONTACTO[m.codigo] ?? '')}</li>`).join('')}</ol><p data-contacto-resultado role="status"></p>`;
 }
-export const htmlContenedorContacto = (id, lado) => `<section class="contacto-servicio" data-contacto-id="${escapeHTML(id)}" data-contacto-lado="${lado}">${htmlContacto(lado)}</section>`;
+export const htmlContenedorContacto = (id, lado) => `<section class="at-section contacto-servicio" data-contacto-id="${escapeHTML(id)}" data-contacto-lado="${lado}">${htmlContacto(lado)}</section>`;

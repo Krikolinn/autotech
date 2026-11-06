@@ -42,6 +42,7 @@ function navegador({ responder = () => ({ data: [] }) } = {}) {
   const contexto = { ...comunes, dependencias: { './app.js': { supabaseClient: cliente }, './notificaciones-core.js': core, './ui-motion.js': movimiento.motion } };
   runInNewContext(sinImports(leer('notificaciones.js')) + '\nglobalThis.api = { actualizar, limpiar, abrir, cerrar, marcarLeidas, navegar, actualizarPendientes };', contexto);
   window.NotificacionesModule = contexto.api;
+  window.ERPModule = { mostrarPendientesERP: () => true };
   const avisos = { ...comunes, dependencias: { './app.js': { supabaseClient: cliente, showToast: (...v) => toasts.push(v) }, './avisos-core.js': avisosCore, './erp-negocio-core.js': negociosCore } };
   runInNewContext(sinImports(leer('avisos.js')) + '\nglobalThis.api = { crearGestorAvisos, gestorAvisos, lecturaCompartida };', avisos);
   window.AvisosModule = avisos.api;

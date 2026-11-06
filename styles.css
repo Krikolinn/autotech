@@ -1668,3 +1668,100 @@ html { scroll-padding-block: 6rem calc(7rem + env(safe-area-inset-bottom, 0px));
   .overflow-x-auto { max-width: 100%; }
 }
 .dialogos-acciones .btn-primary { color: #18181b; background: #fb923c; }
+
+/* Sistema de diseño AutoTech */
+:root {
+ color-scheme: dark;
+ --at-bg:#080a0f; --at-surface-1:#121722; --at-surface-2:#1b2330; --at-surface-3:#293445;
+ --at-border:#657184; --at-text:#f5f7fa; --at-text-secondary:#d4dae3; --at-text-muted:#b1bdcd;
+ --at-accent:#f97316; --at-accent-hover:#fb923c; --at-ok:#86efac; --at-warn:#fde68a; --at-danger:#fda4af; --at-info:#93c5fd;
+ --at-radius:12px; --at-radius-lg:20px; --at-space-1:4px; --at-space-2:8px; --at-space-3:12px; --at-space-4:16px; --at-space-6:24px; --at-space-8:32px;
+ --at-shadow:0 12px 36px #0008; --at-touch:44px; --at-focus:0 0 0 3px #fb923c;
+}
+*,*::before,*::after { box-sizing:border-box; }
+body { background-color:var(--at-bg); }
+input,select,textarea,.search-input,.select-control {
+ background:var(--at-surface-2); color:var(--at-text); border:1px solid var(--at-border);
+ border-radius:var(--at-radius); padding:10px 12px; min-height:var(--at-touch); max-width:100%; min-width:0;
+}
+option,optgroup { background:var(--at-surface-2); color:var(--at-text); }
+input::placeholder,textarea::placeholder { color:var(--at-text-muted); opacity:1; }
+input[type=checkbox],input[type=radio] { accent-color:var(--at-accent); min-height:24px; width:24px; vertical-align:middle; }
+:where(button,a,input,select,textarea,summary):focus-visible { outline:2px solid var(--at-accent-hover); outline-offset:3px; box-shadow:var(--at-focus); }
+:where(input,select,textarea,button):disabled { opacity:.65; cursor:not-allowed; border-style:dashed; }
+.at-card,.at-section { background:var(--at-surface-1); color:var(--at-text); border:1px solid var(--at-border); border-radius:var(--at-radius); padding:var(--at-space-4); margin-block:var(--at-space-3); min-width:0; }
+.at-card-header,.at-card-footer,.at-toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+.at-card-header { border-bottom:1px solid var(--at-border); padding-bottom:12px; }
+.at-card-body,.at-section-content { padding-block:16px; }
+.at-card-footer { border-top:1px solid var(--at-border); padding-top:12px; }
+.at-section-title { font-size:1.15rem; font-weight:700; }
+.at-section-description,.at-field-help { color:var(--at-text-secondary); }
+.at-field { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.at-field-error { color:var(--at-danger); }
+.at-form-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:end; }
+.at-btn,.btn-primary,.btn-secondary,.erp-tab { min-height:var(--at-touch); border-radius:var(--at-radius); padding:10px 16px; transition:background-color .15s,border-color .15s; }
+.at-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid var(--at-border); }
+.at-btn-primary,.btn-primary { background:var(--at-accent); color:#17100a; font-weight:700; }
+.at-btn-primary:hover,.btn-primary:hover { background:var(--at-accent-hover); }
+.at-btn-secondary,.btn-secondary { background:var(--at-surface-2); color:var(--at-text); border:1px solid var(--at-border); }
+.at-btn-danger { background:#672333; color:var(--at-text); }
+.at-btn-ghost { background:transparent; color:var(--at-text); }
+.at-badge { display:inline-flex; padding:4px 10px; border:1px solid currentColor; border-radius:999px; font-size:.8rem; color:var(--at-info); background:var(--at-surface-2); }
+.at-badge-pendiente,.at-badge-borrador,.at-badge-demo { color:var(--at-warn); }
+.at-badge-confirmada,.at-badge-lista,.at-badge-en-ruta { color:var(--at-info); }
+.at-badge-entregada,.at-badge-activo,.at-badge-vigente { color:var(--at-ok); }
+.at-badge-rechazada,.at-badge-cancelada,.at-badge-expirada,.at-badge-revocado { color:var(--at-danger); }
+.at-table-scroll { width:100%; max-width:100%; overflow:auto; max-height:65vh; border:1px solid var(--at-border); border-radius:var(--at-radius); }
+.at-table { border-collapse:collapse; width:100%; text-align:left; }
+.at-table th { position:sticky; top:0; background:var(--at-surface-3); z-index:1; }
+.at-table :is(th,td) { padding:12px; border-bottom:1px solid var(--at-border); overflow-wrap:anywhere; }
+.at-table td[data-label*=SKU] { word-break:normal; overflow-wrap:normal; white-space:nowrap; }
+.at-empty { padding:24px; color:var(--at-text-secondary); text-align:center; }
+.at-details { margin-block:12px; border:1px solid var(--at-border); border-radius:12px; padding:12px; }
+.at-details summary { min-height:44px; cursor:pointer; display:list-item; }
+.at-details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.at-kpi { background:var(--at-surface-2); padding:16px; border:1px solid var(--at-border); border-radius:12px; }
+.at-kpi strong { display:block; font-size:1.4rem; color:var(--at-accent-hover); }
+.modal-panel { background:var(--at-surface-1)!important; color:var(--at-text); border:1px solid var(--at-border); min-width:0; max-width:min(1152px,calc(100vw - 32px)); overflow:auto; box-shadow:var(--at-shadow); }
+.modal-panel > :first-child { position:sticky; top:0; background:var(--at-surface-1); z-index:5; }
+.modal-panel :is(button[aria-label="Cerrar"]) { min-width:44px; min-height:44px; flex-shrink:0; }
+#erp-modal .modal-panel { display:flex; flex-direction:column; overflow:hidden; }
+#erp-modal .at-modal-body { overflow:auto; min-height:0; min-width:0; }
+:is(.erp-tab-content,#servicios-proveedor-modal,.at-modal-body) :is(.grid,.flex) > * { min-width:0; }
+.erp-tab-content,.at-modal-body { overflow-wrap:anywhere; }
+.erp-tab-content .text-zinc-500,.erp-tab-content .text-zinc-400 { color:var(--at-text-muted); }
+@media(min-width:768px) { .at-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .at-form-grid-3 { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:767px) {
+ .at-table-scroll { max-height:none; overflow:auto; }
+ .at-table,.at-table tbody,.at-table tr,.at-table td { display:block; width:100%; }
+ .at-table thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+ .at-table tr { background:var(--at-surface-2); border-bottom:2px solid var(--at-border); padding:12px; }
+ .at-table td { display:grid; grid-template-columns:minmax(90px,35%) minmax(0,1fr); gap:8px; white-space:normal!important; }
+ .at-table td::before { content:attr(data-label); font-weight:700; color:var(--at-text-secondary); }
+ .modal-backdrop { padding:0!important; }
+ .modal-panel { max-width:100vw!important; width:100%; height:100dvh; max-height:100dvh!important; margin:0!important; border-radius:0!important; padding:16px!important; }
+ .nav-blur > div:first-child { flex-wrap:wrap; gap:12px; }
+ #auth-controls { flex-wrap:wrap; max-width:100%; gap:4px; margin-left:auto; }
+ #auth-controls button { min-height:44px; height:auto; padding:8px; }
+ .nav-blur > div:first-child > div:first-child { flex-shrink:0; }
+}
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important; scroll-behavior:auto!important; } }
+
+/* Límites de ancho y controles compartidos de los paneles. */
+html,body { width:100%; max-width:100%; margin-inline:0; }
+body > :is(main,section,header,footer,nav), .modal-panel > *, .erp-tab-content > * { min-width:0; max-width:100%; }
+:where(.at-section,.at-card,.erp-tab-content,.servicios-tarjeta,.contacto-servicio) label:has(input[type=checkbox],input[type=radio]) { min-height:44px; display:flex; align-items:center; gap:8px; }
+:where(.dialogos-panel,[role=dialog] > .glass) { background:var(--at-surface-1)!important; }
+.erp-tab[aria-pressed=true] { background:var(--at-surface-3); border-color:var(--at-accent); color:var(--at-text); }
+.erp-tab-content > .flex:has(.erp-tab) { overflow:auto; }
+@media(max-width:767px) { .modal-panel .grid { grid-template-columns:minmax(0,1fr); } .erp-tab { flex:1 1 auto; } }
+
+.search-input::placeholder { color:var(--at-text-muted); opacity:1; }
+#erp-modal .modal-panel > :first-child { flex-shrink:0; }
+.at-table td[data-label="SKU"] :is(span,code,p) { white-space:nowrap; word-break:normal; overflow-wrap:normal; }
+
+/* Cabecera: un nombre de usuario largo no debe ensanchar la página. */
+#auth-controls > * { flex-shrink: 0; }
+@media (max-width: 1200px) { #auth-controls .badge { display: none; } }
+.cuenta-nombre { display: inline-block; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+@media (max-width: 1100px) { .cuenta-nombre { max-width: 9ch; } }

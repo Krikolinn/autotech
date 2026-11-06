@@ -160,6 +160,7 @@ async function conMapaAislado({ preferencia, direcciones = [], gps, gpsError = n
   await Promise.all([
     writeFile(join(temporal, 'logistics-ecosystem.mjs'), adaptadorMjs),
     writeFile(join(temporal, 'dialogos.js'), await readFile(join(RAIZ, 'dialogos.js'), 'utf8')),
+    writeFile(join(temporal, 'ui-sistema-diseno.js'), await readFile(join(RAIZ, 'ui-sistema-diseno.js'), 'utf8')),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
     writeFile(join(temporal, 'alta-comercial-core.mjs'), await readFile(join(RAIZ, 'alta-comercial-core.js'), 'utf8')),
     writeFile(join(temporal, 'app.mjs'), [

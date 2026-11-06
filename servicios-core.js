@@ -107,9 +107,9 @@ const fecha = valor => {
   return Number.isFinite(d.getTime()) ? d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : 'Sin fecha';
 };
 const boton = (accion, id, texto, etiqueta = texto) => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" data-accion="${escapeHTML(accion)}" data-id="${escapeHTML(id)}" aria-label="${escapeHTML(etiqueta)}">${escapeHTML(texto)}</button>`;
-const demo = dato => dato.es_demo === true ? '<span class="badge badge-orange">DEMO · no verificado como negocio real</span>' : '';
-const estadoSolicitud = estado => escapeHTML(ETIQUETAS_ESTADO_SOLICITUD[estado] ?? estado);
-const banderas = s => `${s.en_via_rapida ? '<span class="badge">Vía rápida</span>' : ''} ${s.hay_peligro ? '<span class="badge">Peligro reportado</span>' : ''} ${demo(s)}`;
+const demo = dato => dato.es_demo === true ? '<span class="at-badge at-badge-demo badge badge-orange">DEMO · no verificado como negocio real</span>' : '';
+const estadoSolicitud = estado => `<span class="at-badge">${escapeHTML(ETIQUETAS_ESTADO_SOLICITUD[estado] ?? String(estado ?? '—').replaceAll('_', ' '))}</span>`;
+const banderas = s => `${s.en_via_rapida ? '<span class="at-badge badge">Vía rápida</span>' : ''} ${s.hay_peligro ? '<span class="at-badge badge">Peligro reportado</span>' : ''} ${demo(s)}`;
 
 export function htmlOfertaCliente(oferta, { puedeResponder = false } = {}) {
   const e = oferta.establecimiento ?? {};
@@ -120,8 +120,8 @@ export function htmlOfertaCliente(oferta, { puedeResponder = false } = {}) {
   const desglose = oferta.traslada_iva === true && importeFiscalValido(oferta.iva) && importeFiscalValido(oferta.importe_neto)
     ? `<p>Incluye IVA: $${dinero(oferta.iva)} (neto $${dinero(oferta.importe_neto)})</p>`
     : oferta.traslada_iva === false ? '<p>El prestador declara que no traslada IVA</p>' : '';
-  return `<div class="servicios-tarjeta">
-    <h4 class="font-bold">${escapeHTML(e.nombre)} ${demo(e)} ${e.verificado === true && e.es_demo !== true ? '<span class="badge">Verificado</span>' : ''}</h4>
+  return `<div class="at-card servicios-tarjeta">
+    <h4 class="font-bold">${escapeHTML(e.nombre)} ${demo(e)} ${e.verificado === true && e.es_demo !== true ? '<span class="at-badge badge">Verificado</span>' : ''}</h4>
     <p>${escapeHTML(ETIQUETAS_ESTADO_OFERTA[oferta.estado] ?? oferta.estado)}</p>
     <p class="font-bold"><strong>Total a pagar al prestador: $${dinero(oferta.precio)} MXN</strong></p>
     ${desglose}<p>Importe cobrado directamente por el prestador</p>
@@ -136,7 +136,7 @@ export function htmlMisSolicitudes(solicitudes = [], { codigos = {}, nombresCate
   return solicitudes.map(s => {
     const acciones = accionesCliente(s);
     const codigo = acciones.verCodigo ? codigos[s.id] : null;
-    return `<article class="servicios-tarjeta"><h3 class="font-bold">${estadoSolicitud(s.estado)} ${demo(s)}</h3>
+    return `<article class="at-card servicios-tarjeta"><h3 class="font-bold">${estadoSolicitud(s.estado)} ${demo(s)}</h3>
       <p>Categoría: ${escapeHTML(nombresCategoria[s.categoria] ?? s.categoria)} · ${escapeHTML(fecha(s.creada_en))}</p><p>${escapeHTML(s.descripcion)}</p>
       ${s.estado === 'sin_cobertura' ? `<p>${escapeHTML(s.motivo_estado === 'fuera_de_zona' ? 'La ubicación está fuera de la zona de cobertura.' : 'No hay prestadores disponibles para esta categoría y ubicación.')}</p>` : ''}
       ${(s.ofertas ?? []).map(o => htmlOfertaCliente(o, { puedeResponder: acciones.ofertas.some(a => a.id === o.id) })).join('')}
@@ -148,15 +148,15 @@ export function htmlMisSolicitudes(solicitudes = [], { codigos = {}, nombresCate
   }).join('');
 }
 
-const campo = (nombre, etiqueta, atributos = '') => `<label>${escapeHTML(etiqueta)} <input name="${escapeHTML(nombre)}" aria-label="${escapeHTML(etiqueta)}" class="search-input w-full px-3 py-2 rounded-xl" ${atributos}></label>`;
-const area = (nombre, etiqueta, max, requerido = false, min = 3) => `<label>${escapeHTML(etiqueta)} <textarea name="${escapeHTML(nombre)}" aria-label="${escapeHTML(etiqueta)}" class="search-input w-full px-3 py-2 rounded-xl" maxlength="${escapeHTML(max)}"${requerido ? ` required minlength="${escapeHTML(min)}"` : ''}></textarea></label>`;
+const campo = (nombre, etiqueta, atributos = '') => `<label class="at-field">${escapeHTML(etiqueta)} <input name="${escapeHTML(nombre)}" aria-label="${escapeHTML(etiqueta)}" class="search-input w-full px-3 py-2 rounded-xl" ${atributos}></label>`;
+const area = (nombre, etiqueta, max, requerido = false, min = 3) => `<label class="at-field">${escapeHTML(etiqueta)} <textarea name="${escapeHTML(nombre)}" aria-label="${escapeHTML(etiqueta)}" class="search-input w-full px-3 py-2 rounded-xl" maxlength="${escapeHTML(max)}"${requerido ? ` required minlength="${escapeHTML(min)}"` : ''}></textarea></label>`;
 export function htmlBandejaProveedor(bandeja = {}, { establecimientoId, nombresCategoria = {} } = {}) {
   const disponible = bandeja.puede_ofertar === true;
   // Proyección explícita: nunca serializar abiertas, su referencia ni sus coordenadas.
-  const abiertas = (bandeja.abiertas ?? []).map(s => `<article class="servicios-tarjeta">
+  const abiertas = (bandeja.abiertas ?? []).map(s => `<article class="at-card servicios-tarjeta">
     <h4 class="font-bold">${escapeHTML(nombresCategoria[s.categoria] ?? s.categoria)} ${banderas(s)}</h4><p>${escapeHTML(s.descripcion)}</p>
     <p>≈ ${escapeHTML(s.distancia_aprox_km)} km del centro de tu cobertura</p><p>Vigencia: ${escapeHTML(fecha(s.expira_en))}</p>
-    ${s.oferta?.estado === 'enviada' ? htmlOfertaCliente(s.oferta) + boton('retirar', s.oferta.id, 'Retirar') : disponible ? `<form data-formulario="oferta" data-id="${escapeHTML(s.id)}" data-establecimiento="${escapeHTML(establecimientoId)}" class="servicios-formulario">
+    ${s.oferta?.estado === 'enviada' ? htmlOfertaCliente(s.oferta) + boton('retirar', s.oferta.id, 'Retirar') : disponible ? `<form data-formulario="oferta" data-id="${escapeHTML(s.id)}" data-establecimiento="${escapeHTML(establecimientoId)}" class="at-section at-form-grid servicios-formulario">
       ${campo('precio', 'Total que pagará el cliente (MXN)', 'type="number" min="0.01" max="100000" step="0.01" required')}
       <label>¿Trasladas IVA en este servicio? <select name="trasladaIva" aria-label="¿Trasladas IVA en este servicio?" class="search-input w-full px-3 py-2 rounded-xl" required>
         <option value="">Selecciona una opción</option><option value="si">Sí: el total ya incluye IVA</option>
@@ -172,7 +172,7 @@ export function htmlBandejaProveedor(bandeja = {}, { establecimientoId, nombresC
     const activa = ['aceptada', 'en_camino', 'en_servicio'].includes(s.estado);
     const coordenadasValidas = Number.isFinite(s.latitud) && Number.isFinite(s.longitud) && Math.abs(s.latitud) <= 90 && Math.abs(s.longitud) <= 180;
     const coordenadas = activa && coordenadasValidas ? `${s.latitud},${s.longitud}` : null;
-    return `<article class="servicios-tarjeta"><h4 class="font-bold">${estadoSolicitud(s.estado)} · ${escapeHTML(nombresCategoria[s.categoria] ?? s.categoria)} ${banderas(s)}</h4>
+    return `<article class="at-card servicios-tarjeta"><h4 class="font-bold">${estadoSolicitud(s.estado)} · ${escapeHTML(nombresCategoria[s.categoria] ?? s.categoria)} ${banderas(s)}</h4>
       <p>${escapeHTML(s.descripcion)}</p>
       ${coordenadas ? `<p>Referencia: ${escapeHTML(s.referencia_ubicacion || 'Sin referencia')}</p>
         <a class="underline" href="geo:${escapeHTML(coordenadas)}">Abrir en la app de mapas de tu dispositivo</a>
@@ -180,9 +180,9 @@ export function htmlBandejaProveedor(bandeja = {}, { establecimientoId, nombresC
         : `<p>${activa ? 'Ubicación no disponible' : 'La ubicación ya no está disponible'}</p>`}
       ${s.oferta ? htmlOfertaCliente(s.oferta) : ''}<div class="servicios-acciones">
       ${['en_camino', 'en_servicio'].filter(t => transiciones.includes(t)).map(t => boton(t, s.id, t === 'en_camino' ? 'Voy en camino' : 'Comenzar trabajo')).join('')}</div>
-      ${transiciones.includes('cancelada_proveedor') ? `<form data-formulario="cancelar-proveedor" data-id="${escapeHTML(s.id)}" class="servicios-formulario">
+      ${transiciones.includes('cancelada_proveedor') ? `<form data-formulario="cancelar-proveedor" data-id="${escapeHTML(s.id)}" class="at-section at-form-grid servicios-formulario">
       ${area('motivo', 'Motivo de cancelación (obligatorio)', 1000, true, 1)}<button type="submit" class="btn-secondary px-3 py-2 rounded-xl">Cancelar atención</button></form>` : ''}
-      ${s.estado === 'en_servicio' ? `<form data-formulario="completar" data-id="${escapeHTML(s.id)}" class="servicios-formulario">
+      ${s.estado === 'en_servicio' ? `<form data-formulario="completar" data-id="${escapeHTML(s.id)}" class="at-section at-form-grid servicios-formulario">
       ${campo('codigo', 'Código del cliente', `type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required aria-describedby="servicios-codigo-ayuda-${escapeHTML(s.id)}"`)}
       <p id="servicios-codigo-ayuda-${escapeHTML(s.id)}">6 dígitos que te dicta el cliente al terminar el trabajo</p>
       <label><input name="cobro_reportado" type="checkbox" aria-label="Recibí el pago directamente del cliente"> Recibí el pago directamente del cliente</label>

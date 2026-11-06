@@ -1,3 +1,4 @@
+import * as sistemaDiseno from '../ui-sistema-diseno.js';
 import { simularDialogos } from './helpers/dialogos-simulados.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -130,7 +131,7 @@ function navegador(modulo = 'logistics-ecosystem.js') {
     document: { readyState: 'loading', getElementById: elemento, querySelectorAll(selector) { return selector.includes('input:checked') ? marcadas.map(value => ({ value })) : []; }, addEventListener() {} },
     window: { addEventListener(nombre, fn) { eventos.set(nombre, fn); }, dispatchEvent() {} },
     localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-    dependencias: {
+    dependencias: { './ui-sistema-diseno.js': sistemaDiseno,
       './dialogos.js': simularDialogos(mensaje => { dialogos.push(['confirm', mensaje]); return true; }, mensaje => { dialogos.push(['prompt', mensaje]); return 'Motivo operativo'; }),
       './app.js': { supabaseClient: cliente, showToast: (...args) => toasts.push(args) }, './alta-comercial-core.js': core, './inventory-excel-core.js': excel,
       './logistics-core.js': logistica, './erp-negocio-core.js': negocios, './erp-horario-core.js': horarios, './erp-administracion-core.js': administracion,

@@ -1,3 +1,4 @@
+import { disenarHTML, fechaUI, badgeUI, auditoriaUI } from './ui-sistema-diseno.js';
 import { escapeHTML } from './logistics-core.js';
 
 export const EQUIPO_NO_DISPONIBLE = 'La gestión de equipo todavía no está disponible. Inténtalo más adelante.';
@@ -32,26 +33,17 @@ export function enlaceInvitacion(token, origen) {
   url.searchParams.set('invitacion', token);
   return url.href;
 }
-export function fechaEquipo(valor) {
-  const fecha = new Date(valor);
-  return Number.isNaN(fecha.getTime()) ? 'fecha no disponible' : fecha.toLocaleString('es-MX');
-}
+export function fechaEquipo(valor) { return fechaUI(valor); }
+
 const boton = (accion, texto, atributo = '') => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" data-equipo-accion="${accion}" ${atributo}>${texto}</button>`;
-const accionesEquipo = {
-  invitar_personal: 'Invitación creada', aceptar_invitacion: 'Invitación aceptada', revocar_invitacion: 'Invitación revocada',
-  cambiar_rol_personal_negocio: 'Rol del equipo cambiado', revocar_personal_negocio: 'Acceso al negocio revocado',
-  asignar_personal: 'Personal asignado', revocar_personal: 'Personal revocado',
-  asignar_personal_establecimiento: 'Personal asignado', revocar_personal_establecimiento: 'Personal revocado',
-  publicar_negocio: 'Negocio publicado', despublicar_negocio: 'Publicación retirada', importar_inventario: 'Inventario importado',
-};
-export function htmlEquipo(datos = {}, auditoria = [], enlace = null) {
+function renderhtmlEquipo(datos = {}, auditoria = [], enlace = null) {
   const e = valor => escapeHTML(String(valor ?? ''));
   return `<h3 class="text-lg font-bold">Equipo</h3>
     <p>Invita a una persona para trabajar en este negocio. AutoTech todavía no envía correos.</p>
-    <form data-equipo-form class="flex flex-wrap gap-2 my-3">
-      <label>Correo <input name="correo" type="email" autocomplete="off" required maxlength="254" class="search-input px-3 py-2 rounded-xl"></label>
-      <label>Rol <select name="rol" class="search-input px-3 py-2 rounded-xl"><option value="empleado">Empleado</option><option value="admin">Administrador</option></select></label>
-      <label>Días <input name="dias" type="number" min="1" max="14" step="1" value="7" required class="search-input px-3 py-2 rounded-xl w-20"></label>
+    <form data-equipo-form class="at-section at-form-grid at-form-grid-3">
+      <label class="at-field">Correo <input name="correo" type="email" autocomplete="off" required maxlength="254" class="search-input px-3 py-2 rounded-xl"></label>
+      <label class="at-field">Rol <select name="rol" class="search-input px-3 py-2 rounded-xl"><option value="empleado">Empleado</option><option value="admin">Administrador</option></select></label>
+      <label class="at-field">Días <input name="dias" type="number" min="1" max="14" step="1" value="7" required class="search-input px-3 py-2 rounded-xl w-20"></label>
       <button type="submit" class="btn-primary px-3 py-2 rounded-xl">Invitar</button>
     </form>
     ${enlace ? `<div class="my-3"><p>Enlace de invitación (solo se muestra ahora):</p><output data-equipo-enlace class="break-all">${e(enlace.url)}</output>
@@ -59,15 +51,17 @@ export function htmlEquipo(datos = {}, auditoria = [], enlace = null) {
     <p data-equipo-resultado role="status"></p>
     ${boton('actualizar', 'Actualizar equipo')}
     <h4 class="font-bold mt-4">Personal</h4>
-    <ul>${(datos.miembros ?? []).map(m => `<li class="my-3">${e(m.nombre)} · ${e(m.correo)} · ${e(m.rol_negocio)} · ${m.activo ? 'Activo' : 'Inactivo'} · Desde ${e(fechaEquipo(m.desde))}
+    <ul>${(datos.miembros ?? []).map(m => `<li class="at-card">${e(m.nombre)} · ${e(m.correo)} · ${badgeUI(m.rol_negocio)} · ${badgeUI(m.activo ? 'activo' : 'revocado')} · Desde ${e(fechaEquipo(m.desde))}
       ${m.activo && !m.protegido ? boton('rol', m.rol_negocio === 'admin' ? 'Cambiar a empleado' : 'Cambiar a administrador', `data-equipo-usuario="${e(m.usuario_id)}"`) + ' ' + boton('revocar-personal', 'Revocar acceso', `data-equipo-usuario="${e(m.usuario_id)}"`) : ''}</li>`).join('') || '<li>Aún no hay personal.</li>'}</ul>
     <h4 class="font-bold mt-4">Invitaciones</h4>
-    <ul>${(datos.invitaciones ?? []).map(i => `<li class="my-3">${e(i.correo)} · ${e(i.rol_negocio)} · ${e(i.estado)} · Vence el ${e(fechaEquipo(i.expira_en))}
+    <ul>${(datos.invitaciones ?? []).map(i => `<li class="at-card">${e(i.correo)} · ${badgeUI(i.rol_negocio)} · ${badgeUI(i.estado)} · Vence el ${e(fechaEquipo(i.expira_en))}
       ${i.estado === 'vigente' ? boton('revocar-invitacion', 'Revocar invitación', `data-equipo-invitacion="${e(i.invitacion_id)}"`) : ''}</li>`).join('') || '<li>No hay invitaciones.</li>'}</ul>
     <h4 class="font-bold mt-4">Auditoría del negocio</h4>
-    <ul>${auditoria.map(a => `<li>${e(fechaEquipo(a.ocurrido_en))} · ${e(accionesEquipo[a.accion] ?? a.accion)}${a.rol_negocio ? ' · ' + e(a.rol_negocio) : ''}</li>`).join('') || '<li>No hay acciones registradas.</li>'}</ul>`;
+    ${auditoriaUI(auditoria)}`;
 }
 export async function copiarEnlaceInvitacion(enlace, portapapeles) {
   try { await portapapeles.writeText(enlace); return 'Enlace copiado.'; }
   catch { return 'No se pudo copiar. Selecciona el enlace y cópialo manualmente.'; }
 }
+
+export function htmlEquipo(...args) { return disenarHTML(renderhtmlEquipo(...args)); }

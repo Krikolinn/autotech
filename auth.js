@@ -328,7 +328,7 @@ function updateNavUI(user, role) {
       class="${roleClass} px-3 py-2 rounded-xl text-xs font-mono font-bold flex items-center gap-2">
       <i class="fa-solid ${roleIcon} text-[10px]" aria-hidden="true"></i>
       <span id="avisos-badge-cuenta" class="avisos-badge" hidden></span>
-      <span class="hidden sm:inline">${escapeHTML(user.email.split('@')[0])}</span>
+      <span class="hidden sm:inline cuenta-nombre" title="${escapeHTML(user.email.split('@')[0])}">${escapeHTML(user.email.split('@')[0])}</span>
       <span class="hidden sm:inline badge ${roleClass} ml-1">${roleLabel}</span>
     </button>
     <button onclick="window.AuthModule.logout()" aria-label="Cerrar sesión"

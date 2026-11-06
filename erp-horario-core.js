@@ -1,3 +1,4 @@
+import { disenarHTML } from './ui-sistema-diseno.js';
 /* Horarios ERP: transformación, validación y presentación sin DOM ni RPC. */
 import { escapeHTML } from './logistics-core.js';
 
@@ -101,8 +102,8 @@ export function textoTramo({ abre, cierra }) {
 }
 
 const boton = (texto, llamada, deshabilitado = false) => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl" onclick="${escapeHTML('window.ERPModule?.' + llamada)}"${deshabilitado ? ' disabled' : ''}>${texto}</button>`;
-const inputHora = (campo, valor) => `<label>${campo === 'abre' ? 'Abre' : 'Cierra'} <input class="search-input px-3 py-2 rounded-xl" type="time" data-campo="${campo}" value="${escapeHTML(valor ?? '')}" step="60"></label>`;
-export function htmlEditorHorario(estado) {
+const inputHora = (campo, valor) => `<label class="at-field">${campo === 'abre' ? 'Abre' : 'Cierra'} <input class="search-input px-3 py-2 rounded-xl" type="time" data-campo="${campo}" value="${escapeHTML(valor ?? '')}" step="60"></label>`;
+function renderhtmlEditorHorario(estado) {
   const zonas = [...ZONAS_MEXICO];
   if (estado.zona_horaria && !zonas.includes(estado.zona_horaria)) zonas.push(estado.zona_horaria);
   const fecha = iso => {
@@ -116,16 +117,16 @@ export function htmlEditorHorario(estado) {
       ${zonas.map(z => `<option value="${escapeHTML(z)}"${estado.zona_horaria === z ? ' selected' : ''}>${escapeHTML(z)}</option>`).join('')}</select></label>
     <label class="block"><input type="checkbox" data-campo="abierto_24h"${estado.abierto_24h ? ' checked' : ''}> Abierto 24 horas</label>
     <p>Los turnos que cierran antes de abrir terminan al día siguiente. Un día especial sustituye toda esa fecha, incluida la parte del turno anterior.</p>
-    ${estado.dias.map((d, dia) => `<fieldset data-dia="${dia}" class="rounded-xl border border-white/10 p-3"><legend>${DIAS_SEMANA[dia]}</legend>
+    ${estado.dias.map((d, dia) => `<fieldset data-dia="${dia}" class="at-section rounded-xl border border-white/10 p-3"><legend>${DIAS_SEMANA[dia]}</legend>
       ${d.tramos.length ? d.tramos.map((t, i) => `<div data-tramo="${i}" class="flex gap-2 flex-wrap items-center mb-2">${inputHora('abre', t.abre)} ${inputHora('cierra', t.cierra)}
         <span>${escapeHTML(textoTramo(t))}</span>${boton('Quitar tramo', `quitarTramoHorarioERP(${dia}, ${i})`)}</div>`).join('') : '<p>Cerrado</p>'}
       ${boton('Agregar tramo', `agregarTramoHorarioERP(${dia})`, d.tramos.length >= 2)}</fieldset>`).join('')}
     <h3 class="font-bold">Días especiales</h3>
-    ${estado.especiales.map((e, i) => `<fieldset data-especial="${i}" class="rounded-xl border border-white/10 p-3 flex gap-2 flex-wrap items-center">
-      <legend>Especial ${i + 1}</legend><label>Fecha <input type="date" data-campo="fecha" value="${escapeHTML(e.fecha ?? '')}" class="search-input px-3 py-2 rounded-xl"></label>
-      <label><input type="checkbox" data-campo="cerrado"${e.cerrado ? ' checked' : ''} onchange="window.ERPModule?.actualizarEspecialHorarioERP()"> Cerrado</label>
+    ${estado.especiales.map((e, i) => `<fieldset data-especial="${i}" class="at-section rounded-xl border border-white/10 p-3 flex gap-2 flex-wrap items-center">
+      <legend>Especial ${i + 1}</legend><label class="at-field">Fecha <input type="date" data-campo="fecha" value="${escapeHTML(e.fecha ?? '')}" class="search-input px-3 py-2 rounded-xl"></label>
+      <label class="at-field"><input type="checkbox" data-campo="cerrado"${e.cerrado ? ' checked' : ''} onchange="window.ERPModule?.actualizarEspecialHorarioERP()"> Cerrado</label>
       ${e.cerrado ? '' : inputHora('abre', e.abre) + inputHora('cierra', e.cierra)}
-      <label>Motivo <input type="text" data-campo="motivo" value="${escapeHTML(e.motivo ?? '')}" class="search-input px-3 py-2 rounded-xl"></label>
+      <label class="at-field">Motivo <input type="text" data-campo="motivo" value="${escapeHTML(e.motivo ?? '')}" class="search-input px-3 py-2 rounded-xl"></label>
       ${boton('Quitar especial', `quitarEspecialHorarioERP(${i})`)}</fieldset>`).join('')}
     ${boton('Agregar día especial', 'agregarEspecialHorarioERP()', estado.especiales.length >= 60)}
     ${boton('Guardar horario', 'guardarHorarioERP()')}
@@ -135,3 +136,5 @@ export function htmlEditorHorario(estado) {
       ${estado.simulacion ? `<p>${estado.simulacion.abierto_ahora ? 'Abierto ahora' : 'Cerrado ahora'}</p><p>Responder antes de ${escapeHTML(fecha(estado.simulacion.respuesta_hasta))}</p><p>${estado.simulacion.recogida_default_hasta ? `Recogida por defecto hasta ${escapeHTML(fecha(estado.simulacion.recogida_default_hasta))}` : 'No hay un cierre disponible dentro del máximo de recogida; indica un plazo explícito al confirmar.'}</p>` : ''}
     </section></div>`;
 }
+
+export function htmlEditorHorario(...args) { return disenarHTML(renderhtmlEditorHorario(...args)); }

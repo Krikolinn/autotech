@@ -175,7 +175,7 @@ async function cargarPersonal() {
   establecimientos = lista.filter((e, i) => lista.findIndex(x => String(x.id) === String(e.id)) === i);
   const selector = el('servicios-establecimiento');
   const anterior = selector.value;
-  selector.innerHTML = establecimientos.map(e => `<option value="${escapeHTML(e.id)}">${escapeHTML(e.id)} · ${escapeHTML(e.nombre)}</option>`).join('');
+  selector.innerHTML = establecimientos.map(e => `<option value="${escapeHTML(e.id)}">${escapeHTML(e.nombre)}</option>`).join('');
   if (establecimientos.some(e => String(e.id) === anterior)) selector.value = anterior;
   el('servicios-panel').hidden = rol !== 'superadmin' && !establecimientos.length;
   if (!establecimientos.length) {

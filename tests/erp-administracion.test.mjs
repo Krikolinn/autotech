@@ -51,7 +51,7 @@ test('personal: solo activos permiten revocar y los argumentos inline son seguro
   assert.doesNotMatch(htmlListaPersonal([{ ...fila, activo: false }]), /<button/);
 });
 
-test('auditoría: escapa todos los campos y usa el id cuando no hay correo', () => {
+test('auditoría: escapa campos y conserva ids solo en detalles técnicos', () => {
   const fila = { ocurrido_en: '<fecha>', accion: '<accion>', usuario_objetivo: '<id>', refaccionaria_id: '<negocio>', detalle: { dato: '<detalle>' } };
   const html = htmlAuditoria([fila]);
   for (const valor of ['fecha', 'accion', 'id', 'negocio', 'detalle']) assert.ok(html.includes(`&lt;${valor}&gt;`));
@@ -110,8 +110,8 @@ test('bandeja: fechas y modalidades legibles, ids escapados en atributos y llama
   assert.equal(fechaLegible(null), '—');
   assert.equal(fechaLegible('inválida'), '—');
   const iso = '2026-11-06T12:00:00Z';
-  assert.equal(fechaLegible(iso), new Date(iso).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' }));
-  for (const [modalidad, texto] of Object.entries({ recoger_tienda: 'Recoger en tienda', envio_directo: 'Envío del negocio', auxilio_vial_express: 'Entrega urgente', otra: 'otra' })) {
+  assert.equal(fechaLegible(iso), new Date(iso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }));
+  for (const [modalidad, texto] of Object.entries({ recoger_tienda: 'Recoger en tienda', envio_directo: 'Envío del negocio', auxilio_vial_express: 'Entrega urgente', otra: 'Modalidad no disponible' })) {
     const html = htmlBandejaPedidos([{ ...entrada, modalidad_entrega: modalidad, estado_sub_orden: 'Pendiente', expira_en: iso }]);
     assert.ok(html.includes(`Modalidad: ${texto}`));
     assert.ok(html.includes(`Responder antes de ${fechaLegible(iso)}`));
@@ -226,7 +226,7 @@ test('UX-4: destino sin clave inicial, conservando DEMO y el escape', () => {
 
 test('UX-4: código, cobro y confirmación ocupan filas separadas con ayuda y área táctil', () => {
   const html = htmlBandejaPedidos([{ ...entrada, transiciones_permitidas: ['Confirmada', 'Rechazada', 'Entregada'] }]);
-  assert.match(html, /<div class="flex gap-3 flex-wrap mt-3"><button[\s\S]*?>Confirmar<\/button><button[\s\S]*?>Rechazar<\/button><\/div>/);
+  assert.match(html, /<footer class="at-card-footer"><button[\s\S]*?>Confirmar<\/button><button[\s\S]*?>Rechazar<\/button>[\s\S]*?<\/footer>/);
   assert.match(html, /<input id="erp-codigo-entrega-34" class="search-input px-3 py-2 rounded-xl w-full max-w-xs"[^>]*aria-describedby="erp-codigo-ayuda-34"/);
   assert.match(html, /<p id="erp-codigo-ayuda-34"[^>]*>6 dígitos que muestra el cliente en su comprobante<\/p>\s*<\/div>/);
   assert.match(html, /<div class="mt-3">\s*<label for="erp-cobro-entrega-34"><input id="erp-cobro-entrega-34" type="checkbox">[^<]*<\/label>\s*<\/div>\s*<div class="mt-3">\s*<button type="button" class="btn-primary[^\"]*"[^>]*>Confirmar entrega<\/button>/);
@@ -254,16 +254,16 @@ test('ventas: sumas del ledger distinguen ventas, cobro reportado y comisión no
   assert.ok(html.includes(`Ventas entregadas (IVA incl.): <strong>${formatearMXN(417.6)}</strong>`));
   assert.ok(html.includes(`Cobro reportado por el negocio: <strong>${formatearMXN(127.6)}</strong>`));
   assert.ok(html.includes(`Comisión AutoTech devengada: <strong>${formatearMXN(11)}</strong>`));
-  for (const texto of [fechaLegible(operacion.fecha_operacion), 'Pedido #12 · parte 34', formatearMXN(100), 'Devengada', 'Anulada', 'Liquidada', '<td>Sí</td>', '<td>No</td>', '<td>—</td>']) assert.ok(html.includes(texto), texto);
+  for (const texto of [fechaLegible(operacion.fecha_operacion), 'Pedido #12 · parte 34', formatearMXN(100), 'Devengada', 'Anulada', 'Liquidada', '<td data-label="Cobro reportado">Sí</td>', '<td data-label="Cobro reportado">No</td>', '<td data-label="Cobro reportado">—</td>']) assert.ok(html.includes(texto), texto);
   assert.match(html, /AutoTech no cobra en línea: el cliente paga directamente al negocio\. La comisión solo se cobra si existe una tarifa vigente autorizada\./);
 });
 
 test('ventas: sin tarifa o importe nulo no anuncia una comisión; cero sí es un importe', () => {
   for (const fila of [{ ...operacion, estado: 'sin_tarifa' }, { ...operacion, importe: null }]) {
-    assert.match(htmlVentasComisiones([fila]), /<td>Sin tarifa vigente: no se cobra<\/td>/);
+    assert.match(htmlVentasComisiones([fila]), /<td[^>]*>Sin tarifa vigente: no se cobra<\/td>/);
   }
   const html = htmlVentasComisiones([{ ...operacion, importe: 0, estado: 'facturada' }]);
-  assert.ok(html.includes(`<td>${formatearMXN(0)} · Facturada</td>`));
+  assert.ok(html.includes(`<td data-label="Comisión AutoTech">${formatearMXN(0)} · Facturada</td>`));
   assert.doesNotMatch(html, /Sin tarifa vigente/);
 });
 
@@ -274,7 +274,7 @@ test('ventas: vacío o campos nulos no inventan cobros, tarifas ni montos', () =
     assert.doesNotMatch(html, /<table/);
   }
   const html = htmlVentasComisiones([{ ...operacion, total_operacion: null, base_calculo: null, importe: null }], [{ sub_orden_id: 34, cobro_reportado: null }]);
-  assert.match(html, /<td>—<\/td>\s*<td>—<\/td>\s*<td>—<\/td>/);
+  assert.match(html, /<td[^>]*>—<\/td>\s*<td[^>]*>—<\/td>\s*<td[^>]*>—<\/td>/);
   assert.equal(html.split(`<strong>${formatearMXN(0)}</strong>`).length - 1, 3);
 });
 
@@ -283,7 +283,7 @@ test('ventas: escapa ids y estados, normaliza fechas e importes maliciosos sin i
   const html = htmlVentasComisiones([{ ...operacion, pedido_id: ataque, sub_orden_id: ataque, estado: ataque, fecha_operacion: ataque, base_calculo: ataque, total_operacion: ataque }]);
   assert.doesNotMatch(html, /<img|onerror="|<script/);
   assert.match(html, /&lt;img src=x onerror=&quot;alert\(&#39;x&#39;\)&quot;&gt;/);
-  assert.match(html, /<td>—<\/td>/);
+  assert.match(html, /<td[^>]*>—<\/td>/);
   assert.doesNotMatch(html, /NaN|Infinity/);
 });
 
@@ -363,12 +363,12 @@ test('ventas ERP: la última consulta prevalece y fallar cualquiera de las fuent
 test('ventas ERP: cambiar de pestaña activa ventas y carga negocios antes de consultar', async () => {
   const fuente = navegador.slice(navegador.indexOf('export async function switchERPTab'), navegador.indexOf('function puedeEditarHorarioERP()')).replace(/^export /gm, '');
   const nodos = new Map(), llamadas = [];
-  const contexto = { currentRole: 'empleado_refaccionaria', pestañaActivaERP: 'pedidos',
+  const contexto = { mostrarPendientesERP: () => false, currentRole: 'empleado_refaccionaria', pestañaActivaERP: 'pedidos',
     console: { log() {}, error: assert.fail },
     document: { getElementById(id) {
       if (!nodos.has(id)) {
         const clases = new Set(id.includes('-btn-') ? ['active'] : []);
-        nodos.set(id, { clases, classList: { add: clase => clases.add(clase), remove: clase => clases.delete(clase) } });
+        nodos.set(id, { clases, setAttribute() {}, classList: { add: clase => clases.add(clase), remove: clase => clases.delete(clase) } });
       }
       return nodos.get(id);
     } },

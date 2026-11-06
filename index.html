@@ -448,7 +448,7 @@
     </div>
   </div>
 
-  <div class="px-4 py-3"><button id="privacidad-operador-acceso" type="button" class="btn-secondary px-4 py-2 rounded-xl" hidden>Atención ARCO · ERP</button><button id="operaciones-acceso" type="button" class="hidden btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.abrirAltasOperacionesERP()">Altas comerciales · Operaciones</button></div>
+  <div class="at-toolbar px-4 py-3" aria-label="Acciones del administrador"><button id="privacidad-operador-acceso" type="button" class="btn-secondary px-4 py-2 rounded-xl" hidden>Atención ARCO · ERP</button><button id="operaciones-acceso" type="button" class="hidden btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.abrirAltasOperacionesERP()">Altas comerciales · Operaciones</button></div>
   <!-- ══ EMPLOYEE ADMIN BAR ══ -->
   <section id="admin-panel" class="hidden relative z-10 border-b border-amber-500/20 px-4 py-3" style="background:rgba(245,158,11,0.05);">
     <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
@@ -1457,57 +1457,58 @@
           class="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm"><span aria-hidden="true">✕</span></button>
       </div>
 
+      <div class="at-modal-body">
       <!-- Tab Navigation -->
       <div class="flex gap-2 mb-6 flex-wrap">
-        <button id="erp-tab-btn-dashboard" class="erp-tab active" onclick="window.ERPModule?.switchERPTab('dashboard')">
+        <button id="erp-tab-btn-dashboard" aria-pressed="true" class="erp-tab active" onclick="window.ERPModule?.switchERPTab('dashboard')">
           <i class="fa-solid fa-chart-line mr-2"></i>Dashboard
         </button>
-        <button id="erp-tab-btn-import" class="erp-tab" onclick="window.ERPModule?.switchERPTab('import')">
+        <button id="erp-tab-btn-import" aria-pressed="false" class="erp-tab" onclick="window.ERPModule?.switchERPTab('import')">
           <i class="fa-solid fa-file-excel mr-2"></i>Importar Excel
         </button>
-        <button id="erp-tab-btn-inventory" class="erp-tab" onclick="window.ERPModule?.switchERPTab('inventory')">
+        <button id="erp-tab-btn-inventory" aria-pressed="false" class="erp-tab" onclick="window.ERPModule?.switchERPTab('inventory')">
           <i class="fa-solid fa-boxes-stacked mr-2"></i>Gestión de Productos
         </button>
-        <button id="erp-tab-btn-pedidos" class="erp-tab" onclick="window.ERPModule?.switchERPTab('pedidos')">Pedidos</button>
-        <button id="erp-tab-btn-ventas" class="erp-tab" onclick="window.ERPModule?.switchERPTab('ventas')">Ventas y comisiones</button>
-        <button id="erp-tab-btn-horario" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('horario')">Horario</button>
-        <button id="erp-tab-btn-equipo" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('equipo')">Equipo</button>
-        <button id="erp-tab-btn-personal" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
-        <button id="erp-tab-btn-altas" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('altas')">Altas comerciales</button>
-        <button id="erp-tab-btn-operadores" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('operadores')">Operadores</button>
+        <button id="erp-tab-btn-pedidos" aria-pressed="false" class="erp-tab" onclick="window.ERPModule?.switchERPTab('pedidos')">Pedidos</button>
+        <button id="erp-tab-btn-ventas" aria-pressed="false" class="erp-tab" onclick="window.ERPModule?.switchERPTab('ventas')">Ventas y comisiones</button>
+        <button id="erp-tab-btn-horario" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('horario')">Horario</button>
+        <button id="erp-tab-btn-equipo" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('equipo')">Equipo</button>
+        <button id="erp-tab-btn-personal" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
+        <button id="erp-tab-btn-altas" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('altas')">Altas comerciales</button>
+        <button id="erp-tab-btn-operadores" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('operadores')">Operadores</button>
       </div>
 
       <button type="button" id="privacidad-operador" class="btn-secondary p-3 rounded-xl" hidden>Atención ARCO</button>
-      <div id="erp-tab-operadores" class="erp-tab-content hidden">
+      <div id="erp-tab-operadores" class="erp-tab-content at-section hidden">
         <h3 class="font-bold mb-3">Operadores</h3>
         <p>Permisos internos independientes del rol del perfil. Solo superadmin; nunca a sí mismo.</p>
-        <label for="erp-operador-correo">Correo de la cuenta</label><input id="erp-operador-correo" type="email" class="search-input" autocomplete="off">
-        <label for="erp-operador-permiso">Permiso</label><select id="erp-operador-permiso" class="select-control">
-          <option>revisar_negocios</option><option>revisar_prestadores</option><option>soporte_pedidos</option><option>disputas</option><option>supervisor_operaciones</option><option>atender_arco</option>
-        </select>
+        <section class="at-section at-form-grid"><div class="at-field"><label for="erp-operador-correo">Correo de la cuenta</label><input id="erp-operador-correo" type="email" class="search-input" autocomplete="off"></div>
+        <div class="at-field"><label for="erp-operador-permiso">Permiso</label><select id="erp-operador-permiso" class="select-control">
+          <option value="revisar_negocios">Revisar negocios</option><option value="revisar_prestadores">Revisar prestadores</option><option value="soporte_pedidos">Soporte de pedidos</option><option value="disputas">Atender disputas</option><option value="supervisor_operaciones">Supervisar operaciones</option><option value="atender_arco">Atender derechos ARCO</option>
+        </select></div>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP()">Otorgar permiso</button>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP(true)">Revocar permiso</button>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.cargarOperadoresERP()">Actualizar</button>
-        <div id="erp-operadores-lista" aria-live="polite"></div>
-        <form onsubmit="window.ERPModule?.guardarReglaERP(event)" class="space-y-3">
+        </section><div id="erp-operadores-lista" aria-live="polite"></div>
+        <form onsubmit="window.ERPModule?.guardarReglaERP(event)" class="at-section at-form-grid">
           <h4>Crear nueva versión de regla</h4><p>Las versiones anteriores se conservan. La versión más reciente sustituye a la anterior.</p>
-          <label for="erp-regla-clave">Clave</label><input id="erp-regla-clave" class="search-input" required pattern="[a-z][a-z0-9_]{0,79}" maxlength="80">
-          <label for="erp-regla-descripcion">Descripción</label><input id="erp-regla-descripcion" class="search-input" required maxlength="500">
-          <label for="erp-regla-actividades">Actividades (claves separadas por coma; vacío: todas)</label><input id="erp-regla-actividades" class="search-input">
-          <label for="erp-regla-hecho">Hecho</label><select id="erp-regla-hecho" class="select-control">
-            <option>correo_confirmado</option><option>telefono_formato_valido</option><option>campos_completos</option><option>en_zona_piloto</option><option>duplicado_probable</option><option>duplicado_prohibido</option><option>actividad_regulada</option><option>suspensiones_previas</option><option>revocaciones_previas</option><option>solicitudes_recientes</option>
-          </select>
-          <label for="erp-regla-operador">Operador</label><select id="erp-regla-operador" class="select-control"><option>=</option><option>en</option><option>&gt;=</option></select>
-          <label for="erp-regla-valor">Valor JSON (true, false, número, texto entre comillas o lista)</label><input id="erp-regla-valor" class="search-input" value="true" required>
-          <label for="erp-regla-resultado">Resultado</label><select id="erp-regla-resultado" class="select-control"><option>revisar</option><option>bloquear</option><option>autoaprobar</option></select>
-          <label for="erp-regla-prioridad">Prioridad</label><input id="erp-regla-prioridad" class="search-input" type="number" value="100" required>
+          <div class="at-field"><label for="erp-regla-clave">Clave</label><input id="erp-regla-clave" class="search-input" required pattern="[a-z][a-z0-9_]{0,79}" maxlength="80"></div>
+          <div class="at-field"><label for="erp-regla-descripcion">Descripción</label><input id="erp-regla-descripcion" class="search-input" required maxlength="500"></div>
+          <div class="at-field"><label for="erp-regla-actividades">Actividades (claves separadas por coma; vacío: todas)</label><input id="erp-regla-actividades" class="search-input"></div>
+          <div class="at-field"><label for="erp-regla-hecho">Hecho</label><select id="erp-regla-hecho" class="select-control">
+            <option value="correo_confirmado">Correo confirmado</option><option value="telefono_formato_valido">Teléfono con formato válido</option><option value="campos_completos">Datos completos</option><option value="en_zona_piloto">Dentro de la zona piloto</option><option value="duplicado_probable">Posible duplicado</option><option value="duplicado_prohibido">Duplicado no permitido</option><option value="actividad_regulada">Actividad regulada</option><option value="suspensiones_previas">Suspensiones anteriores</option><option value="revocaciones_previas">Revocaciones anteriores</option><option value="solicitudes_recientes">Solicitudes recientes</option>
+          </select></div>
+          <div class="at-field"><label for="erp-regla-operador">Operador</label><select id="erp-regla-operador" class="select-control"><option>=</option><option>en</option><option>&gt;=</option></select></div>
+          <div class="at-field"><label for="erp-regla-valor">Valor JSON (true, false, número, texto entre comillas o lista)</label><input id="erp-regla-valor" class="search-input" value="true" required></div>
+          <div class="at-field"><label for="erp-regla-resultado">Resultado</label><select id="erp-regla-resultado" class="select-control"><option value="revisar">Revisar solicitud</option><option value="bloquear">Bloquear solicitud</option><option value="autoaprobar">Aprobación automática</option></select></div>
+          <div class="at-field"><label for="erp-regla-prioridad">Prioridad</label><input id="erp-regla-prioridad" class="search-input" type="number" value="100" required></div>
           <label><input id="erp-regla-activa" type="checkbox" checked> Versión activa</label>
           <label><input id="erp-regla-riesgo" type="checkbox" checked> Señal de riesgo (una coincidencia de revisión exige doble aprobación)</label>
           <p>La autoaprobación está desactivada. Crear una regla no habilita la aprobación automática.</p>
           <button class="btn-primary px-3 py-2" type="submit">Crear versión nueva</button>
         </form>
       </div>
-      <div id="erp-tab-altas" class="erp-tab-content hidden">
+      <div id="erp-tab-altas" class="erp-tab-content at-section hidden">
         <h3 class="font-bold mb-3">Altas comerciales</h3>
         <label for="erp-altas-estado">Estado</label>
         <select id="erp-altas-estado" class="select-control px-3 py-2 rounded-xl" onchange="window.ERPModule?.cargarAltasERP()">
@@ -1520,11 +1521,11 @@
       </div>
 
       <!-- Tab Content: Dashboard -->
-      <section class="glass-card rounded-xl p-4" aria-label="Pendientes de responder">
+      <section id="erp-pendientes" class="at-card" aria-label="Pendientes de responder" hidden>
         <h3 class="font-bold">Pendientes de responder</h3>
         <p id="erp-pendientes-resumen" role="status">Selecciona un negocio para consultar sus pendientes.</p>
       </section>
-      <div id="erp-tab-pedidos" class="erp-tab-content hidden">
+      <div id="erp-tab-pedidos" class="erp-tab-content at-section hidden">
         <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
         <div class="flex gap-3 items-center mb-4">
           <label id="erp-pedidos-plataforma-control" class="hidden" for="erp-pedidos-plataforma">
@@ -1535,28 +1536,28 @@
         <div id="erp-pedidos-lista" aria-live="polite"></div>
       </div>
 
-      <div id="erp-tab-ventas" class="erp-tab-content hidden">
+      <div id="erp-tab-ventas" class="erp-tab-content at-section hidden">
         <h3 class="font-bold mb-3">Ventas y comisiones</h3>
         <button type="button" class="btn-secondary px-4 py-2 rounded-xl mb-4" onclick="window.ERPModule?.cargarVentasComisionesERP()">Actualizar</button>
         <div id="erp-ventas-lista" aria-live="polite"></div>
       </div>
 
-      <div id="erp-tab-horario" class="erp-tab-content hidden">
+      <div id="erp-tab-horario" class="erp-tab-content at-section hidden">
         <h3 class="font-bold mb-3">Horario de operación</h3>
         <div id="erp-horario-editor" aria-live="polite"></div>
       </div>
 
-      <div id="erp-tab-equipo" class="erp-tab-content hidden">
+      <div id="erp-tab-equipo" class="erp-tab-content at-section hidden">
         <div id="erp-equipo" aria-live="polite"></div>
       </div>
-      <div id="erp-tab-personal" class="erp-tab-content hidden">
-        <div class="flex gap-3 flex-wrap items-end mb-4">
+      <div id="erp-tab-personal" class="erp-tab-content at-section hidden">
+        <div class="at-form-grid at-section">
           <div><label for="erp-personal-correo" class="block text-sm">Correo del usuario</label>
             <input id="erp-personal-correo" type="email" class="search-input px-3 py-2 rounded-xl" autocomplete="off"></div>
           <button type="button" class="btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.buscarUsuarioERP()">Buscar</button>
         </div>
         <div id="erp-personal-resultado" class="mb-4" aria-live="polite"></div>
-        <div class="flex gap-3 flex-wrap items-end mb-6">
+        <div class="at-form-grid at-section">
           <div><label for="erp-personal-negocio" class="block text-sm">Refaccionaria</label>
             <select id="erp-personal-negocio" class="search-input px-3 py-2 rounded-xl"></select></div>
           <div><label for="erp-personal-rol" class="block text-sm">Rol de negocio</label>
@@ -1580,7 +1581,7 @@
       </div>
 
       <!-- Tab Content: Import -->
-      <div id="erp-tab-import" class="erp-tab-content hidden">
+      <div id="erp-tab-import" class="erp-tab-content at-section hidden">
         <div class="mb-6">
           <h3 class="text-xs font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
             <i class="fa-solid fa-download text-orange-500"></i>
@@ -1608,7 +1609,7 @@
       </div>
 
       <!-- Tab Content: Inventory -->
-      <div id="erp-tab-inventory" class="erp-tab-content hidden">
+      <div id="erp-tab-inventory" class="erp-tab-content at-section hidden">
         <div class="mb-4">
           <div class="input-wrapper">
             <i class="fa-solid fa-magnifying-glass input-icon"></i>
@@ -1628,6 +1629,7 @@
         </div>
       </div>
 
+    </div>
     </div>
   </div>
 

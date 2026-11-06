@@ -515,6 +515,7 @@ async function conAdaptadorAislado(direcciones, verificar, almacenamientoInicial
   await Promise.all([
     writeFile(join(temporal, 'logistics-ecosystem.mjs'), adaptadorMjs),
     writeFile(join(temporal, 'dialogos.js'), await readFile(join(RAIZ_ADAPTADOR, 'dialogos.js'), 'utf8')),
+    writeFile(join(temporal, 'ui-sistema-diseno.js'), await readFile(join(RAIZ_ADAPTADOR, 'ui-sistema-diseno.js'), 'utf8')),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
     writeFile(join(temporal, 'alta-comercial-core.mjs'), await readFile(join(RAIZ_ADAPTADOR, 'alta-comercial-core.js'), 'utf8')),
     writeFile(join(temporal, 'app.mjs'), [

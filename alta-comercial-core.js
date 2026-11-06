@@ -1,3 +1,4 @@
+import { disenarHTML, fechaUI, etiquetasAcciones, detallesTecnicos, etiquetasPermisos, etiquetasReglas } from './ui-sistema-diseno.js';
 // Presentación del alta comercial. Sin DOM, red ni estado de sesión.
 export const AVISO_ALTA_NO_DISPONIBLE = 'El alta comercial estará disponible cuando AutoTech habilite este módulo.';
 export const ESTADOS_ALTA = Object.freeze({
@@ -59,13 +60,10 @@ export function htmlActividadesAlta(catalogo, seleccionadas = []) {
 function actividades(claves, catalogo, rotulo) {
   return lista(claves).map(clave => `${e(lista(catalogo).find(a => a.clave === clave)?.nombre ?? clave)} (${rotulo})`).join(', ') || 'Ninguna';
 }
-function fecha(valor) {
-  if (!valor) return '';
-  const f = new Date(valor);
-  return Number.isFinite(f.getTime()) ? e(f.toLocaleString('es-MX')) : e(valor);
-}
+function fecha(valor) { return e(fechaUI(valor)); }
+
 function historialHTML(historial) {
-  return `<details class="mt-3"><summary>Historial</summary><ol>${lista(historial).map(h => `<li>${fecha(h.ocurrido_en)} · ${h.estado_anterior ? `${e(etiquetaEstadoAlta(h.estado_anterior))} → ` : ''}${e(etiquetaEstadoAlta(h.estado_nuevo))}${h.motivo ? ` · ${e(h.motivo)}` : ''}</li>`).join('') || '<li>Sin movimientos.</li>'}</ol></details>`;
+  return `<details class="at-details"><summary>Historial</summary><ol>${lista(historial).map(h => `<li>${e(etiquetasAcciones[h.accion] ?? 'Acción administrativa')} · ${fecha(h.ocurrido_en)} · ${h.estado_anterior ? `${e(etiquetaEstadoAlta(h.estado_anterior))} → ` : ''}${e(etiquetaEstadoAlta(h.estado_nuevo))}${h.motivo ? ` · ${e(h.motivo)}` : ''}${h.accion || h.detalle ? detallesTecnicos({accion:h.accion,detalle:h.detalle}) : ''}</li>`).join('') || '<li>Sin movimientos.</li>'}</ol></details>`;
 }
 const boton = (accion, rotulo) => `<button type="button" class="btn-secondary px-3 py-2 rounded-xl m-1" data-alta-accion="${accion}">${rotulo}</button>`;
 function datosSolicitud(s, catalogo) {
@@ -74,7 +72,7 @@ function datosSolicitud(s, catalogo) {
     <p>Actividades aprobadas: ${actividades(s.actividades_aprobadas, catalogo, 'aprobada')}</p>
     ${s.motivo_resolucion ? `<p>Motivo de resolución: ${e(s.motivo_resolucion)}</p>` : ''}`;
 }
-export function htmlMisSolicitudesAltas(solicitudes, catalogo = []) {
+function renderhtmlMisSolicitudesAltas(solicitudes, catalogo = []) {
   return lista(solicitudes).map(s => `<article class="border border-white/10 rounded-xl p-4 my-3" data-alta-id="${e(s.id)}">${datosSolicitud(s, catalogo)}
     ${historialHTML(s.historial)}${accionesAlta(s.estado).map(a => boton(a, { editar: 'Editar', enviar: 'Enviar a revisión', retirar: 'Retirar para corregir' }[a])).join('')}</article>`).join('') || '<p>Aún no tienes solicitudes.</p>';
 }
@@ -87,7 +85,7 @@ export function resumenAprobacionAlta(claves, catalogo) {
 }
 export function htmlHechosAlta(hechos = {}) {
   const niveles = { formato: 'formato', declaracion: 'declarado', verificacion_independiente: 'verificado independiente' };
-  return `<dl>${Object.entries(hechos ?? {}).map(([clave, hecho]) => `<div><dt>${e(clave === 'telefono_formato_valido' ? 'Teléfono con formato válido (no verificado)' : clave.replaceAll('_', ' '))}</dt><dd>${e(typeof hecho?.valor === 'object' ? JSON.stringify(hecho.valor) : hecho?.valor ?? 'Sin dato')} · ${e(etiqueta(niveles, hecho?.nivel, 'Nivel desconocido'))}</dd></div>`).join('')}</dl>`;
+  return `<dl>${Object.entries(hechos ?? {}).map(([clave, hecho]) => `<div><dt>${e(clave === 'telefono_formato_valido' ? 'Teléfono con formato válido (no verificado)' : clave.replaceAll('_', ' '))}</dt><dd>${e(typeof hecho?.valor === 'object' ? 'Información adicional en detalles técnicos' : hecho?.valor ?? 'Sin dato')} · ${e(etiqueta(niveles, hecho?.nivel, 'Nivel desconocido'))}${typeof hecho?.valor === 'object' ? detallesTecnicos(hecho.valor) : ''}</dd></div>`).join('')}</dl>`;
 }
 export function htmlMotorAlta(s) {
   const aprobaciones = lista(s.aprobaciones);
@@ -99,11 +97,11 @@ export function htmlMotorAlta(s) {
     ${aprobaciones.length ? `<p>${s.estado === 'en_revision' ? 'Falta segunda aprobación' : 'Aprobaciones registradas'}</p><ul>${aprobaciones.map(a => `<li>${e(lista(a.actividades).join(', '))} · ${fecha(a.creada_en)}</li>`).join('')}</ul>` : ''}</section>`;
 }
 export const PERMISOS_INTERNOS = Object.freeze(['revisar_negocios', 'revisar_prestadores', 'soporte_pedidos', 'disputas', 'supervisor_operaciones']);
-export function htmlOperadoresInternos(operadores = [], reglas = []) {
-  return `<h4>Permisos internos</h4><ul>${lista(operadores).map(o => `<li>${e(o.correo)} · ${e(o.permiso)} · ${o.revocado_en ? 'Revocado' : 'Vigente'}</li>`).join('') || '<li>Sin operadores.</li>'}</ul>
-    <h4>Reglas activas (última versión)</h4><ul>${lista(reglas).map(r => `<li>${e(r.clave)} · v${e(r.version)} · ${e(r.descripcion)} · ${e(r.resultado)} · ${r.es_riesgo === false ? 'Sin señal de riesgo alto' : 'Señal de riesgo'}<pre>${e(JSON.stringify({ aplica_a: r.aplica_a, condicion: r.condicion }, null, 2))}</pre></li>`).join('') || '<li>Sin reglas activas.</li>'}</ul>`;
+function renderhtmlOperadoresInternos(operadores = [], reglas = []) {
+  return `<h4>Permisos internos</h4><ul>${lista(operadores).map(o => `<li class="at-card">${e(o.correo)} · ${e(etiquetasPermisos[o.permiso] ?? 'Permiso interno')}${detallesTecnicos({ permiso: o.permiso })} · ${o.revocado_en ? 'Revocado' : 'Vigente'}</li>`).join('') || '<li>Sin operadores.</li>'}</ul>
+    <h4>Reglas activas (última versión)</h4><ul>${lista(reglas).map(r => `<li class="at-card">${e(etiquetasReglas[r.clave] ?? 'Regla de revisión')} · v${e(r.version)} · ${e(r.descripcion)} · ${e(etiquetasReglas[r.resultado] ?? 'Resultado de revisión')} · ${r.es_riesgo === false ? 'Sin señal de riesgo alto' : 'Señal de riesgo'}${detallesTecnicos(r)}</li>`).join('') || '<li>Sin reglas activas.</li>'}</ul>`;
 }
-export function htmlPanelAltas(solicitudes, catalogo = []) {
+function renderhtmlPanelAltas(solicitudes, catalogo = []) {
   return lista(solicitudes).map(s => {
     const acciones = accionesAlta(s.estado, true).filter(a => ['suspender', 'reactivar', 'revocar'].includes(a) ? s.puede_cambiar_vigencia !== false : s.puede_revisar !== false);
     const lat = numero(s.latitud), lng = numero(s.longitud);
@@ -131,3 +129,9 @@ export function htmlPanelAltas(solicitudes, catalogo = []) {
       ${s.puede_revisar !== false && ['enviada','en_revision'].includes(s.estado) ? boton('evaluar', 'Evaluar reglas') : ''}${acciones.filter(a => a !== 'verificar').map(a => boton(a, { tomar: 'Tomar para revisión', aprobar: 'Aprobar seleccionadas', rechazar: 'Rechazar', suspender: 'Suspender', reactivar: 'Reactivar', revocar: 'Revocar' }[a])).join('')}</article>`;
   }).join('') || '<p>No hay solicitudes en este filtro.</p>';
 }
+
+export function htmlPanelAltas(...args) { return disenarHTML(renderhtmlPanelAltas(...args)); }
+
+export function htmlMisSolicitudesAltas(...args) { return disenarHTML(renderhtmlMisSolicitudesAltas(...args)); }
+
+export function htmlOperadoresInternos(...args) { return disenarHTML(renderhtmlOperadoresInternos(...args)); }

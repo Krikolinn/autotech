@@ -74,6 +74,7 @@ async function conAuthAislado({ retorno = { tipo: null }, respuestas = {} }, ver
   await Promise.all([
     writeFile(join(temporal, 'auth.mjs'), fuente),
     writeFile(join(temporal, 'dialogos.js'), await readFile(join(RAIZ, 'dialogos.js'), 'utf8')),
+    writeFile(join(temporal, 'ui-sistema-diseno.js'), await readFile(join(RAIZ, 'ui-sistema-diseno.js'), 'utf8')),
     writeFile(join(temporal, 'auth-core.mjs'), await readFile(join(RAIZ, 'auth-core.js'), 'utf8')),
     writeFile(join(temporal, 'logistics-core.mjs'), await readFile(join(RAIZ, 'logistics-core.js'), 'utf8')),
     writeFile(join(temporal, 'comprobante-core.mjs'), (await readFile(join(RAIZ, 'comprobante-core.js'), 'utf8')).replace('./logistics-core.js', './logistics-core.mjs')),

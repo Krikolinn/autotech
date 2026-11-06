@@ -1,3 +1,4 @@
+import { disenarHTML } from './ui-sistema-diseno.js';
 // Funciones puras del preview Excel. El servidor decide validez, clasificación y stock.
 import { escapeHTML } from './logistics-core.js';
 
@@ -20,7 +21,7 @@ export function normalizarFilasExcel(filas) {
   }));
 }
 
-export function htmlInformeImportacion(informe, ocupado = false) {
+function renderInformeImportacion(informe, ocupado = false) {
   if (!informe) return '';
   const e = v => escapeHTML(String(v ?? ''));
   const t = informe.totales ?? {};
@@ -54,3 +55,5 @@ export function csvInformeImportacion(informe) {
   ];
   return '\uFEFF' + filas.map(f => f.map(celda).join(',')).join('\r\n') + '\r\n';
 }
+
+export function htmlInformeImportacion(...args) { return disenarHTML(renderInformeImportacion(...args)); }

@@ -90,6 +90,10 @@ export async function actualizarPendientes(id) {
   negocioPendientes = id;
   const nodo = el('erp-pendientes-resumen');
   if (!nodo) return;
+  const panel = el('erp-pendientes');
+  const visible = window.ERPModule?.mostrarPendientesERP?.() ?? false;
+  if (panel) panel.hidden = !visible;
+  if (!visible) { nodo.textContent = ''; return; }
   nodo.textContent = 'Consultando pendientes…';
   if (!uid || id == null) { nodo.textContent = 'Selecciona un negocio para consultar sus pendientes.'; return; }
   try {

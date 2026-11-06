@@ -1,3 +1,4 @@
+import { disenarHTML } from './ui-sistema-diseno.js';
 import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 /* ============================================
    AUTOTECH PRO — inventory-excel.js
@@ -279,6 +280,8 @@ export async function switchERPTab(tabName, cargar = true) {
   if (tabName === 'altas' && !await cargarPermisosInternosERP()) return;
   if (tabName === 'operadores' && currentRole !== 'superadmin') return;
   pestañaActivaERP = tabName;
+  const pendientes = document.getElementById('erp-pendientes');
+  if (pendientes) pendientes.hidden = !mostrarPendientesERP();
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
@@ -296,6 +299,7 @@ export async function switchERPTab(tabName, cargar = true) {
     const btn = document.getElementById(`erp-tab-btn-${tab}`);
     if (btn) {
       btn.classList.remove('active');
+      btn.setAttribute('aria-pressed', 'false');
     }
   });
   
@@ -311,6 +315,7 @@ export async function switchERPTab(tabName, cargar = true) {
   const selectedBtn = document.getElementById(`erp-tab-btn-${tabName}`);
   if (selectedBtn) {
     selectedBtn.classList.add('active');
+    selectedBtn.setAttribute('aria-pressed', 'true');
   } else {
     console.error(`[ERP] ❌ Tab button not found: erp-tab-btn-${tabName}`);
   }
@@ -1361,7 +1366,7 @@ export function verStockBajo() {
   const modalHTML = `
     <div id="modal-stock-bajo" class="fixed inset-0 z-50 flex items-center justify-center p-4" 
       style="background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px);">
-      <div class="w-full max-w-6xl rounded-3xl p-8 max-h-[90vh] overflow-y-auto" 
+      <div class="modal-panel w-full max-w-6xl rounded-3xl p-8 max-h-[90vh] overflow-y-auto"
         style="background: rgba(18, 18, 18, 0.95); backdrop-filter: blur(40px); border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 25px 50px rgba(0, 0, 0, 0.8);">
         
         <!-- Modal Header -->
@@ -1397,7 +1402,7 @@ export function verStockBajo() {
   }
   
   // Append modal to body
-  document.body.insertAdjacentHTML('beforeend', modalHTML);
+  document.body.insertAdjacentHTML('beforeend', disenarHTML(modalHTML));
   
   console.log('[ERP] ✅ Low stock details modal displayed');
   showToast(`${productosStockBajo.length} producto${productosStockBajo.length !== 1 ? 's' : ''} con stock bajo`, 'info');
@@ -1645,7 +1650,7 @@ function showFormatErrorModal() {
   const modalHTML = `
     <div id="modal-format-error" class="fixed inset-0 z-50 flex items-center justify-center p-4" 
       style="background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px);">
-      <div class="w-full max-w-md rounded-3xl p-8" 
+      <div class="modal-panel w-full max-w-md rounded-3xl p-8"
         style="background: rgba(18, 18, 18, 0.95); backdrop-filter: blur(40px); border: 1px solid rgba(239, 68, 68, 0.3); box-shadow: 0 25px 50px rgba(0, 0, 0, 0.8);">
         
         <!-- Modal Header -->
@@ -1707,7 +1712,7 @@ function showFormatErrorModal() {
   }
   
   // Append modal to body
-  document.body.insertAdjacentHTML('beforeend', modalHTML);
+  document.body.insertAdjacentHTML('beforeend', disenarHTML(modalHTML));
 }
 
 // Helper function to show validation errors modal
@@ -2111,7 +2116,7 @@ function renderInventoryTable() {
     </div>
   `;
   
-  tableContainer.innerHTML = tableHTML;
+  tableContainer.innerHTML = disenarHTML(tableHTML);
   
   console.log('[ERP] ✅ Inventory table rendered - Display Statistics:', {
     displayedProducts: filteredProducts.length,
@@ -2868,3 +2873,8 @@ export async function guardarNuevaRefaccionERP(event) {
 
 // ── MODULE INITIALIZATION ──────────────────
 console.log('[ERP] 🚀 ERP Module loaded successfully');
+
+/** Visibilidad del resumen; los negocios de superadmin no son membresías. */
+export function mostrarPendientesERP() {
+ return currentRole !== 'superadmin' && usuarioNegocios === currentUser?.id && negociosDisponibles.some(n => String(n.refaccionariaId) === String(negocioActivo)) && ['dashboard', 'pedidos'].includes(pestañaActivaERP);
+}
