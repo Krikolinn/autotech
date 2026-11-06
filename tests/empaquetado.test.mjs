@@ -39,7 +39,9 @@ test('paquete alcanzable, imports resueltos, políticas y legales', t => {
   assert.match(leer(path.join(out,'privacidad.html')), /Los documentos legales están en revisión/);
   for (const patron of [/Content-Security-Policy/, /nosniff/, /frame-ancestors 'none'/, /no-store/]) assert.match(leer(path.join(out,'_headers')), patron);
   const config = JSON.parse(leer(path.join(raiz,'wrangler.jsonc')).replace(/^\s*\/\/.*$/gm,''));
-  assert.equal('main' in config,false); assert.equal('main' in config.env.staging,false);
+  // Producción: solo archivos estáticos. Staging: la puerta de acceso atiende todas las rutas primero.
+  assert.equal('main' in config,false); assert.equal(config.env.staging.main,'./despliegue/acceso-staging.js');
+  assert.equal(config.env.staging.assets.run_worker_first,true);
   assert.equal(config.assets.not_found_handling,'404-page');
 });
 test('hashes transitivos, repetibilidad y limpieza', t => {
@@ -75,4 +77,9 @@ test('rechaza secretos plantados, exclusiones e imports ausentes', t => {
     const dir = fixture(t); fs.appendFileSync(path.join(dir,'app.js'),`\nimport '${archivo}';\n`);
     assert.throws(() => build(dir),/inexistente|excluida/);
   }
+});
+test('un hash de versión con forma de RFC no es un falso positivo, pero un RFC real sí se detecta', async () => {
+  const { escanearSecretos } = await import('../scripts/empaquetar.mjs');
+  assert.doesNotThrow(() => escanearSecretos('<script src="./app.js?v=abc123456def"></script>', 'index.html'));
+  assert.throws(() => escanearSecretos('<p>RFC: ABCD123456XY1</p>', 'index.html'), /Posible secreto/);
 });

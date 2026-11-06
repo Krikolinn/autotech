@@ -344,3 +344,10 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - DEP-1 (2026-11-05, local): `scripts/empaquetar.mjs` → `dist/` (41 archivos, `?v=` en JS/CSS, sin borradores
   legales), `wrangler.jsonc` solo assets, `despliegue/_headers`. Docs: DESPLIEGUE, FINANZAS_Y_PAGOS, PRESUPUESTO.
   Nada desplegado; sin recursos externos creados.
+- UI-1 (2026-11-05, local): sistema de diseño (`styles.css` tokens + componentes `at-*`, `ui-sistema-diseno.js`),
+  ERP/personal/operadores/historial/prestador rediseñados; sin JSON ni claves técnicas visibles; tablas → tarjetas en
+  móvil; selects oscuros; sin desborde horizontal (corregido nombre largo en cabecera). Codex implementó; Claude
+  revisó en navegador y corrigió estados ocultos («Estado no disponible»), cabecera y falso positivo del escaneo.
+- STAGING (2026-11-05, preparado, sin ejecutar): `scripts/preparar-staging.sh` (pg_dump solo estructura + semillas
+  ficticias `supabase/staging/`), puerta `despliegue/acceso-staging.js` (Worker con clave en secreto y cookie HMAC)
+  porque Access pide tarjeta. Nada desplegado.

@@ -88,3 +88,57 @@ Fuentes:
 El escaneo de secretos del paquete reescribe con escapes Unicode dos literales del núcleo compartido de
 notificaciones (nombre de un parámetro y prefijo de firma) para evitar falsos positivos. Es funcionalmente
 equivalente, pero conviene sustituirlo por una lista de excepciones explícita por archivo.
+
+## Protección sin Cloudflare Access (2026-11-05)
+Cloudflare pide un método de pago para activar Zero Trust Free y el dueño no quiere registrar tarjeta todavía.
+Alternativa implementada (`despliegue/acceso-staging.js`, entorno `staging` de `wrangler.jsonc`):
+- **Todas las rutas pasan por el Worker** (`assets.run_worker_first: true`): ni HTML, ni JS, ni `version.json`, ni el
+  404 se entregan sin sesión. No hay ruta alternativa a los archivos: el binding `ASSETS` solo es accesible desde
+  el Worker. `preview_urls: false`; solo existe la URL `workers.dev` del entorno.
+- **Clave en el servidor:** secreto `STAGING_CLAVE` (≥ 20 caracteres aleatorios) en Cloudflare. Nunca está en el
+  JavaScript público ni en el repositorio. Comparación en tiempo constante y retardo ante clave incorrecta.
+- **Sesión:** cookie `__Host-` firmada con HMAC-SHA256 (`STAGING_FIRMA`, ≥ 32 caracteres), HttpOnly, Secure,
+  SameSite=Strict, válida 12 h; `/__salir` la borra. Si faltan los secretos, el entorno responde 503 (cerrado).
+- Cabeceras `noindex`, `no-store` y sin incrustación.
+- Pruebas: `tests/acceso-staging.test.mjs` (sin sesión 303/401 en todas las rutas, cookie alterada, vencida o con
+  otro secreto, clave incorrecta, HTTP plano, configuración de wrangler).
+
+**Límites honestos frente a Access:**
+- Es una sola clave compartida: no hay usuarios individuales, MFA ni registro de quién entró. Si se filtra, se
+  cambia `STAGING_CLAVE` y `STAGING_FIRMA`, lo que invalida todas las sesiones.
+- No hay bloqueo por IP ni limitación de intentos con estado. La defensa es una clave larga y aleatoria; el plan
+  gratuito no incluye un almacén que no consuma cuota.
+- Con el Worker delante, **cada archivo consume una invocación** del plan Free: 100 000 al día, unas 2 500 cargas
+  de página diarias. Sobra para staging.
+- Protege el **frontend**. Los datos están en Supabase staging, que es independiente: sus RLS siguen siendo la
+  barrera real y solo contiene datos ficticios.
+- Para producción pública no aplica (el sitio será abierto). Para un staging con varias personas, Access sigue siendo
+  la mejor opción cuando se decida registrar el método de pago.
+
+## Preparar Supabase staging (`autotech-staging`, xoucakowjzuqaybawgoy)
+La cadena de migraciones del repositorio no reproduce sola la base de producción (las fases 4 y 6 asumen tablas
+creadas en el panel). Por eso se copia **solo la estructura** de producción.
+1. En Supabase → cada proyecto → *Connect* → *Session pooler*, copiar la cadena (incluye la contraseña de la base).
+2. En tu terminal (las contraseñas no salen de tu equipo):
+   `export PROD_DB_URL='…'` y `export STAGING_DB_URL='…'`, luego `bash scripts/preparar-staging.sh`.
+3. El script:
+   - se niega si `STAGING_DB_URL` apunta a producción o si staging no está vacío;
+   - hace `pg_dump --schema-only` de `public` y `privado` y verifica que no traiga filas;
+   - crea las extensiones, restaura en una transacción y carga `supabase/staging/01_referencia.sql` y
+     `02_negocios_ficticios.sql`;
+   - configura la verificación de cuentas por petición y los 2 cron;
+   - compara la huella de funciones con producción.
+4. Cuentas de prueba: regístralas desde la app de staging con correos tuyos (p. ej. alias `+cliente`, `+tienda`) y
+   asigna roles con `supabase/staging/03_roles_prueba.sql`. No se copian usuarios de producción.
+5. Auth de staging: *Site URL* y *Redirect URLs* = la URL `workers.dev` de staging. Es el proyecto de staging, no
+   producción.
+
+## Siguiente paso concreto para abrir staging en el teléfono
+1. Preparar Supabase staging (sección anterior).
+2. `AUTOTECH_SUPABASE_URL=https://xoucakowjzuqaybawgoy.supabase.co AUTOTECH_SUPABASE_ANON_KEY=<clave anónima de
+   staging> node scripts/empaquetar.mjs --entorno staging`
+3. `npx wrangler login`, luego `npx wrangler secret put STAGING_CLAVE --env staging`,
+   `npx wrangler secret put STAGING_FIRMA --env staging` (genéralas con `openssl rand -base64 32`).
+4. `npx wrangler deploy --env staging`. Abrir `https://autotech-staging.<subdominio>.workers.dev` en una ventana
+   privada y confirmar que pide la clave **antes** de mostrar nada (también `/app.js`, `/version.json`).
+5. En el teléfono: misma URL → clave de staging → cuenta de prueba → `docs/PRUEBA_MOVIL_DISPOSITIVO.md`.

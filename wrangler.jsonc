@@ -11,11 +11,17 @@
   },
   "env": {
     "staging": {
+      // Privado: el Worker de acceso atiende TODAS las rutas antes que los archivos (run_worker_first) y exige
+      // sesión. Secretos: npx wrangler secret put STAGING_CLAVE --env staging (≥ 20 caracteres) y
+      // STAGING_FIRMA (≥ 32). Las URL de vista previa quedan apagadas; workers.dev solo pasa por el Worker.
       "name": "autotech-staging",
-      "workers_dev": false,
+      "main": "./despliegue/acceso-staging.js",
+      "workers_dev": true,
       "preview_urls": false,
       "assets": {
         "directory": "./dist",
+        "binding": "ASSETS",
+        "run_worker_first": true,
         "not_found_handling": "404-page"
       }
     }

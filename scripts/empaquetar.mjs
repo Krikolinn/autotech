@@ -11,7 +11,9 @@ export function excluido(nombre) {
 }
 export function escanearSecretos(contenido, nombre) {
   const patrones = [/service_role/i, /sb_secret_/i, /SUPABASE_SERVICE_ROLE_KEY/i, /RESEND_API_KEY/i, /GROQ_API_KEY/i, /-----BEGIN/, /whsec_/i, /(?<!\d)\d{18}(?!\d)/, /\b[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\b/i];
-  if (patrones.some(p => p.test(contenido))) throw new Error(`Posible secreto o dato privado en ${nombre}`);
+  // Los hashes de versión (?v=<hex>) son nuestros y pueden parecer un RFC por azar: se excluyen del escaneo.
+  const revisable = contenido.replace(/\?v=[0-9a-f]{6,64}\b/g, '?v=');
+  if (patrones.some(p => p.test(revisable))) throw new Error(`Posible secreto o dato privado en ${nombre}`);
   for (const m of contenido.matchAll(/[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})/gi)) {
     if (!/^(?:example\.(?:com|org|net)|ejemplo\.(?:com|org|net)|(?:.+\.)?test|localhost)$/i.test(m[1])) throw new Error(`Correo no de ejemplo en ${nombre}`);
   }
