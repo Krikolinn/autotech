@@ -29,12 +29,12 @@ import {
   telefonoParaEnlace,
 } from './logistics-core.js';
 import { animarContador } from './ui-motion.js';
-import { CONFIG_NEGOCIO } from './config-publica.js';
+import { CONFIG_NEGOCIO, CONFIG_SUPABASE, entorno } from './config-publica.js';
 import { leerRetornoAuth } from './auth-core.js';
 
 // ── SUPABASE INIT ──────────────────────────
-export const SUPABASE_URL = 'https://uiizllxjrsstefjesmny.supabase.co';
-export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpaXpsbHhqcnNzdGVmamVzbW55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQ5MDYsImV4cCI6MjEwNDY3MDkwNn0.NwIZf1pwpDUpEfdP7_Gb0D4rlC-EpmMKp14dsByAyqc';
+export const SUPABASE_URL = CONFIG_SUPABASE.url;
+export const SUPABASE_ANON_KEY = CONFIG_SUPABASE.claveAnonima;
 // La clave de Gemini NO vive en el navegador: el asesor llama a la Edge Function `asesor-ia`
 // (supabase/functions/asesor-ia), que la lee de los secrets de Supabase.
 
@@ -1361,3 +1361,11 @@ async function init() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
+if (entorno === 'staging') {
+  const distintivo = document.createElement('div');
+  distintivo.textContent = 'STAGING';
+  distintivo.setAttribute('role', 'status');
+  distintivo.style.cssText = 'position:fixed;top:0;left:50%;z-index:99999;background:#fbbf24;color:#18181b;padding:4px 16px;font-weight:bold';
+  document.body.append(distintivo);
+}

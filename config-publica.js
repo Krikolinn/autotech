@@ -55,3 +55,6 @@ export const CONFIG_NEGOCIO = Object.freeze({
   urlPrivacidad: null,
   urlTerminos: null,
 });
+
+export const CONFIG_SUPABASE = Object.freeze({ url: 'https://uiizllxjrsstefjesmny.supabase.co', claveAnonima: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpaXpsbHhqcnNzdGVmamVzbW55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQ5MDYsImV4cCI6MjEwNDY3MDkwNn0.NwIZf1pwpDUpEfdP7_Gb0D4rlC-EpmMKp14dsByAyqc' });
+export const entorno = 'produccion';

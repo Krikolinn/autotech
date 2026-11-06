@@ -24,3 +24,6 @@ coverage/
 
 # Respaldos lógicos de producción (contienen correos y datos de negocio): nunca al repositorio
 /respaldos/
+
+# Paquete local generado por scripts/empaquetar.mjs
+/dist/
