@@ -1,3 +1,4 @@
+import { simularDialogos } from './helpers/dialogos-simulados.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -129,8 +130,8 @@ function navegador(modulo = 'logistics-ecosystem.js') {
     document: { readyState: 'loading', getElementById: elemento, querySelectorAll(selector) { return selector.includes('input:checked') ? marcadas.map(value => ({ value })) : []; }, addEventListener() {} },
     window: { addEventListener(nombre, fn) { eventos.set(nombre, fn); }, dispatchEvent() {} },
     localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-    confirm(mensaje) { dialogos.push(['confirm', mensaje]); return true; }, prompt(mensaje) { dialogos.push(['prompt', mensaje]); return 'Motivo operativo'; },
     dependencias: {
+      './dialogos.js': simularDialogos(mensaje => { dialogos.push(['confirm', mensaje]); return true; }, mensaje => { dialogos.push(['prompt', mensaje]); return 'Motivo operativo'; }),
       './app.js': { supabaseClient: cliente, showToast: (...args) => toasts.push(args) }, './alta-comercial-core.js': core, './inventory-excel-core.js': excel,
       './logistics-core.js': logistica, './erp-negocio-core.js': negocios, './erp-horario-core.js': horarios, './erp-administracion-core.js': administracion,
       './config-publica.js': { CONFIG_MAPAS: {} }, './ui-motion.js': { abrirDialogo() {}, cerrarDialogo() {}, registrarCierreConEscape() {} },
@@ -253,7 +254,7 @@ test('ALTA ERP: RPC ausente sin toast ni consola; perfil sin permisos no consult
     assert.deepEqual(n.llamadas.slice(antes).map(c => c.nombre), ['mis_permisos_internos']);
   }
 });
-test('ALTA ERP: confirmación nativa resume destinos y error de aprobación se conserva', async () => {
+test('ALTA ERP: diálogo propio resume destinos y error de aprobación se conserva', async () => {
   const n = navegador('inventory-excel.js');
   n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, actividades: ['grua', 'refacciones'], id: 9, estado: 'en_revision' }] }
     : nombre === 'admin_resolver_alta' ? { error: { code: '22023', message: 'Faltan verificaciones requeridas' } } : tablaBase(tipo, nombre));
@@ -276,7 +277,7 @@ test('ALTA ERP: checklist solo devuelto por servidor, RPC y parámetros exactos'
   assert.equal(JSON.stringify(rpc.parametros), JSON.stringify({ p_id: 9, p_aspecto: 'identidad', p_estado: 'verificado', p_nota: 'Comprobación presencial' }));
   assert.match(n.elemento('erp-altas-lista').innerHTML, /value="pendiente" selected/);
 });
-test('ALTA ERP: rechazo, suspensión, reactivación y revocación conservan prompt y confirm', async () => {
+test('ALTA ERP: rechazo, suspensión, reactivación y revocación conservan motivo y confirmación', async () => {
   for (const [estado, accionNombre, rpc] of [['en_revision', 'rechazar', 'admin_resolver_alta'], ['aprobada', 'suspender', 'admin_suspender_alta'], ['suspendida', 'reactivar', 'admin_reactivar_alta'], ['suspendida', 'revocar', 'admin_revocar_alta']]) {
     const n = navegador('inventory-excel.js');
     n.responder((tipo, nombre) => nombre === 'revisor_bandeja_altas' ? { data: [{ ...datos, id: 9, estado }] } : tablaBase(tipo, nombre));

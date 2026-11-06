@@ -1356,7 +1356,7 @@
   </div>
 
   <!-- ══ FLOATING AI CHAT ══ -->
-  <div class="fixed bottom-6 right-6 z-40">
+  <div class="ai-flotante fixed bottom-6 right-6 z-40">
     <button id="btn-asesor-ia" type="button" onclick="toggleChat()"
       aria-label="Asesor IA" aria-controls="chat-modal" aria-expanded="false"
       class="ai-fab btn-primary text-white p-4 rounded-2xl shadow-2xl font-bold flex items-center gap-2.5 group">
@@ -1854,6 +1854,7 @@
     window.__modulosListos = true;
     window.dispatchEvent(new Event('autotech:modulos-listos'));
   </script>
+  <script type="module" src="fab-movil.js"></script>
   <script type="module" src="app.js"></script>
   <div id="notificaciones-modal" role="dialog" aria-modal="true" aria-labelledby="notificaciones-titulo" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50">
     <section class="glass-card-strong rounded-2xl p-5 w-full max-w-lg max-h-[85vh] overflow-y-auto">

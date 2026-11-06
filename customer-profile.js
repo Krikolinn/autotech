@@ -1,3 +1,4 @@
+import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 /* ============================================
    AUTOTECH PRO — customer-profile.js
    Customer Profile: Garage & Locations
@@ -190,7 +191,8 @@ export async function agregarVehiculo(e) {
 }
 
 export async function eliminarVehiculo(vehiculoId) {
-  if (!confirm('¿Eliminar este vehículo de tu garage?')) return;
+  return conDisparador('eliminarVehiculo', async () => {
+  if (!await confirmar({ titulo: 'Confirmar acción', mensaje: '¿Eliminar este vehículo de tu garage? Se borrará de tu lista de vehículos.', peligro: true })) return;
   
   console.log(`[Profile] 🗑️  Eliminando vehículo ${vehiculoId}...`);
   
@@ -211,6 +213,8 @@ export async function eliminarVehiculo(vehiculoId) {
     console.error('[Profile] ❌ Error al eliminar vehículo:', err);
     showToast('Error al eliminar: ' + err.message, 'error');
   }
+
+  }, document.activeElement);
 }
 
 export function buscarRefaccionesCompatibles(marca, modelo, ano) {
@@ -386,7 +390,8 @@ export async function agregarUbicacion(e) {
 }
 
 export async function eliminarUbicacion(ubicacionId) {
-  if (!confirm('¿Eliminar esta ubicación?')) return;
+  return conDisparador('eliminarUbicacion', async () => {
+  if (!await confirmar({ titulo: 'Confirmar acción', mensaje: '¿Eliminar esta ubicación? Se borrará de tus direcciones guardadas.', peligro: true })) return;
   
   console.log(`[Profile] 🗑️  Eliminando ubicación ${ubicacionId}...`);
   
@@ -408,6 +413,8 @@ export async function eliminarUbicacion(ubicacionId) {
     console.error('[Profile] ❌ Error al eliminar ubicación:', err);
     showToast('Error al eliminar: ' + err.message, 'error');
   }
+
+  }, document.activeElement);
 }
 
 export async function obtenerUbicacionGPS() {

@@ -1,3 +1,4 @@
+import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 /* Adaptador local de la interfaz de auxilio. El sondeo se coordina en avisos.js. */
 import { htmlContacto, contactoNoDisponible, errorContacto, minutosContacto } from './contacto-servicio-core.js';
 import { supabaseClient, showToast } from './app.js';
@@ -74,14 +75,14 @@ async function ejecutar(tarea, destino = 'servicios-resultado', boton = null) {
   const turno = ++operacion;
   const version = versionSesion;
   const selector = el('servicios-establecimiento');
-  if (boton) boton.disabled = true;
+  if (boton) { boton.disabled = true; boton.setAttribute?.('aria-busy', 'true'); }
   selector.disabled = true;
   try { await tarea(); }
   catch (error) { if (version === versionSesion) fallo(error, destino); }
   finally {
     if (turno === operacion) {
       ocupado = false;
-      if (boton) boton.disabled = false;
+      if (boton) { boton.disabled = false; boton.removeAttribute?.('aria-busy'); }
       selector.disabled = false;
       actualizarSeguridad();
     }
@@ -261,12 +262,13 @@ async function enviarSolicitud(origenElegido = null) {
 async function accionCliente(boton) {
   const { accion, id } = boton.dataset;
   if (accion === 'aceptar') {
-    if (!confirm('¿Aceptar esta oferta y compartir tu ubicación precisa con este prestador? El pago se acuerda directamente con él.')) return;
+    if (!await confirmar({ titulo: 'Confirmar acción', mensaje: '¿Aceptar esta oferta y compartir tu ubicación precisa con este prestador? El pago se acuerda directamente con él.', peligro: true })) return;
     await rpc('cliente_aceptar_oferta', { p_oferta_id: id });
   } else if (accion === 'rechazar') {
+    if (!await confirmar({ titulo: 'Rechazar oferta', mensaje: '¿Rechazar esta oferta? No se asignará este prestador a tu solicitud.', peligro: true })) return;
     await rpc('cliente_rechazar_oferta', { p_oferta_id: id, p_motivo: null });
   } else if (accion === 'cancelar') {
-    if (!confirm('¿Cancelar esta solicitud de auxilio?')) return;
+    if (!await confirmar({ titulo: 'Confirmar acción', mensaje: '¿Cancelar esta solicitud de auxilio? Se detendrá la búsqueda y atención de esta solicitud.', peligro: true })) return;
     await rpc('cliente_cancelar_solicitud', { p_solicitud_id: id, p_motivo: null });
     delete codigos[id];
   } else if (accion === 'codigo' || accion === 'regenerar') {

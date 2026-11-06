@@ -1,3 +1,4 @@
+import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 /* ============================================
    AUTOTECH PRO — logistics-ecosystem.js
    Módulo logístico de la Fase 4 (window.LogisticsModule)
@@ -1927,6 +1928,7 @@ export async function enviarRefaccionesATaller(establecimientoId) {
 
 /** Pide un servicio móvil (diagnóstico o desponchado) al GPS del cliente y lo agrega al carrito. */
 export async function solicitarServicioMovil(establecimientoId) {
+  return conDisparador('solicitarServicioMovil', async () => {
   const u = buscarUbicacion('establecimiento', establecimientoId);
   if (!u || u.lat === null) { showToast('No encontramos ese servicio.', 'error'); return; }
   const origen = await obtenerCoordenadasCliente({ solicitarPermiso: true });
@@ -1934,7 +1936,7 @@ export async function solicitarServicioMovil(establecimientoId) {
     showToast('Necesitamos tu ubicación real (GPS o dirección guardada) para enviar el servicio.', 'warning', 5000);
     return;
   }
-  if (origen.fuente !== 'gps' && !window.confirm(`No tenemos tu GPS. ¿Enviamos el servicio a "${origen.etiqueta}"?`)) return;
+  if (origen.fuente !== 'gps' && !await confirmar({ titulo: 'Confirmar acción', mensaje: `No tenemos tu GPS. ¿Enviamos el servicio a "${origen.etiqueta}"? Se compartirá esta ubicación como destino del servicio.`, peligro: true })) return;
   const ruta = calcularRutaRecta(u, origen);
   const cot = cotizarServicio(u, ruta.km);
   const tipo = u.giro === 'vulcanizadora' ? 'vulcanizadora_movil' : 'diagnostico_movil';
@@ -1951,6 +1953,8 @@ export async function solicitarServicioMovil(establecimientoId) {
     total: cot.total,
     creadoEn: new Date().toISOString(),
   });
+
+  }, document.activeElement);
 }
 
 /** Traza una polilínea en línea recta entre dos puntos (con aviso de que es aproximada). */

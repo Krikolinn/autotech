@@ -1,3 +1,4 @@
+import { conDisparador } from '../dialogos.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -160,10 +161,10 @@ test('RES-5: plazos legibles según el estado y sin fecha en ruta o terminales',
 const fuenteCambiar = navegador.slice(navegador.indexOf('export async function cambiarEstadoSubordenERP'), navegador.indexOf('export async function confirmarEntregaERP')).replace('export ', '');
 function accionEstado({ respuesta = '', acepta = true, usuario = { id: 'u' }, ocupadas = 0 } = {}) {
   const llamadas = [], avisos = [];
-  const crear = new Function('currentUser', 'escriturasERP', 'prompt', 'confirm', 'showToast', 'guardarAccionSubordenERP', `${fuenteCambiar}; return cambiarEstadoSubordenERP;`);
+  const crear = new Function('currentUser', 'escriturasERP', 'solicitarTexto', 'confirmar', 'conDisparador', 'document', 'showToast', 'guardarAccionSubordenERP', `${fuenteCambiar}; return cambiarEstadoSubordenERP;`);
   return {
     llamadas, avisos,
-    ejecutar: crear(usuario, ocupadas, () => respuesta, () => acepta, (...args) => avisos.push(args), async (...args) => llamadas.push(args)),
+    ejecutar: crear(usuario, ocupadas, async () => respuesta, async () => acepta, conDisparador, { activeElement: null }, (...args) => avisos.push(args), async (...args) => llamadas.push(args)),
   };
 }
 

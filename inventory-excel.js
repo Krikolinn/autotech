@@ -1,3 +1,4 @@
+import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 /* ============================================
    AUTOTECH PRO — inventory-excel.js
    ERP Inventory Management System
@@ -521,15 +522,16 @@ export async function cargarVentasComisionesERP() {
 }
 
 export async function cambiarEstadoSubordenERP(id, estado) {
+  return conDisparador('cambiarEstadoSubordenERP', async () => {
   if (!currentUser?.id || escriturasERP > 0) return;
   if (!['Confirmada', 'Rechazada', 'Lista para recoger', 'En ruta'].includes(estado)) return;
   let motivo = null;
   let recogerAntes = null;
   if (estado === 'Rechazada') {
-    motivo = prompt('Motivo del rechazo:')?.trim();
+    motivo = (await solicitarTexto({ titulo: 'Rechazar pedido', etiqueta: 'Motivo del rechazo:', obligatorio: true, maximo: Infinity, ayuda: 'Al confirmar se rechazará esta parte del pedido.' }))?.trim();
     if (!motivo) return;
   } else if (estado === 'Confirmada') {
-    const respuesta = prompt('Horas para recoger (1 a 72; vacío = plazo predeterminado del servidor):');
+    const respuesta = await solicitarTexto({ titulo: 'Confirmar pedido', etiqueta: 'Horas para recoger (1 a 72; vacío = plazo predeterminado del servidor):', tipo: 'number', min: 1, max: 72, ayuda: 'Vacío = plazo predeterminado del servidor.' });
     if (respuesta === null) return;
     if (respuesta.trim() !== '') {
       const horas = Number(respuesta);
@@ -539,10 +541,12 @@ export async function cambiarEstadoSubordenERP(id, estado) {
       }
       recogerAntes = new Date(Date.now() + horas * 60 * 60 * 1000).toISOString();
     }
-  } else if (!confirm(`¿Cambiar esta parte del pedido a «${estado}»?`)) return;
+  } else if (!await confirmar({ titulo: 'Confirmar acción', mensaje: `¿Cambiar esta parte del pedido a «${estado}»?`, peligro: true })) return;
   await guardarAccionSubordenERP('negocio_cambiar_estado_suborden', {
     p_sub_orden_id: id, p_estado: estado, p_motivo: motivo, p_recoger_antes: recogerAntes,
   });
+
+  }, document.activeElement);
 }
 
 export async function confirmarEntregaERP(id) {
@@ -637,6 +641,7 @@ export async function cargarAltasERP(trasGuardar = false) {
   }
 }
 async function manejarAccionAltaERP(event) {
+  return conDisparador('manejarAccionAltaERP', async () => {
   if (!puedeVerAltasERP() || escrituraAltasERP || cargandoAltasERP) return;
   const boton = event.target.closest('[data-alta-accion]');
   const tarjeta = boton?.closest('[data-alta-id]');
@@ -665,12 +670,12 @@ async function manejarAccionAltaERP(event) {
   } else if (accion === 'aprobar') {
     const actividades = [...tarjeta.querySelectorAll('[data-aprobar-actividad]:checked:not(:disabled)')].map(el => el.value);
     if (!actividades.length) { showToast('Selecciona al menos una actividad con módulo operativo.', 'warning'); return; }
-    if (!confirm(resumenAprobacionAlta(actividades, catalogoAltasERP))) return;
+    if (!await confirmar({ titulo: 'Confirmar acción', mensaje: resumenAprobacionAlta(actividades, catalogoAltasERP), peligro: true })) return;
     rpc = 'admin_resolver_alta';
     parametros = { ...parametros, p_decision: 'aprobada', p_actividades_aprobadas: actividades, p_motivo: null };
   } else {
-    if (accion === 'revocar' && !confirm(`¿Revocar el alta de ${solicitud.nombre_comercial}? Se desactivarán el negocio, los accesos y las capacidades asociadas.`)) return;
-    const motivo = prompt({ rechazar: 'Motivo del rechazo (obligatorio)', suspender: 'Motivo de la suspensión (obligatorio)', reactivar: 'Motivo de la reactivación (obligatorio)', revocar: 'Motivo de la revocación (obligatorio)' }[accion]);
+    if (accion === 'revocar' && !await confirmar({ titulo: 'Confirmar acción', mensaje: `¿Revocar el alta de ${solicitud.nombre_comercial}? Se desactivarán el negocio, los accesos y las capacidades asociadas.`, peligro: true })) return;
+    const motivo = await solicitarTexto({ titulo: 'Actualizar alta comercial', obligatorio: true, maximo: Infinity, ayuda: 'Al guardar se aplicará la decisión indicada a este negocio y sus accesos.', etiqueta: { rechazar: 'Motivo del rechazo (obligatorio)', suspender: 'Motivo de la suspensión (obligatorio)', reactivar: 'Motivo de la reactivación (obligatorio)', revocar: 'Motivo de la revocación (obligatorio)' }[accion] });
     if (motivo === null) return;
     if (!motivo.trim()) { showToast('El motivo es obligatorio.', 'warning'); return; }
     if (accion === 'rechazar') {
@@ -698,6 +703,8 @@ async function manejarAccionAltaERP(event) {
     escriturasERP--;
     if (escrituraAltasERP === escritura) { escrituraAltasERP = null; bloquearAltasERP(); }
   }
+
+  }, event.target.closest('[data-alta-accion]'));
 }
 
 // Invalida también si la misma cuenta pierde el rol, o sale y vuelve durante una consulta.
@@ -859,14 +866,17 @@ export async function asignarPersonalERP() {
 }
 
 export async function revocarPersonalERP(usuarioId, refaccionariaId) {
+  return conDisparador('revocarPersonalERP', async () => {
   if (currentRole !== 'superadmin' || !currentUser?.id) return;
-  if (!confirm('¿Estás seguro de que deseas revocar el acceso de este usuario a la refaccionaria?')) {
+  if (!await confirmar({ titulo: 'Confirmar acción', mensaje: '¿Estás seguro de que deseas revocar el acceso de este usuario a la refaccionaria? Ya no podrá operar en ella.', peligro: true })) {
     showToast('Operación cancelada', 'info');
     return;
   }
   await guardarPersonalERP('admin_revocar_personal', {
     p_usuario_id: usuarioId, p_refaccionaria_id: refaccionariaId,
   }, 'Acceso revocado');
+
+  }, document.activeElement);
 }
 
 async function guardarPersonalERP(rpc, parametros, mensaje) {
@@ -2508,12 +2518,13 @@ export async function guardarEdicionProducto(event) {
 }
 
 export async function eliminarProducto(productId, nombreProducto) {
+  return conDisparador('eliminarProducto', async () => {
   const negocioActivo = requerirNegocioERP();
   if (negocioActivo === null) return;
   console.log('[ERP] 🗑️  Attempting to delete product:', productId, nombreProducto);
   
   // Show confirmation dialog with product name
-  const confirmacion = confirm(`¿Estás seguro de que deseas eliminar "${nombreProducto}"?\n\nEsta acción marcará el producto como inactivo.`);
+  const confirmacion = await confirmar({ titulo: 'Confirmar acción', mensaje: `¿Estás seguro de que deseas eliminar "${nombreProducto}"?\n\nEsta acción marcará el producto como inactivo.`, peligro: true });
   
   // If canceled, return early
   if (!confirmacion) {
@@ -2568,6 +2579,8 @@ export async function eliminarProducto(productId, nombreProducto) {
   } finally {
     escriturasERP--;
   }
+
+  }, document.activeElement);
 }
 
 // Enhanced New Product

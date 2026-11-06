@@ -1,3 +1,4 @@
+import { simularDialogos } from './helpers/dialogos-simulados.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -55,8 +56,9 @@ function navegador({ token = null, usuario = { id: 'u1' } } = {}) {
   function nodo(id) {
     if (!nodos.has(id)) {
       let html = '', texto = '';
-      const resultado = { textContent: '' }, controles = [{ disabled: false }, { disabled: false }];
-      nodos.set(id, { hidden: true, onclick: null, onsubmit: null, resultado, controles,
+      const atributos = () => ({ setAttribute() {}, removeAttribute() {} });
+      const resultado = { textContent: '' }, controles = [{ disabled: false, ...atributos() }, { disabled: false, ...atributos() }];
+      nodos.set(id, { ...atributos(), hidden: true, onclick: null, onsubmit: null, resultado, controles,
         get innerHTML() { return html; }, set innerHTML(v) { html = v; texto = ''; },
         get textContent() { return texto; }, set textContent(v) { texto = v; html = ''; },
         querySelector: () => html.includes('data-equipo-resultado') ? resultado : null, querySelectorAll: () => controles });
@@ -74,8 +76,8 @@ function navegador({ token = null, usuario = { id: 'u1' } } = {}) {
     window: { location: { href: 'https://auto.test/index.html?otra=si#cuenta' }, consumirInvitacionInicial: () => token,
       addEventListener(n, fn) { if (!eventos.has(n)) eventos.set(n, []); eventos.get(n).push(fn); },
       dispatchEvent(e) { for (const fn of eventos.get(e.type) ?? []) fn(e); },
-      confirm: texto => { confirmaciones.push({ texto, llamadas: llamadas.length }); return confirma; } },
-    deps: { './app.js': { supabaseClient: { rpc(nombre, params) { llamadas.push({ nombre, params }); return Promise.resolve().then(() => respuesta(nombre, params)); } } }, './equipo-personal-core.js': core },
+ },
+    deps: { './dialogos.js': simularDialogos(texto => { confirmaciones.push({ texto, llamadas: llamadas.length }); return confirma; }), './app.js': { supabaseClient: { rpc(nombre, params) { llamadas.push({ nombre, params }); return Promise.resolve().then(() => respuesta(nombre, params)); } } }, './equipo-personal-core.js': core },
   };
   for (const nombre of ['localStorage', 'sessionStorage', 'console']) Object.defineProperty(contexto, nombre, { get() { assert.fail(`No debe usar ${nombre}`); } });
   const fuente = leer('equipo-personal.js').replace(/^import\s+\{([\s\S]*?)\}\s+from\s+['"]([^'"]+)['"];\s*$/gm,

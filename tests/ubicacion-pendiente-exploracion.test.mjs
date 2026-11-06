@@ -361,6 +361,7 @@ function crearAdaptadorManualSimulado(guardado = MANUAL_PREVIO_SIMULADO) {
     './alta-comercial-core.js': altaReal,
     './app.js': { supabaseClient, showToast() {} },
     './auth.js': { currentUser: null },
+    './dialogos.js': { confirmar: async () => true, solicitarTexto: async () => null, conDisparador: async (_clave, tarea) => tarea() },
     './config-publica.js': { CONFIG_MAPAS: { claveApi: '' } },
     './ui-motion.js': {
       abrirDialogo: (id) => elemento(id).classList.remove('hidden'),

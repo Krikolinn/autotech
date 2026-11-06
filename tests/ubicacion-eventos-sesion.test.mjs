@@ -146,6 +146,7 @@ async function conAdaptador({ preferencia, direcciones = [], usuario = { id: 'u-
   ]);
   await Promise.all([
     writeFile(join(temporal, 'logistics-ecosystem.mjs'), fuenteAdaptador.replace(/\.\/(app|auth|logistics-core|alta-comercial-core|config-publica|ui-motion)\.js/g, './$1.mjs')),
+    writeFile(join(temporal, 'dialogos.js'), await readFile(join(RAIZ, 'dialogos.js'), 'utf8')),
     writeFile(join(temporal, 'logistics-core.mjs'), fuenteNucleo),
     writeFile(join(temporal, 'alta-comercial-core.mjs'), await readFile(join(RAIZ, 'alta-comercial-core.js'), 'utf8')),
     writeFile(join(temporal, 'app.mjs'), [

@@ -1,3 +1,4 @@
+import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 /* ============================================
    AUTOTECH PRO — auth.js
    Authentication & Role Management
@@ -506,10 +507,11 @@ export async function abrirComprobante(pedidoId) {
 }
 
 export async function verCodigoEntrega(id, regenerar = false) {
+  return conDisparador('verCodigoEntrega', async () => {
   const contenedor = document.getElementById(`codigo-entrega-${id}`);
   const usuarioId = currentUser?.id;
   if (!contenedor || !usuarioId) return;
-  if (regenerar && !confirm('¿Generar otro código? El anterior dejará de funcionar.')) return;
+  if (regenerar && !await confirmar({ titulo: 'Confirmar acción', mensaje: '¿Generar otro código? El anterior dejará de funcionar.', peligro: true })) return;
   try {
     const { data, error } = await supabaseClient.rpc('cliente_codigo_entrega', {
       p_sub_orden_id: id, p_regenerar: regenerar,
@@ -521,13 +523,16 @@ export async function verCodigoEntrega(id, regenerar = false) {
   } catch (error) {
     if (usuarioId === currentUser?.id) showToast(error.message, 'error');
   }
+
+  }, document.activeElement);
 }
 
 export async function cancelarSubordenCliente(id) {
+  return conDisparador('cancelarSubordenCliente', async () => {
   const usuarioId = currentUser?.id;
   const pedidoId = pedidoComprobanteActual;
   if (!usuarioId || pedidoId == null) return;
-  if (!confirm('¿Cancelar esta parte del pedido?')) return;
+  if (!await confirmar({ titulo: 'Confirmar acción', mensaje: '¿Cancelar esta parte del pedido? Se cancelarán los productos de esta parte del pedido.', peligro: true })) return;
   try {
     const { error } = await supabaseClient.rpc('cliente_cancelar_suborden', {
       p_sub_orden_id: id, p_motivo: null,
@@ -540,6 +545,8 @@ export async function cancelarSubordenCliente(id) {
   } catch (error) {
     if (usuarioId === currentUser?.id) showToast(error.message, 'error');
   }
+
+  }, document.activeElement);
 }
 
 export function cerrarComprobante() {

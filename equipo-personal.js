@@ -1,3 +1,4 @@
+import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 import { supabaseClient } from './app.js';
 import { currentUser, currentRole, resolveUserRole, toggleAuthModal } from './auth.js';
 import { htmlEquipo, mensajeEquipo, enlaceInvitacion, copiarEnlaceInvitacion, equipoNoDisponible } from './equipo-personal-core.js';
@@ -25,7 +26,7 @@ export async function cargarEquipo(contenedorId, tipo, id, autorizado = true) {
   tarjetas.set(contenedorId, tarjeta);
   const vigente = () => tarjetas.get(contenedorId) === tarjeta && tarjeta.usuario === currentUser?.id && tarjeta.rol === currentRole;
   const resultado = texto => { if (vigente()) { const r = nodo.querySelector('[data-equipo-resultado]'); if (r) r.textContent = texto; else nodo.textContent = texto; } };
-  const bloquear = valor => { tarjeta.ocupado = valor; if (vigente()) nodo.querySelectorAll('button,input,select').forEach(b => { b.disabled = valor; }); };
+  const bloquear = valor => { tarjeta.ocupado = valor; if (vigente()) nodo.querySelectorAll('button,input,select').forEach(b => { b.disabled = valor; if (valor) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); }); };
   const parametros = { p_tipo: tipo, p_negocio_id: id };
   const pintar = () => { if (vigente()) nodo.innerHTML = htmlEquipo(tarjeta.datos, tarjeta.auditoria, tarjeta.enlace); };
   const rpc = async (nombre, params) => {
@@ -78,13 +79,13 @@ export async function cargarEquipo(contenedorId, tipo, id, autorizado = true) {
       let nombre, params;
       if (accion === 'revocar-invitacion') {
         const i = tarjeta.datos.invitaciones?.find(i => i.invitacion_id === boton.dataset.equipoInvitacion && i.estado === 'vigente');
-        if (!i || !window.confirm(`¿Revocar la invitación para ${i.correo}?`)) return;
+        if (!i || !await confirmar({ titulo: 'Confirmar acción', mensaje: `¿Revocar la invitación para ${i.correo}? El enlace dejará de permitir el acceso.`, peligro: true })) return;
         nombre = 'negocio_revocar_invitacion'; params = { p_invitacion_id: i.invitacion_id };
       } else if (['rol', 'revocar-personal'].includes(accion)) {
         const m = tarjeta.datos.miembros?.find(m => m.usuario_id === boton.dataset.equipoUsuario && m.activo && !m.protegido);
         if (!m) return;
         const nuevo = m.rol_negocio === 'admin' ? 'empleado' : 'admin';
-        if (!window.confirm(accion === 'rol' ? `¿Cambiar a ${m.correo} al rol ${nuevo}?` : `¿Revocar el acceso de ${m.correo} a este negocio?`)) return;
+        if (!await confirmar({ titulo: 'Confirmar acción', mensaje: accion === 'rol' ? `¿Cambiar a ${m.correo} al rol ${nuevo}?` : `¿Revocar el acceso de ${m.correo} a este negocio? Ya no podrá operar en este negocio.`, peligro: true })) return;
         nombre = accion === 'rol' ? 'negocio_cambiar_rol_personal' : 'negocio_revocar_personal';
         params = { ...parametros, p_usuario_id: m.usuario_id, ...(accion === 'rol' ? { p_rol: nuevo } : {}) };
       } else return;
@@ -102,6 +103,8 @@ export async function aceptarInvitacionPendiente() {
   if (!tokenPendiente || aceptando) return;
   if (!currentUser?.id) { textoAceptacion('Inicia sesión con el correo invitado para continuar.'); return; }
   aceptando = true;
+  const disparador = document.getElementById('invitacion-continuar');
+  if (disparador) { disparador.disabled = true; disparador.setAttribute('aria-busy', 'true'); }
   const usuario = currentUser.id, generacion = generacionSesion;
   const vigente = () => usuario === currentUser?.id && generacion === generacionSesion;
   const rpc = async nombre => {
@@ -113,7 +116,7 @@ export async function aceptarInvitacionPendiente() {
     textoAceptacion('Consultando invitación…');
     const datos = await rpc('invitacion_consultar');
     if (!vigente()) return;
-    const confirma = window.confirm(`Te invitaron a «${datos.negocio}» como ${datos.rol_negocio === 'admin' ? 'administrador' : 'empleado'} de ese negocio. ¿Aceptar la invitación?`);
+    const confirma = await confirmar({ titulo: 'Confirmar acción', mensaje: `Te invitaron a «${datos.negocio}» como ${datos.rol_negocio === 'admin' ? 'administrador' : 'empleado'} de ese negocio. ¿Aceptar la invitación?`, peligro: true });
     if (!confirma) { textoAceptacion('Invitación pendiente. Puedes continuar o descartarla.'); return; }
     if (!vigente()) return;
     await rpc('invitacion_aceptar');
@@ -125,7 +128,7 @@ export async function aceptarInvitacionPendiente() {
     await resolveUserRole(currentUser);
     window.dispatchEvent(new CustomEvent('autotech:equipo'));
   } catch (error) { if (vigente()) textoAceptacion(mensajeEquipo(error)); }
-  finally { aceptando = false; }
+  finally { aceptando = false; if (disparador) { disparador.disabled = false; disparador.removeAttribute('aria-busy'); disparador.focus?.(); } }
 }
 function prepararAceptacion() {
   if (!tokenPendiente || !aviso()) return;
