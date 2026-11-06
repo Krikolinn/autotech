@@ -332,3 +332,6 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - ACTIVACIÓN CONTACTO (2026-11-05): 20261121 aplicada en producción con control DEMO (teléfono privado solo si
   solicitud y establecimiento son DEMO). Detalle: .claude/tareas/ACTIVACION_CONTACTO_PRODUCCION.md. Datos de prueba:
   SRV #8 cancelada. Siguiente bloqueo recomendado: aviso de privacidad/términos (revisión legal externa).
+- PAQUETE LEGAL Y MÓVIL (2026-11-05): docs/legal/00–11 (borradores para abogado y contador; nada publicado).
+  MOV-1: Codex agotó su cuota a mitad; Claude completó (arneses de prueba, FAB solo en móvil, aria-busy) y validó
+  836/836 y 360–414 px en el navegador. Pendiente: prueba física de tel: (docs/PRUEBA_MOVIL_DISPOSITIVO.md).
