@@ -325,3 +325,7 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   .claude/tareas/ACTIVACION_NOTIFICACIONES_PRODUCCION.md). Bandeja en la app activa; correo y push apagados (filas de
   correo nacen descartadas). Sin Edge Functions desplegadas ni tercer cron. Datos de prueba: pedido DEMO #14
   (Confirmado), SRV #6 y #7. Siguiente: contacto cliente-prestador (docs/CONTACTO_SERVICIO.md, solo diseño).
+- SRV-20261121 CONTACTO (2026-11-05, LOCAL, no aplicada): Codex implementó migración, reversión, UI y pruebas; Claude
+  revisó, corrigió (repintado del sondeo borraba borradores; campo de teléfono ilegible; consulta de prueba) y validó
+  826/826 y vista móvil a 360 px. Pendiente: autorización para aplicar en producción, `tel:` en dispositivo, revisión
+  legal de docs/PRIVACIDAD_CONTACTO_SERVICIO.md. Pendientes del piloto: docs/PILOTO_PENDIENTES.md.
