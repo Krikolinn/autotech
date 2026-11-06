@@ -353,6 +353,8 @@ let avisoErrorEcosistemaMostrado = false;
 /** true si la caché del ecosistema tiene menos de 5 minutos. */
 function cacheEcosistemaVigente() {
   if (!cacheEcosistema) return false;
+  // Los negocios DEMO se filtran al consultar: si el modo demo se conoce o cambia después, la caché ya no vale.
+  if (cacheEcosistema.modoDemo !== (globalThis.window?.AUTOTECH_MODO_DEMO === true)) return false;
   const edad = Date.now() - cacheEcosistema.cargadoEn;
   return edad >= 0 && edad < TTL_CACHE_MS;
 }
@@ -435,7 +437,7 @@ async function consultarEcosistema() {
 
   const error = respuestaSucursales.error ?? respuestaEstablecimientos.error;
   if (!error) {
-    cacheEcosistema = { sucursales, establecimientos, cargadoEn: Date.now() };
+    cacheEcosistema = { sucursales, establecimientos, cargadoEn: Date.now(), modoDemo: globalThis.window?.AUTOTECH_MODO_DEMO === true };
     console.log(`[Ecosistema] ✅ ${sucursales.length} sucursales y ${establecimientos.length} establecimientos cargados`);
     return { ...cacheEcosistema, error: null };
   }

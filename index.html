@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AutoTech Pro - Refacciones Automotrices</title>
+  <title>AutoTech — Refacciones, talleres y auxilio vial</title>
+  <meta name="description" content="Encuentra refacciones, compara precios entre refaccionarias y contacta talleres y servicios de auxilio vial en AUTOTECH.">
   <script src="invitacion-inicial.js"></script>
 
   <!-- Tailwind CSS -->
@@ -63,39 +64,8 @@
     <strong>MODO DEMOSTRACIÓN</strong> · Negocios, productos, precios y reseñas marcados «DEMO» son ficticios. Los pedidos de demostración no se surten ni se cobran.
   </div>
 
-  <!-- ══ CYBER GRID (perspective background) ══ -->
-  <div class="cyber-grid" aria-hidden="true"><div class="cyber-grid__plano"></div></div>
-
-  <!-- ══ NOISE TEXTURE OVERLAY ══ -->
-  <div class="noise-overlay" aria-hidden="true"></div>
-
-  <!-- ══ AMBIENT BACKGROUND ORBS ══ -->
-  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
-    <div class="glow-orb orb-orange w-[600px] h-[600px] -top-40 -left-40" aria-hidden="true"></div>
-    <div class="glow-orb orb-cyan w-[500px] h-[500px] top-1/3 -right-32" aria-hidden="true"></div>
-    <div class="glow-orb orb-amber w-[400px] h-[400px] bottom-0 left-1/3" aria-hidden="true"></div>
-  </div>
-
-  <!-- ══ TOP ANNOUNCEMENT BAR ══ -->
-  <div class="top-bar relative z-10 py-2 px-4 text-center">
-    <div class="flex items-center justify-center gap-6 text-white text-[11px] font-semibold tracking-wide">
-      <span class="flex items-center gap-1.5">
-        <i class="fa-solid fa-truck-fast"></i>
-        Envío cotizado por distancia
-      </span>
-      <span class="hidden sm:flex items-center gap-1.5 opacity-80">·
-        <i class="fa-solid fa-shield-halved ml-1.5"></i>
-        <a href="#garantias" class="underline decoration-white/40 hover:decoration-white">Garantías: ver detalle</a>
-      </span>
-      <span class="hidden md:flex items-center gap-1.5 opacity-80">·
-        <i class="fa-solid fa-life-ring ml-1.5"></i>
-        <a href="#auxilio-vial" class="underline decoration-white/40 hover:decoration-white">Auxilio vial: cotiza grúa y mecánico</a>
-      </span>
-    </div>
-  </div>
-
   <!-- ══ NAVBAR ══ -->
-  <nav class="nav-blur sticky top-0 z-40">
+  <nav class="nav-blur sticky top-0 z-40" aria-label="Navegación principal">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
 
       <!-- Logo -->
@@ -104,29 +74,27 @@
           <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center">
             <i class="fa-solid fa-gears text-white text-lg"></i>
           </div>
-          <span class="absolute -top-0.5 -right-0.5 flex w-3 h-3" aria-hidden="true">
-            <span class="animate-ping absolute inline-flex w-full h-full rounded-full bg-green-400 opacity-75"></span>
-            <span class="relative inline-flex w-3 h-3 bg-green-400 rounded-full border-2 border-[#080a0f]"></span>
-          </span>
         </div>
         <div>
           <div class="text-xl font-black tracking-tight text-white">
             AUTO<span class="gradient-text">TECH</span>
           </div>
-          <div class="text-[9px] font-semibold text-zinc-500 tracking-widest uppercase -mt-0.5">Pro Parts System</div>
+
         </div>
       </div>
 
-      <!-- Nav Links -->
-      <div class="hidden md:flex items-center gap-1 text-xs font-semibold text-zinc-400">
-        <a href="#catalogo" class="nav-link px-3 py-2 rounded-xl">Catálogo</a>
-        <a href="#marcas" class="nav-link px-3 py-2 rounded-xl">Marcas</a>
-        <a href="#garantias" class="nav-link px-3 py-2 rounded-xl">Garantías</a>
-        <a href="#auxilio-vial" id="nav-link-auxilio" onclick="event.preventDefault(); window.LogisticsModule.irAAuxilioVial()" class="nav-link px-3 py-2 rounded-xl">🛟 Auxilio Vial</a>
-        <button type="button" id="btn-nav-mapa" onclick="window.LogisticsModule.abrirMapaEcosistema()" class="nav-link px-3 py-2 rounded-xl" aria-haspopup="dialog" aria-controls="ecosystem-map-modal">🗺️ Mapa en Vivo</button>
-        <a href="#contacto" class="nav-link px-3 py-2 rounded-xl">Contacto</a>
+      <button type="button" id="inicio-menu" class="at-btn" aria-controls="inicio-rutas" aria-expanded="false">Menú</button>
+      <div id="inicio-rutas" class="inicio-rutas" aria-label="Menú de secciones" tabindex="-1">
+        <button type="button" id="inicio-menu-cerrar" class="at-btn">Cerrar menú</button>
+        <a href="#catalogo" class="at-btn">Refacciones</a>
+        <a href="#servicios" class="at-btn">Servicios</a>
+        <a href="#auxilio-vial" id="nav-link-auxilio" class="at-btn inicio-urgencia">Auxilio vial</a>
+        <a href="#negocios" class="at-btn">Negocios</a>
       </div>
-
+      <div class="inicio-visitante">
+        <button type="button" class="at-btn" aria-label="Carrito" onclick="window.CartModule.toggleCart()"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i></button>
+        <button type="button" class="at-btn" aria-label="Avisos" onclick="window.AuthModule.toggleAuthModal('login')"><i class="fa-solid fa-bell" aria-hidden="true"></i></button>
+      </div>
       <!-- Auth Controls -->
       <div id="auth-controls" class="flex items-center gap-2">
         <button onclick="window.AuthModule.toggleAuthModal('login')"
@@ -137,17 +105,34 @@
         </button>
       </div>
     </div>
-    <!-- Navegación en móvil: los enlaces de escritorio están ocultos por debajo de md -->
-    <div class="md:hidden nav-movil" role="navigation" aria-label="Secciones de la página">
-      <a href="#catalogo" class="nav-movil__enlace">Catálogo</a>
-      <a href="#marcas" class="nav-movil__enlace">Marcas</a>
-      <a href="#garantias" class="nav-movil__enlace">Garantías</a>
-      <a href="#auxilio-vial" class="nav-movil__enlace">🛟 Auxilio Vial</a>
-      <button type="button" class="nav-movil__enlace" onclick="window.LogisticsModule.abrirMapaEcosistema()" aria-haspopup="dialog" aria-controls="ecosystem-map-modal">🗺️ Mapa en Vivo</button>
-      <a href="#contacto" class="nav-movil__enlace">Contacto</a>
+  <!-- ══ EMPLOYEE ADMIN BAR ══ -->
+  <section id="admin-panel" class="hidden relative z-10 border-b border-amber-500/20 px-4 py-3" style="background:rgba(245,158,11,0.05);">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-2 h-2 bg-emerald-400 rounded-full pulse-glow"></div>
+        <span class="text-xs font-semibold text-zinc-300">
+          Panel Empleado:
+          <span id="admin-user-display" class="text-amber-400 font-mono font-bold ml-1"></span>
+        </span>
+        <span class="badge badge-amber">Empleado</span>
+      </div>
+      <div class="flex items-center gap-3 flex-wrap">
+        <button onclick="document.getElementById('erp-modal').classList.remove('hidden'); window.ERPModule?.registrarAperturaERP()"
+          class="btn-primary flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
+          <i class="fa-solid fa-chart-line"></i>
+          Gestionar Inventario (ERP) <span id="avisos-badge-erp" class="avisos-badge" hidden></span>
+        </button>
+        <button onclick="toggleNuevoModal()"
+          class="btn-green flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
+          <i class="fa-solid fa-plus"></i>
+          Dar de Alta Nueva Refacción
+        </button>
+      </div>
     </div>
+  </section>
   </nav>
 
+  <main id="inicio">
   <!-- ══ HERO / COMMAND CENTER ══ -->
   <header class="hero-bg relative z-10 pt-14 pb-10 px-4 border-b border-white/5">
     <div class="max-w-5xl mx-auto">
@@ -156,26 +141,79 @@
       <div class="text-center mb-10">
         <div class="inline-flex items-center gap-2 badge badge-orange mb-5">
           <span class="relative flex w-1.5 h-1.5" aria-hidden="true">
-            <span class="animate-ping absolute inline-flex w-full h-full rounded-full bg-orange-400 opacity-75"></span>
             <span class="relative inline-flex w-1.5 h-1.5 bg-orange-400 rounded-full"></span>
           </span>
-          Catálogo de refacciones
+          Refacciones · Talleres · Auxilio vial
         </div>
-        <h1 class="text-4xl md:text-6xl font-black text-white tracking-tight leading-none mb-4">
-          Catálogo de<br>
-          <span class="text-shine">Autopartes Pro</span>
-        </h1>
-        <p class="text-zinc-400 text-base md:text-lg font-medium max-w-xl mx-auto leading-relaxed">
-          Encuentra la refacción exacta para tu vehículo. Precios y existencias publicados por cada refaccionaria.
-        </p>
-
-        <!-- Floating badges (#hero-badge-red: fallback text without a number until the ecosystem loads) -->
-        <ul class="hero-badges" aria-label="Servicios de AutoTech Pro">
-          <li class="hero-badge"><span aria-hidden="true">⚡</span> <span class="hero-badge__texto">Grúa y servicio móvil cotizados por distancia</span></li>
-          <li id="hero-badge-red" class="hero-badge"><span aria-hidden="true">🏭</span> <span class="hero-badge__texto">Negocios en el mapa</span></li>
-          <li class="hero-badge"><span aria-hidden="true">🤖</span> <span class="hero-badge__texto">Asesor IA orientativo</span></li>
-        </ul>
+        <h1 class="inicio-titulo">Todo para tu vehículo, en un solo lugar</h1>
+        <p class="inicio-subtitulo">Encuentra refacciones, compara precios entre refaccionarias y contacta talleres y servicios de auxilio vial.</p>
+        <form id="inicio-busqueda" class="inicio-busqueda" role="search">
+          <label for="inicio-buscar" class="sr-only">Buscar refacciones</label>
+          <input id="inicio-buscar" type="search" placeholder="Nombre o número de parte" class="search-input">
+          <button class="at-btn at-btn-primary" type="submit">Buscar</button>
+        </form>
+        <div class="inicio-accesos">
+          <a class="at-btn at-btn-primary" href="#catalogo">Buscar refacciones</a>
+          <a class="at-btn" href="#servicios">Talleres y servicios</a>
+          <a class="at-btn inicio-urgencia" href="#auxilio-vial">Auxilio vial</a>
+        </div>
+        <p class="at-field-help">Precios y existencias publicados por cada refaccionaria.</p>
+        <button type="button" id="hero-badge-red" class="inicio-red enlace-boton" onclick="window.LogisticsModule?.abrirMapaEcosistema()"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> <span class="hero-badge__texto">Ver negocios en el mapa</span></button>
       </div>
+
+      <!-- Stats Row: real figures only. The visible number is aria-hidden; animarContador (ui-motion.js)
+           writes the final value to its #{id}-sr sibling before animating.
+           #stat-productos / #stat-marcas: animated by app.js once the catalog loads (shimmer until then).
+           #stat-red: live-network indicator without a number until the ecosystem count is available. -->
+      <div class="inicio-estadisticas" hidden>
+        <div class="stat-card rounded-2xl p-4 text-center">
+          <div id="stat-productos" class="stat-valor text-2xl font-black gradient-text" aria-hidden="true"><span class="skeleton-bloque stat-esqueleto"></span></div>
+          <span id="stat-productos-sr" class="sr-only">Cargando</span>
+          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Refacciones</div>
+        </div>
+        <div class="stat-card rounded-2xl p-4 text-center">
+          <div id="stat-marcas" class="stat-valor text-2xl font-black gradient-text-blue" aria-hidden="true"><span class="skeleton-bloque stat-esqueleto"></span></div>
+          <span id="stat-marcas-sr" class="sr-only">Cargando</span>
+          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Marcas de vehículo</div>
+        </div>
+        <div class="stat-card rounded-2xl p-4 text-center">
+          <div id="stat-red" class="stat-valor text-2xl font-black gradient-text-green" aria-hidden="true"><i class="fa-solid fa-tower-broadcast stat-indicador"></i></div>
+          <span id="stat-red-sr" class="sr-only">Negocios en el mapa.</span>
+          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Puntos en el mapa</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="servicios-proveedor-modal" role="dialog" aria-modal="true" aria-labelledby="servicios-proveedor-titulo"
+    class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+    <div class="modal-panel rounded-3xl w-full max-w-3xl relative shadow-2xl p-6 my-8">
+      <div class="servicios-acciones"><h2 id="servicios-proveedor-titulo" class="text-xl font-bold">Panel del prestador</h2>
+        <button id="servicios-proveedor-cerrar" type="button" class="btn-secondary px-3 py-2 rounded-xl">Cerrar</button></div>
+      <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
+      <label for="servicios-establecimiento">Establecimiento</label>
+      <select id="servicios-establecimiento" class="search-input w-full px-3 py-2 rounded-xl"></select>
+      <div id="servicios-preparacion" aria-live="polite"></div>
+      <section id="servicios-equipo" aria-label="Equipo del establecimiento" aria-live="polite"></section>
+      <form id="servicios-disponibilidad" class="servicios-formulario" data-servicios-operacion>
+        <label for="servicios-disponible">Declarar disponibilidad</label>
+        <select id="servicios-disponible" class="search-input px-3 py-2 rounded-xl"><option value="disponible">Disponible</option><option value="no_disponible">No disponible</option></select>
+        <label for="servicios-horas">Vigencia en horas</label>
+        <select id="servicios-horas" class="search-input px-3 py-2 rounded-xl"><option value="0.5">0.5</option><option value="1" selected>1</option><option value="2">2</option><option value="4">4</option></select>
+        <button type="submit" class="btn-primary px-3 py-2 rounded-xl">Declarar disponibilidad</button>
+      </form>
+      <button id="servicios-bandeja-actualizar" type="button" class="btn-secondary px-3 py-2 rounded-xl" data-servicios-operacion>Actualizar bandeja</button>
+      <p id="servicios-proveedor-resultado" aria-live="polite"></p>
+      <div id="servicios-bandeja" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div class="at-toolbar px-4 py-3" aria-label="Acciones del administrador"><button id="privacidad-operador-acceso" type="button" class="btn-secondary px-4 py-2 rounded-xl" hidden>Atención ARCO · ERP</button><button id="operaciones-acceso" type="button" class="hidden btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.abrirAltasOperacionesERP()">Altas comerciales · Operaciones</button></div>
+
+
+  <!-- ══ MAIN CATALOG ══ -->
+<section class="inicio-seccion" aria-labelledby="inicio-categorias"><h2 id="inicio-categorias">Busca por categoría</h2><div class="inicio-categorias"><a href="#catalogo" class="at-card" onclick="seleccionarCategoria(1)"><i class="fa-solid fa-compact-disc" aria-hidden="true"></i><span>Frenos</span></a><a href="#catalogo" class="at-card" onclick="seleccionarCategoria(2)"><i class="fa-solid fa-arrows-up-down" aria-hidden="true"></i><span>Suspensión</span></a><a href="#catalogo" class="at-card" onclick="seleccionarCategoria(3)"><i class="fa-solid fa-fire" aria-hidden="true"></i><span>Motor</span></a><a href="#catalogo" class="at-card" onclick="seleccionarCategoria(4)"><i class="fa-solid fa-bolt" aria-hidden="true"></i><span>Eléctrico</span></a><a href="#catalogo" class="at-card" onclick="seleccionarCategoria(5)"><i class="fa-solid fa-gas-pump" aria-hidden="true"></i><span>Combustible</span></a></div></section>
+  <section id="catalogo" tabindex="-1" class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-10 flex-1 w-full" aria-label="Catálogo de refacciones">
 
       <!-- Search Panel -->
       <div class="glass-card-strong rounded-3xl p-5 shadow-glass">
@@ -187,17 +225,18 @@
             type="text"
             id="search-input" aria-label="Buscar refacciones por nombre, número de parte o vehículo"
             oninput="ejecutarFiltros()"
-            placeholder="Buscar refacción, número de parte, vehículo compatible..."
+            placeholder="Buscar refacción, número de parte o vehículo indicado por el vendedor"
             class="search-input w-full pl-11 pr-4 py-3.5 rounded-2xl text-sm font-medium"
           >
         </div>
 
+        <details id="catalogo-filtros" class="catalogo-filtros"><summary id="catalogo-filtros-titulo" class="at-btn">Filtros (0)</summary><div class="catalogo-filtros-contenido">
         <!-- Filters -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
           <div class="input-wrapper">
             <i class="fa-solid fa-car input-icon text-orange-500/70"></i>
-            <select id="filtro-auto" aria-label="Filtrar por vehículo" onchange="ejecutarFiltros()" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm font-semibold cursor-pointer">
-              <option value="todos"       class="bg-zinc-900">Todos los Vehículos</option>
+            <select id="filtro-auto" aria-label="Vehículo indicado por el vendedor" onchange="ejecutarFiltros()" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm font-semibold cursor-pointer">
+              <option value="todos"       class="bg-zinc-900">Vehículo indicado por el vendedor: todos</option>
               <option value="Nissan"      class="bg-zinc-900">Nissan Versa</option>
               <option value="Chevrolet"   class="bg-zinc-900">Chevrolet Aveo</option>
               <option value="Volkswagen"  class="bg-zinc-900">Volkswagen Jetta</option>
@@ -221,13 +260,13 @@
         <!-- Logistics optimization bar (tarea 3.4) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
           <div class="input-wrapper">
-            <label for="filtro-optimizacion" class="input-label block mb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Optimizar entrega</label>
+            <label for="filtro-optimizacion" class="input-label block mb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Ordenar por</label>
             <i class="fa-solid fa-bolt input-icon text-orange-500/70" style="top:auto;bottom:0.9rem;"></i>
             <select id="filtro-optimizacion" onchange="window.cambiarEstrategiaCatalogo(this.value)" class="select-control w-full pl-10 pr-8 py-3 rounded-xl text-sm font-semibold cursor-pointer">
               <option value="barato"  class="bg-zinc-900">💰 Más Barato Total (Pieza + Envío)</option>
-              <option value="rapida"  class="bg-zinc-900">📍 Refaccionaria más cercana (envío Express)</option>
+              <option value="rapida"  class="bg-zinc-900">📍 Refaccionaria más cercana</option>
               <option value="recoger" class="bg-zinc-900">🏪 Recoger en Mostrador ($0 Envío)</option>
-            </select>
+            <option value="precio-asc">Precio: menor a mayor</option><option value="precio-desc">Precio: mayor a menor</option><option value="nombre">Nombre</option></select>
           </div>
           <div class="input-wrapper">
             <label for="selector-origen" class="input-label block mb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Calcular desde</label>
@@ -283,6 +322,7 @@
           </span>
         </div>
 
+        </div></details>
         <!-- Category Pills -->
         <div class="flex flex-wrap gap-2">
           <button onclick="seleccionarCategoria('todas')" class="cat-pill active px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5" data-cat="todas">
@@ -305,178 +345,6 @@
           </button>
         </div>
       </div>
-
-      <!-- Stats Row: real figures only. The visible number is aria-hidden; animarContador (ui-motion.js)
-           writes the final value to its #{id}-sr sibling before animating.
-           #stat-productos / #stat-marcas: animated by app.js once the catalog loads (shimmer until then).
-           #stat-red: live-network indicator without a number until the ecosystem count is available. -->
-      <div class="grid grid-cols-3 gap-3 mt-5">
-        <div class="stat-card rounded-2xl p-4 text-center">
-          <div id="stat-productos" class="stat-valor text-2xl font-black gradient-text" aria-hidden="true"><span class="skeleton-bloque stat-esqueleto"></span></div>
-          <span id="stat-productos-sr" class="sr-only">Cargando</span>
-          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Refacciones</div>
-        </div>
-        <div class="stat-card rounded-2xl p-4 text-center">
-          <div id="stat-marcas" class="stat-valor text-2xl font-black gradient-text-blue" aria-hidden="true"><span class="skeleton-bloque stat-esqueleto"></span></div>
-          <span id="stat-marcas-sr" class="sr-only">Cargando</span>
-          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Marcas de vehículo</div>
-        </div>
-        <div class="stat-card rounded-2xl p-4 text-center">
-          <div id="stat-red" class="stat-valor text-2xl font-black gradient-text-green" aria-hidden="true"><i class="fa-solid fa-tower-broadcast stat-indicador"></i></div>
-          <span id="stat-red-sr" class="sr-only">Negocios en el mapa.</span>
-          <div class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-0.5">Puntos en el mapa</div>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <!-- ══ AUXILIO VIAL: LOS 3 CAMINOS DEL CONDUCTOR VARADO ══ -->
-  <section id="auxilio-vial" class="auxilio-vial relative z-10 px-4 py-10" aria-labelledby="auxilio-vial-titulo"><aside class="text-xs my-3"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
-    <div class="max-w-7xl mx-auto">
-      <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
-        <div>
-          <span class="badge badge-orange mb-3 inline-flex items-center gap-2"><span class="w-1.5 h-1.5 bg-orange-400 rounded-full animate-ping"></span> Auxilio Vial</span>
-          <h2 id="auxilio-vial-titulo" tabindex="-1" class="text-2xl md:text-3xl font-black text-white">¿Se te quedó el carro? Elige tu camino</h2>
-          <p class="text-zinc-400 text-sm mt-1">Pide cotizaciones a prestadores cercanos: cada uno declara su precio, alcance y tiempo estimado.</p>
-          <p id="auxilio-ubicacion-texto" class="text-[11px] font-semibold text-zinc-400 mt-2" aria-live="polite"></p>
-        </div>
-        <button type="button" onclick="window.LogisticsModule.abrirMapaEcosistema()" class="btn-secondary px-4 py-2.5 rounded-xl text-xs font-bold text-zinc-200 flex items-center gap-2 self-start">
-          🗺️ Ver talleres, vulcanizadoras y grúas en el mapa
-        </button>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <article class="camino-card">
-          <button type="button" id="btn-camino-1" class="camino-card__boton" aria-expanded="false" aria-controls="camino-1-panel" onclick="window.LogisticsModule.seleccionarCamino(1)">
-            <span class="camino-card__emoji" aria-hidden="true">🩺</span>
-            <span class="camino-card__titulo">No sé qué falla tiene mi carro</span>
-            <span class="camino-card__sub">Diagnóstico Mecánico Móvil con escáner hasta donde estás</span>
-          </button>
-          <div id="camino-1-panel" class="camino-card__panel hidden">
-            <div id="camino-1-resultados" class="space-y-2" aria-live="polite"></div>
-          </div>
-        </article>
-
-        <article class="camino-card">
-          <button type="button" id="btn-camino-2" class="camino-card__boton" aria-expanded="false" aria-controls="camino-2-panel" onclick="window.LogisticsModule.seleccionarCamino(2)">
-            <span class="camino-card__emoji" aria-hidden="true">🛻</span>
-            <span class="camino-card__titulo">Paquete Completo</span>
-            <span class="camino-card__sub">Grúa al Taller + tus refacciones enviadas al mismo Taller</span>
-          </button>
-          <div id="camino-2-panel" class="camino-card__panel hidden">
-            <div id="camino-2-resultados" class="space-y-2" aria-live="polite"></div>
-          </div>
-        </article>
-
-        <article class="camino-card">
-          <button type="button" id="btn-camino-3" class="camino-card__boton" aria-expanded="false" aria-controls="camino-3-panel" onclick="window.LogisticsModule.seleccionarCamino(3)">
-            <span class="camino-card__emoji" aria-hidden="true">🏠</span>
-            <span class="camino-card__titulo">Presupuesto Limitado</span>
-            <span class="camino-card__sub">Solo Grúa a mi Casa: banderazo + km, sin comprar piezas</span>
-          </button>
-          <div id="camino-3-panel" class="camino-card__panel hidden">
-            <label class="camino-label" for="camino-3-destino">Destino de la grúa</label>
-            <select id="camino-3-destino" class="select-control w-full px-3 py-2 rounded-lg text-xs mb-2" onchange="window.LogisticsModule.cotizarDestinoCamino3(this.value)">
-              <option value="mapa">🗺️ Elegir un punto en el mapa</option>
-            </select>
-            <div id="camino-3-resultados" class="space-y-2" aria-live="polite"></div>
-          </div>
-        </article>
-      </div>
-
-      <section id="servicios-cliente" class="servicios-bloque mt-6" aria-labelledby="servicios-titulo">
-        <h2 id="servicios-titulo" class="text-xl font-bold">Pide ayuda a un prestador</h2>
-        <p>El prestador declara el alcance y precio. Para trabajos que no sean aptos en vía, solicita grúa o traslado a taller.</p>
-        <button id="servicios-asesor" type="button" class="btn-secondary px-3 py-2 rounded-xl mt-3">¿No sabes qué servicio pedir? Pregunta al Asesor IA</button>
-        <p id="servicios-aviso" aria-live="polite">Inicia sesión para pedir ayuda</p>
-        <form id="servicios-solicitud-form" class="servicios-formulario" data-servicios-operacion hidden>
-          <label for="servicios-seguro">¿Estás en un lugar seguro?</label>
-          <select id="servicios-seguro" name="seguro" class="search-input px-3 py-2 rounded-xl" required>
-            <option value="">Elige una respuesta</option><option value="si">Sí</option><option value="no">No</option>
-          </select>
-          <label><input id="servicios-via" name="via" type="checkbox"> ¿Estás en vía rápida o carril de circulación?</label>
-          <div id="servicios-seguridad" hidden>
-            <div id="servicios-seguridad-aviso"></div>
-            <label><input id="servicios-emergencia" name="emergencia" type="checkbox"> Ya estoy a salvo o ya pedí ayuda</label>
-          </div>
-          <label for="servicios-categoria">Categoría</label>
-          <select id="servicios-categoria" name="categoria" class="search-input px-3 py-2 rounded-xl" required><option value="">Cargando categorías…</option></select>
-          <p id="servicios-categoria-aviso" aria-live="polite"></p>
-          <label for="servicios-descripcion">Descripción (no incluyas datos personales)</label>
-          <textarea id="servicios-descripcion" name="descripcion" class="search-input px-3 py-2 rounded-xl" minlength="3" maxlength="1000" required></textarea>
-          <label for="servicios-referencia">Referencia de ubicación (opcional)</label>
-          <input id="servicios-referencia" name="referencia" type="text" class="search-input px-3 py-2 rounded-xl" maxlength="300">
-          <label><input id="servicios-consentimiento" name="consentimiento" type="checkbox" required> Autorizo compartir mi ubicación precisa solo con el prestador cuya oferta yo acepte</label>
-          <div id="servicios-ubicacion-opciones" hidden>
-            <p>Confirma tu ubicación antes de volver a enviar la solicitud.</p>
-            <div class="servicios-acciones"><button id="servicios-gps" type="button" class="btn-secondary px-3 py-2 rounded-xl">Usar mi GPS</button>
-            <button id="servicios-mapa" type="button" class="btn-secondary px-3 py-2 rounded-xl">Elegir en el mapa</button></div>
-          </div>
-          <button id="servicios-enviar" type="submit" class="btn-primary px-3 py-2 rounded-xl" disabled>Enviar</button>
-        </form>
-        <p id="servicios-resultado" aria-live="polite"></p>
-        <div class="servicios-acciones mt-4"><h3 class="font-bold">Mis solicitudes</h3>
-          <button id="servicios-actualizar" type="button" class="btn-secondary px-3 py-2 rounded-xl" data-servicios-operacion hidden>Actualizar</button>
-          <button id="servicios-panel" type="button" class="btn-secondary px-3 py-2 rounded-xl" aria-haspopup="dialog" aria-controls="servicios-proveedor-modal" data-servicios-operacion hidden>Panel del prestador <span id="avisos-badge-prestador" class="avisos-badge" hidden></span></button>
-        </div>
-        <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
-        <div id="servicios-mis-solicitudes" aria-live="polite"></div>
-      </section>
-    </div>
-  </section>
-
-  <div id="servicios-proveedor-modal" role="dialog" aria-modal="true" aria-labelledby="servicios-proveedor-titulo"
-    class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
-    <div class="modal-panel rounded-3xl w-full max-w-3xl relative shadow-2xl p-6 my-8">
-      <div class="servicios-acciones"><h2 id="servicios-proveedor-titulo" class="text-xl font-bold">Panel del prestador</h2>
-        <button id="servicios-proveedor-cerrar" type="button" class="btn-secondary px-3 py-2 rounded-xl">Cerrar</button></div>
-      <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
-      <label for="servicios-establecimiento">Establecimiento</label>
-      <select id="servicios-establecimiento" class="search-input w-full px-3 py-2 rounded-xl"></select>
-      <div id="servicios-preparacion" aria-live="polite"></div>
-      <section id="servicios-equipo" aria-label="Equipo del establecimiento" aria-live="polite"></section>
-      <form id="servicios-disponibilidad" class="servicios-formulario" data-servicios-operacion>
-        <label for="servicios-disponible">Declarar disponibilidad</label>
-        <select id="servicios-disponible" class="search-input px-3 py-2 rounded-xl"><option value="disponible">Disponible</option><option value="no_disponible">No disponible</option></select>
-        <label for="servicios-horas">Vigencia en horas</label>
-        <select id="servicios-horas" class="search-input px-3 py-2 rounded-xl"><option value="0.5">0.5</option><option value="1" selected>1</option><option value="2">2</option><option value="4">4</option></select>
-        <button type="submit" class="btn-primary px-3 py-2 rounded-xl">Declarar disponibilidad</button>
-      </form>
-      <button id="servicios-bandeja-actualizar" type="button" class="btn-secondary px-3 py-2 rounded-xl" data-servicios-operacion>Actualizar bandeja</button>
-      <p id="servicios-proveedor-resultado" aria-live="polite"></p>
-      <div id="servicios-bandeja" aria-live="polite"></div>
-    </div>
-  </div>
-
-  <div class="at-toolbar px-4 py-3" aria-label="Acciones del administrador"><button id="privacidad-operador-acceso" type="button" class="btn-secondary px-4 py-2 rounded-xl" hidden>Atención ARCO · ERP</button><button id="operaciones-acceso" type="button" class="hidden btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.abrirAltasOperacionesERP()">Altas comerciales · Operaciones</button></div>
-  <!-- ══ EMPLOYEE ADMIN BAR ══ -->
-  <section id="admin-panel" class="hidden relative z-10 border-b border-amber-500/20 px-4 py-3" style="background:rgba(245,158,11,0.05);">
-    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-2 h-2 bg-emerald-400 rounded-full pulse-glow"></div>
-        <span class="text-xs font-semibold text-zinc-300">
-          Panel Empleado:
-          <span id="admin-user-display" class="text-amber-400 font-mono font-bold ml-1"></span>
-        </span>
-        <span class="badge badge-amber">Empleado</span>
-      </div>
-      <div class="flex items-center gap-3 flex-wrap">
-        <button onclick="document.getElementById('erp-modal').classList.remove('hidden'); window.ERPModule?.registrarAperturaERP()"
-          class="btn-primary flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
-          <i class="fa-solid fa-chart-line"></i>
-          Gestionar Inventario (ERP) <span id="avisos-badge-erp" class="avisos-badge" hidden></span>
-        </button>
-        <button onclick="toggleNuevoModal()"
-          class="btn-green flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white">
-          <i class="fa-solid fa-plus"></i>
-          Dar de Alta Nueva Refacción
-        </button>
-      </div>
-    </div>
-  </section>
-
-  <!-- ══ MAIN CATALOG ══ -->
-  <main id="catalogo" tabindex="-1" class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-10 flex-1 w-full" aria-label="Catálogo de refacciones">
 
     <!-- Section Header -->
     <div class="flex justify-between items-center mb-8">
@@ -581,8 +449,116 @@
     <!-- Product Grid -->
     <div id="grid-productos" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 hidden"></div>
 
-  </main>
+  </section>
 
+  <section id="servicios" class="inicio-seccion" aria-labelledby="inicio-servicios-titulo">
+    <h2 id="inicio-servicios-titulo">Servicios y negocios cercanos</h2>
+    <p>La ubicación es opcional. Puedes explorar el catálogo y contactar servicios desde el mapa.</p>
+    <div class="inicio-accesos">
+      <button class="at-btn" type="button" onclick="window.usarMiGPS()">Usar mi ubicación</button>
+      <button class="at-btn" type="button" onclick="window.LogisticsModule.iniciarUbicacionManual()">Elegir en el mapa</button>
+      <button id="btn-nav-mapa" class="at-btn" type="button" onclick="window.LogisticsModule.abrirMapaEcosistema()">Mapa en vivo</button>
+    </div>
+    <div id="inicio-cercanos" class="inicio-rejilla" aria-live="polite"><p class="at-empty">Sin ubicación: explora los negocios en el mapa.</p></div>
+  </section>
+  <!-- ══ AUXILIO VIAL: LOS 3 CAMINOS DEL CONDUCTOR VARADO ══ -->
+  <section id="auxilio-vial" class="auxilio-vial relative z-10 px-4 py-10" aria-labelledby="auxilio-vial-titulo"><aside class="text-xs my-3"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
+    <div class="max-w-7xl mx-auto">
+      <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
+        <div>
+          <span class="badge badge-orange mb-3 inline-flex items-center gap-2"><span class="w-1.5 h-1.5 bg-orange-400 rounded-full animate-ping"></span> Auxilio Vial</span>
+          <h2 id="auxilio-vial-titulo" tabindex="-1" class="text-2xl md:text-3xl font-black text-white">¿Se te quedó el carro? Elige tu camino</h2>
+          <p class="text-zinc-400 text-sm mt-1">Pide cotizaciones a prestadores cercanos: cada uno declara su precio, alcance y tiempo estimado.</p>
+          <p id="auxilio-ubicacion-texto" class="text-[11px] font-semibold text-zinc-400 mt-2" aria-live="polite"></p>
+        </div>
+        <button type="button" onclick="window.LogisticsModule.abrirMapaEcosistema()" class="btn-secondary px-4 py-2.5 rounded-xl text-xs font-bold text-zinc-200 flex items-center gap-2 self-start">
+          🗺️ Ver talleres, vulcanizadoras y grúas en el mapa
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <article class="camino-card at-card">
+          <button type="button" id="btn-camino-1" class="camino-card__boton" aria-expanded="false" aria-controls="camino-1-panel" onclick="window.LogisticsModule.seleccionarCamino(1)">
+            <span class="camino-card__emoji" aria-hidden="true">🩺</span>
+            <span class="camino-card__titulo">No sé qué falla tiene mi carro</span>
+            <span class="camino-card__sub">Diagnóstico Mecánico Móvil con escáner hasta donde estás</span>
+          </button>
+          <div id="camino-1-panel" class="camino-card__panel hidden">
+            <div id="camino-1-resultados" class="space-y-2" aria-live="polite"></div>
+          </div>
+        </article>
+
+        <article class="camino-card at-card">
+          <button type="button" id="btn-camino-2" class="camino-card__boton" aria-expanded="false" aria-controls="camino-2-panel" onclick="window.LogisticsModule.seleccionarCamino(2)">
+            <span class="camino-card__emoji" aria-hidden="true">🛻</span>
+            <span class="camino-card__titulo">Paquete Completo</span>
+            <span class="camino-card__sub">Grúa al Taller + tus refacciones enviadas al mismo Taller</span>
+          </button>
+          <div id="camino-2-panel" class="camino-card__panel hidden">
+            <div id="camino-2-resultados" class="space-y-2" aria-live="polite"></div>
+          </div>
+        </article>
+
+        <article class="camino-card at-card">
+          <button type="button" id="btn-camino-3" class="camino-card__boton" aria-expanded="false" aria-controls="camino-3-panel" onclick="window.LogisticsModule.seleccionarCamino(3)">
+            <span class="camino-card__emoji" aria-hidden="true">🏠</span>
+            <span class="camino-card__titulo">Presupuesto Limitado</span>
+            <span class="camino-card__sub">Solo Grúa a mi Casa: banderazo + km, sin comprar piezas</span>
+          </button>
+          <div id="camino-3-panel" class="camino-card__panel hidden">
+            <label class="camino-label" for="camino-3-destino">Destino de la grúa</label>
+            <select id="camino-3-destino" class="select-control w-full px-3 py-2 rounded-lg text-xs mb-2" onchange="window.LogisticsModule.cotizarDestinoCamino3(this.value)">
+              <option value="mapa">🗺️ Elegir un punto en el mapa</option>
+            </select>
+            <div id="camino-3-resultados" class="space-y-2" aria-live="polite"></div>
+          </div>
+        </article>
+      </div>
+
+      <section id="servicios-cliente" class="servicios-bloque mt-6" aria-labelledby="servicios-titulo">
+        <h2 id="servicios-titulo" class="text-xl font-bold">Pide ayuda a un prestador</h2>
+        <p>El prestador declara el alcance y precio. Para trabajos que no sean aptos en vía, solicita grúa o traslado a taller.</p>
+        <button id="servicios-asesor" type="button" class="btn-secondary px-3 py-2 rounded-xl mt-3">¿No sabes qué servicio pedir? Pregunta al Asesor IA</button>
+        <p id="servicios-aviso" aria-live="polite">Inicia sesión para pedir ayuda</p>
+        <form id="servicios-solicitud-form" class="servicios-formulario" data-servicios-operacion hidden>
+          <label for="servicios-seguro">¿Estás en un lugar seguro?</label>
+          <select id="servicios-seguro" name="seguro" class="search-input px-3 py-2 rounded-xl" required>
+            <option value="">Elige una respuesta</option><option value="si">Sí</option><option value="no">No</option>
+          </select>
+          <label><input id="servicios-via" name="via" type="checkbox"> ¿Estás en vía rápida o carril de circulación?</label>
+          <div id="servicios-seguridad" hidden>
+            <div id="servicios-seguridad-aviso"></div>
+            <label><input id="servicios-emergencia" name="emergencia" type="checkbox"> Ya estoy a salvo o ya pedí ayuda</label>
+          </div>
+          <label for="servicios-categoria">Categoría</label>
+          <select id="servicios-categoria" name="categoria" class="search-input px-3 py-2 rounded-xl" required><option value="">Cargando categorías…</option></select>
+          <p id="servicios-categoria-aviso" aria-live="polite"></p>
+          <label for="servicios-descripcion">Descripción (no incluyas datos personales)</label>
+          <textarea id="servicios-descripcion" name="descripcion" class="search-input px-3 py-2 rounded-xl" minlength="3" maxlength="1000" required></textarea>
+          <label for="servicios-referencia">Referencia de ubicación (opcional)</label>
+          <input id="servicios-referencia" name="referencia" type="text" class="search-input px-3 py-2 rounded-xl" maxlength="300">
+          <label><input id="servicios-consentimiento" name="consentimiento" type="checkbox" required> Autorizo compartir mi ubicación precisa solo con el prestador cuya oferta yo acepte</label>
+          <div id="servicios-ubicacion-opciones" hidden>
+            <p>Confirma tu ubicación antes de volver a enviar la solicitud.</p>
+            <div class="servicios-acciones"><button id="servicios-gps" type="button" class="btn-secondary px-3 py-2 rounded-xl">Usar mi GPS</button>
+            <button id="servicios-mapa" type="button" class="btn-secondary px-3 py-2 rounded-xl">Elegir en el mapa</button></div>
+          </div>
+          <button id="servicios-enviar" type="submit" class="btn-primary px-3 py-2 rounded-xl" disabled>Enviar</button>
+        </form>
+        <p id="servicios-resultado" aria-live="polite"></p>
+        <div class="servicios-acciones mt-4"><h3 class="font-bold">Mis solicitudes</h3>
+          <button id="servicios-actualizar" type="button" class="btn-secondary px-3 py-2 rounded-xl" data-servicios-operacion hidden>Actualizar</button>
+          <button id="servicios-panel" type="button" class="btn-secondary px-3 py-2 rounded-xl" aria-haspopup="dialog" aria-controls="servicios-proveedor-modal" data-servicios-operacion hidden>Panel del prestador <span id="avisos-badge-prestador" class="avisos-badge" hidden></span></button>
+        </div>
+        <p class="avisos-alcance">Los avisos llegan mientras AutoTech está abierto en esta pestaña. Con la pestaña cerrada no recibirás avisos.</p>
+        <div id="servicios-mis-solicitudes" aria-live="polite"></div>
+      </section>
+    </div>
+  </section>
+  <section class="inicio-seccion" aria-labelledby="como-funciona"><h2 id="como-funciona">Cómo funciona</h2>
+    <ol class="inicio-rejilla"><li class="at-card"><h3>1. Busca y compara</h3><p>Consulta precios con IVA y existencias reportadas por cada tienda.</p></li><li class="at-card"><h3>2. Reserva y recoge o recibe</h3><p>El pago se acuerda con el negocio. Revisa las opciones disponibles al confirmar el pedido.</p></li><li class="at-card"><h3>3. Pide auxilio y elige una oferta</h3><p>Solicita cotizaciones y revisa el alcance con el prestador.</p></li></ol>
+  </section>
+  <section id="negocios" class="inicio-seccion at-section" aria-labelledby="negocios-titulo"><h2 id="negocios-titulo">¿Tienes una refaccionaria, taller, vulcanizadora o grúa?</h2><p>Solicita el alta de tu negocio. La solicitud se revisa antes de publicar.</p><button type="button" class="at-btn at-btn-primary" onclick="window.registrarNegocioInicio()">Registrar negocio</button></section>
   <!-- ══ MARCAS DE REFACCIÓN ══ -->
   <section id="marcas" tabindex="-1" class="seccion-info relative z-10" aria-labelledby="marcas-titulo">
     <div class="max-w-7xl mx-auto px-4 sm:px-6">
@@ -619,23 +595,20 @@
     </div>
   </section>
 
-  <!-- ══ FOOTER ══ -->
-  <footer class="relative z-10 border-t border-white/5 py-8 px-4 mt-10">
-    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4">
-      <div class="flex items-center gap-2">
-        <div class="w-7 h-7 rounded-xl btn-primary flex items-center justify-center">
-          <i class="fa-solid fa-gears text-white text-xs"></i>
-        </div>
-        <span class="text-sm font-black text-white">AUTO<span class="gradient-text">TECH</span></span>
-      </div>
-      <p class="text-zinc-600 text-xs font-medium">© 2025 AutoTech Pro. Todos los derechos reservados.</p>
-      <div class="flex items-center gap-4 text-zinc-600 text-xs">
-        <a href="#legal-privacidad" class="hover:text-zinc-300 transition">Privacidad</a>
-        <a href="#legal-terminos" class="hover:text-zinc-300 transition">Términos</a>
-        <a href="#contacto" class="hover:text-zinc-300 transition">Soporte</a>
-      </div>
+  </main>
+  <footer class="inicio-pie relative z-10">
+    <div class="inicio-seccion"><strong>AUTOTECH</strong><p>Refacciones, talleres y auxilio vial en un solo lugar.</p>
+      <nav aria-label="Enlaces del pie" class="inicio-accesos">
+        <a href="#catalogo">Refacciones</a><a href="#servicios">Servicios</a><a href="#auxilio-vial">Auxilio</a>
+        <button type="button" onclick="window.registrarNegocioInicio()">Registrar negocio</button>
+        <button type="button" onclick="window.LogisticsModule.abrirMapaEcosistema()">Mapa</button>
+        <a href="#marcas">Marcas</a><a href="#garantias">Garantías</a><a href="#contacto">Contacto</a>
+      </nav>
+      <p><a href="privacidad.html">Aviso de privacidad</a> · <a href="privacidad.html?documento=terminos">Términos</a></p>
+      <p>© 2026 AutoTech</p><p id="inicio-demo" hidden>DEMO · Los datos marcados son ficticios; los pedidos de demostración no se surten ni se cobran.</p>
     </div>
   </footer>
+  <dialog id="producto-detalle" class="at-section" aria-labelledby="producto-detalle-titulo"><button type="button" class="at-btn" onclick="window.cerrarDetalleProducto()">Cerrar detalle</button><h2 id="producto-detalle-titulo">Detalle de refacción</h2><div id="producto-detalle-contenido"></div></dialog>
 
   <!-- ══════════════════════════════════════════
        MODALS & OVERLAYS
@@ -753,7 +726,7 @@
           </div>
           <div>
             <h2 class="text-base font-black text-white">Crear Cuenta</h2>
-            <p class="text-zinc-500 text-xs">Únete a AutoTech Pro</p>
+            <p class="text-zinc-500 text-xs">Únete a AUTOTECH</p>
           </div>
         </div>
         <div class="input-wrapper">
@@ -1869,6 +1842,7 @@
     </div>
   </section>
   <script type="module" src="app.js"></script>
+  <script type="module" src="inicio-catalogo.js"></script>
   <script type="module" src="privacidad.js"></script>
   <div id="notificaciones-modal" role="dialog" aria-modal="true" aria-labelledby="notificaciones-titulo" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50">
     <section class="glass-card-strong rounded-2xl p-5 w-full max-w-lg max-h-[85vh] overflow-y-auto">

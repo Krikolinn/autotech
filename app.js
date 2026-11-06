@@ -28,6 +28,7 @@ import {
   filtrarPorMarcaPieza,
   telefonoParaEnlace,
 } from './logistics-core.js';
+import { compararOpcionesProducto, ordenarCatalogoPresentacion } from './catalogo-core.js';
 import { animarContador } from './ui-motion.js';
 import { CONFIG_NEGOCIO, CONFIG_SUPABASE, entorno } from './config-publica.js';
 import { leerRetornoAuth } from './auth-core.js';
@@ -110,9 +111,9 @@ function describirStock(nivel, stock) {
   const piezas = Number(stock).toLocaleString('es-MX');
   const unidad = stock === 1 ? 'pieza' : 'piezas';
   switch (nivel) {
-    case 'alto':  return { texto: `En stock · ${piezas} pzas`, claseTexto: 'text-green-400', etiqueta: `Stock: ${piezas} ${unidad}` };
-    case 'medio': return { texto: `Pocas piezas · ${piezas}`, claseTexto: 'text-amber-400', etiqueta: `Stock: ${piezas} ${unidad} (pocas piezas)` };
-    case 'bajo':  return { texto: `¡Últimas piezas! · ${piezas}`, claseTexto: 'text-red-400', etiqueta: `Stock: ${piezas} ${unidad} (últimas piezas)` };
+    case 'alto':  return { texto: `Existencias reportadas por la tienda: ${piezas}`, claseTexto: 'text-green-400', etiqueta: `Stock: ${piezas} ${unidad}` };
+    case 'medio': return { texto: `Pocas piezas reportadas: ${piezas}`, claseTexto: 'text-amber-400', etiqueta: `Stock: ${piezas} ${unidad} (pocas piezas)` };
+    case 'bajo':  return { texto: `Últimas piezas reportadas: ${piezas}`, claseTexto: 'text-red-400', etiqueta: `Stock: ${piezas} ${unidad} (últimas piezas)` };
     default:      return { texto: 'Agotado', claseTexto: 'text-red-400', etiqueta: 'Stock: agotado' };
   }
 }
@@ -238,20 +239,28 @@ class Refaccion {
       ? `
           <p class="origen-pieza__cascada">${escapeHTML(`Sin stock en ${oferta.sucursalesSinStock[0].nombre}; surtimos desde ${vendedor.nombre ?? `la refaccionaria #${vendedor.id}`}`)}</p>`
       : '';
-    let avisoOtrasSucursales = '';
-    if (oferta?.otrasSucursalesConStock > 0) {
-      const cantidad = oferta.otrasSucursalesConStock;
-      const unidad = cantidad === 1 ? 'refaccionaria' : 'refaccionarias';
-      const mensaje = Number.isFinite(oferta.precioMinimoOtras) && oferta.precioMinimoOtras >= 0
-        ? `También en ${cantidad} ${unidad} · desde ${formatearMXN(precioConIva(oferta.precioMinimoOtras))} (IVA incluido)`
-        : `También disponible en ${cantidad} ${unidad}`;
-      avisoOtrasSucursales = `
-          <p class="origen-pieza__nota">${escapeHTML(mensaje)}</p>`;
-    }
+    const avisoOtrasSucursales = this.renderComparacion();
 
     return `
         <div class="origen-pieza">${this.esDemo || vendedor.esDemo ? '<p class="etiqueta-demo">DEMO · no verificado como negocio real</p>' : ''}${vendedorHTML}${logisticaHTML}${avisoCascada}${avisoOtrasSucursales}${accionHTML}
         </div>`;
+  }
+
+  renderComparacion() {
+    const comparacion = this.comparacion;
+    if (!comparacion || comparacion.opciones.length < 2) return '';
+    const aviso = comparacion.hayMasBarata
+      ? `<p class="at-field-help">Hay una opción más barata: ${escapeHTML(formatearMXN(precioConIva(comparacion.masBarata.precio)))} en ${escapeHTML(comparacion.masBarata.sucursalNombre || 'Tienda sin nombre')}</p>` : '';
+    return `${aviso}<details class="at-details comparacion-ofertas"><summary>Comparar ${comparacion.opciones.length} opciones</summary><ul>${comparacion.opciones.map((opcion, i) => `<li class="at-card">
+      <strong>${escapeHTML(opcion.sucursalNombre || 'Tienda sin nombre')}</strong>
+      ${precioConIva(opcion.precio) === precioConIva(comparacion.masBarata.precio) ? '<p class="at-badge">Precio más bajo</p>' : ''}
+      ${opcion.esDemo ? '<p class="etiqueta-demo">DEMO</p>' : ''}
+      <p>${escapeHTML(formatearMXN(precioConIva(opcion.precio)))} · IVA incluido</p>
+      <p>Existencias reportadas por la tienda: ${escapeHTML(opcion.stock)}</p>
+      <p>${Number.isFinite(opcion.kmFacturable) ? escapeHTML(etiquetaDistancia(opcion.kmFacturable, this.origen)) : 'Distancia no disponible'} · ${Number.isFinite(opcion.costoEnvio) ? 'Envío: ' + escapeHTML(formatearMXN(precioConIva(opcion.costoEnvio))) + ' (IVA incluido)' : 'Envío por calcular'}</p>
+      <button type="button" class="at-btn" onclick="window.agregarOfertaCatalogo(${Number(this.id)}, ${i})" ${opcion.stock <= 0 ? 'disabled' : ''}>Añadir esta oferta</button>
+      <p class="at-field-help">Se aparta al confirmar el pedido.</p>
+    </li>`).join('')}</ul></details>`;
   }
 
   /**
@@ -265,23 +274,11 @@ class Refaccion {
     const nombre   = escapeHTML(this.nombre);
     const etiquetaBoton = agotado ? `${this.nombre}: agotado` : `Añadir ${this.nombre} al carrito`;
 
-    const chipMarca = this.marcaVehiculo ? `
-              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-zinc-400"
-                style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
-                <i class="fa-solid fa-car-side text-orange-500 text-[10px]" aria-hidden="true"></i>
-                <span>${escapeHTML(this.marcaVehiculo)}</span>
-              </div>` : '';
     const chipMarcaPieza = this.marcaPieza ? `
               <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-orange-300"
                 style="background:rgba(249,115,22,0.08);border:1px solid rgba(249,115,22,0.25);" title="Marca de la refacción">
                 <i class="fa-solid fa-tag text-orange-500 text-[10px]" aria-hidden="true"></i>
                 <span>${escapeHTML(this.marcaPieza)}</span>
-              </div>` : '';
-    const chipAno = this.modeloAno !== '' ? `
-              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-zinc-400"
-                style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
-                <i class="fa-solid fa-calendar text-orange-500 text-[10px]" aria-hidden="true"></i>
-                <span>${escapeHTML(this.modeloAno)}</span>
               </div>` : '';
     const badgeParte = this.numeroParte
       ? `<span class="product-card__parte">${escapeHTML(this.numeroParte)}</span>`
@@ -293,13 +290,7 @@ class Refaccion {
     return `
       <article class="product-card flex flex-col" style="--card-delay:${posicion * RETARDO_ENTRADA_TARJETA_MS}ms">
         <div class="product-card__media">
-          <img
-            src="${escapeHTML(this.imagenUrl)}"
-            alt="${this.tieneFoto ? nombre : `${nombre} (sin foto)`}"
-            loading="lazy"
-            decoding="async"
-            onerror="this.onerror=null;this.src=${argumentoInline(IMAGEN_SIN_FOTO)}"
-          >
+          ${this.tieneFoto ? `<img src="${escapeHTML(this.imagenUrl)}" alt="${nombre}" loading="lazy" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden class="producto-sin-foto"><i class="fa-solid fa-image" aria-hidden="true"></i> Sin foto</span>` : '<span class="producto-sin-foto"><i class="fa-solid fa-image" aria-hidden="true"></i> Sin foto</span>'}
           <div class="product-card__velo" aria-hidden="true"></div>
           <span class="badge-flotante">${escapeHTML(this.getCategoriaLabel())}</span>
           ${badgeParte}
@@ -308,10 +299,12 @@ class Refaccion {
         <div class="p-5 flex-1 flex flex-col gap-4">
           <div>
             <h3 class="font-black text-base text-white leading-snug mb-2">${nombre}</h3>
-            <div class="flex items-center gap-2 flex-wrap">${chipMarcaPieza}${chipMarca}${chipAno}
+            <p class="at-field-help">Indicado por el vendedor para: ${escapeHTML([this.marcaVehiculo, this.modeloAno].filter(Boolean).join(' · ') || 'Sin vehículo indicado')}</p>
+            <div class="flex items-center gap-2 flex-wrap">${chipMarcaPieza}
             </div>
           </div>
           ${this.renderEtiquetaOrigen()}
+          <button type="button" class="at-btn" onclick="window.verDetalleProducto(${Number(this.id)})">Ver detalle</button>
           <div class="space-y-1.5">
             <p class="text-[11px] font-bold ${estado.claseTexto}" aria-hidden="true">${escapeHTML(estado.texto)}</p>
             <div class="stock-bar" role="img" aria-label="${escapeHTML(estado.etiqueta)}">${nivelBarra}</div>
@@ -328,9 +321,10 @@ class Refaccion {
               ${agotado ? 'disabled' : ''}
               class="btn-primary flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50 disabled:cursor-not-allowed">
               <i class="fa-solid fa-cart-plus text-[11px]" aria-hidden="true"></i>
-              ${agotado ? 'Agotado' : 'Añadir'}
+              ${agotado ? 'Agotado' : 'Añadir al carrito'}
             </button>
           </div>
+          <p class="at-field-help">Se aparta al confirmar el pedido.</p>
         </div>
       </article>`;
   }
@@ -694,9 +688,9 @@ async function actualizarInsigniaRed() {
     const tieneConteo = Number.isInteger(n) && n >= 0;
     const statRed = document.getElementById('stat-red');
     if (statRed && tieneConteo) animarContador(statRed, n);
-    if (badgeTexto) badgeTexto.textContent = tieneConteo ? `${n} negocios en el mapa` : 'Negocios en el mapa';
+    if (badgeTexto) badgeTexto.textContent = tieneConteo ? `Ver ${n} negocios en el mapa` : 'Ver negocios en el mapa';
   } catch (err) {
-    if (badgeTexto) badgeTexto.textContent = 'Negocios en el mapa';
+    if (badgeTexto) badgeTexto.textContent = 'Ver negocios en el mapa';
   }
 }
 
@@ -717,6 +711,7 @@ window.ejecutarFiltros = function() {
   refaccionesInstanciadas = ofertas.map((oferta) => {
     const ref = new Refaccion(oferta.fila);
     ref.oferta = oferta;
+    ref.comparacion = compararOpcionesProducto(filasFiltradas, sucursalesCatalogo, origenCliente, estrategiaActiva(), ref);
     ref.origen = origenCliente;
     // El vendedor sale de productos.refaccionaria_id y de las sucursales YA cargadas (sin consultas por tarjeta).
     ref.vendedor = resolverVendedor(ref.refaccionariaId, sucursalesCatalogo);
@@ -745,8 +740,9 @@ window.ejecutarFiltros = function() {
     return coincideCat && coincideAuto && coincidePrecio && coincideTexto;
   });
 
-  renderCatalogo(resultados);
+  renderCatalogo(ordenarCatalogoPresentacion(resultados, document.getElementById('filtro-optimizacion').value));
   actualizarChipPrecioAgente();
+  window.dispatchEvent(new CustomEvent('autotech:catalogo-presentado'));
 };
 
 function actualizarChipPrecioAgente() {
@@ -822,6 +818,7 @@ window.AutoTechCatalogo = Object.freeze({
 
 // ── SELECTOR DE OPTIMIZACIÓN Y ORIGEN ──────
 window.cambiarEstrategiaCatalogo = async function(valor) {
+  if (['precio-asc', 'precio-desc', 'nombre'].includes(valor)) { window.ejecutarFiltros(); return; }
   const LM = window.LogisticsModule;
   if (LM && LM.establecerEstrategiaActiva) {
     LM.establecerEstrategiaActiva(valor);
@@ -1290,6 +1287,25 @@ window.agregarAlCarritoPorId = function(id) {
   }
   return window.CartModule.addToCart(refaccion.toCartProduct());
 };
+
+// Acciones de presentación: delegan al mismo adaptador del carrito.
+window.agregarOfertaCatalogo = function(id, indice) {
+  const principal = refaccionesInstanciadas.find(ref => Number(ref.id) === Number(id));
+  const oferta = principal?.comparacion?.opciones[indice];
+  if (!oferta || oferta.stock <= 0) return;
+  const ref = new Refaccion(oferta.fila);
+  ref.oferta = oferta;
+  ref.precio = oferta.precio;
+  return window.CartModule?.addToCart(ref.toCartProduct());
+};
+window.verDetalleProducto = function(id) {
+  const ref = refaccionesInstanciadas.find(ref => Number(ref.id) === Number(id));
+  if (!ref) return;
+  const panel = document.getElementById('producto-detalle');
+  document.getElementById('producto-detalle-contenido').innerHTML = ref.generarHTML().replace(/<button[^>]*onclick="window.verDetalleProducto[^>]*>Ver detalle<\/button>/, '');
+  panel.showModal();
+};
+window.cerrarDetalleProducto = function() { document.getElementById('producto-detalle').close(); };
 
 // ── BOOT ───────────────────────────────────
 /** Resolves once the inline module script has exposed window.*Module (max 10 s). */

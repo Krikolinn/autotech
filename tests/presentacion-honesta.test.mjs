@@ -27,7 +27,7 @@ test('[presentación] sin promesas de disponibilidad, inmediatez, notificaciones
 test('[presentación] catálogo, auxilio y pedido describen lo disponible', () => {
   const html = leer('index.html');
   for (const texto of ['Catálogo de refacciones', 'Precios y existencias publicados por cada refaccionaria.',
-    'Asesor IA orientativo', 'Auxilio Vial', 'Inventario publicado',
+    'Encuentra refacciones, compara precios entre refaccionarias y contacta talleres y servicios de auxilio vial.', 'Auxilio Vial', 'Inventario publicado',
     'Existencias publicadas por cada refaccionaria', 'Negocios en el mapa', 'Puntos en el mapa',
     'Pide cotizaciones a prestadores cercanos: cada uno declara su precio, alcance y tiempo estimado.']) {
     assert.ok(html.includes(texto), texto);
@@ -46,14 +46,14 @@ test('[presentación] insignia usa el conteo sin prometer actividad y tiene resp
       getElementById: id => id === 'hero-badge-red' ? { querySelector: () => texto } : {},
     }, (_elemento, valor) => animados.push(valor));
     const valido = Number.isInteger(n) && n >= 0;
-    assert.equal(texto.textContent, valido ? `${n} negocios en el mapa` : 'Negocios en el mapa');
+    assert.equal(texto.textContent, valido ? `Ver ${n} negocios en el mapa` : 'Ver negocios en el mapa');
     assert.deepEqual(animados, valido ? [n] : []);
   }
   const texto = { textContent: '' };
   await new Function('window', 'document', `${fuente}; return actualizarInsigniaRed();`)({
     LogisticsModule: { contarRedEnVivo: async () => { throw new Error('sin conteo'); } },
   }, { getElementById: () => ({ querySelector: () => texto }) });
-  assert.equal(texto.textContent, 'Negocios en el mapa');
+  assert.equal(texto.textContent, 'Ver negocios en el mapa');
 });
 
 test('[precio] precioConIva redondea al centavo y coincide con el total del checkout de una pieza', () => {

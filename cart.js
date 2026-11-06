@@ -521,8 +521,8 @@ async function renderCartItems() {
           </div>
           <div class="flex flex-col items-end gap-2 flex-shrink-0">
             <span class="text-sm font-black gradient-text">${escapeHTML(subtotal)}</span>
-            <button onclick="window.CartModule.removeFromCart(${Number(item.id)})" class="w-6 h-6 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs flex items-center justify-center transition">
-              <i class="fa-solid fa-trash-can text-[10px]"></i>
+            <button type="button" onclick="window.CartModule.removeFromCart(${Number(item.id)})" aria-label="Quitar ${escapeHTML(item.nombre || 'producto')} del carrito" class="w-6 h-6 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs flex items-center justify-center transition">
+              <i class="fa-solid fa-trash-can text-[10px]" aria-hidden="true"></i>
             </button>
           </div>
         </div>
