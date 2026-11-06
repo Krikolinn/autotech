@@ -37,6 +37,10 @@ echo "2/6 Copiando la estructura de producción (sin datos)…"
 # Un proyecto nuevo ya trae el esquema public.
 sed -i -E '/^CREATE SCHEMA public;$/d; /^COMMENT ON SCHEMA public /d' "$TMP/esquema.sql"
 if grep -Eq '^(COPY|INSERT INTO) ' "$TMP/esquema.sql"; then echo "ALTO: el volcado contiene datos." >&2; exit 1; fi
+# Nada que apunte a producción ni credenciales: referencia del proyecto, JWT, claves secretas o URL externas.
+if grep -Eq "$PROD_REF|eyJ[A-Za-z0-9_-]{20,}|sb_secret_|sk_live_|https?://" "$TMP/esquema.sql"; then
+  echo "ALTO: el volcado contiene una referencia a producción, una clave o una URL. Revisar antes de continuar." >&2; exit 1
+fi
 
 echo "3/6 Extensiones…"
 psql_staging -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;

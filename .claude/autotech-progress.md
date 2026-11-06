@@ -351,3 +351,9 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - STAGING (2026-11-05, preparado, sin ejecutar): `scripts/preparar-staging.sh` (pg_dump solo estructura + semillas
   ficticias `supabase/staging/`), puerta `despliegue/acceso-staging.js` (Worker con clave en secreto y cookie HMAC)
   porque Access pide tarjeta. Nada desplegado.
+- UI-2 (2026-11-05, local): portada «Todo para tu vehículo, en un solo lugar» (marca AUTOTECH), navegación de
+  tareas + menú móvil, categorías, catálogo con filtros plegables, orden por precio/nombre, comparación entre
+  tiendas («Precio más bajo», añadir esa oferta), detalle, pie con enlaces legales. Claude corrigió: caché del
+  ecosistema sin modo demo (tarjetas mostraban «Refaccionaria #N»), cifras tipo tablero en portada, duplicados de
+  vehículo y existencias, botón de quitar del carrito sin nombre accesible. Staging: copia auditada (sin URL, claves,
+  correos ni ids en funciones/políticas) y candado extra en el script. 888/888.

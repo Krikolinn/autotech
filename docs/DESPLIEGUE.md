@@ -142,3 +142,15 @@ creadas en el panel). Por eso se copia **solo la estructura** de producción.
 4. `npx wrangler deploy --env staging`. Abrir `https://autotech-staging.<subdominio>.workers.dev` en una ventana
    privada y confirmar que pide la clave **antes** de mostrar nada (también `/app.js`, `/version.json`).
 5. En el teléfono: misma URL → clave de staging → cuenta de prueba → `docs/PRUEBA_MOVIL_DISPOSITIVO.md`.
+
+## Auditoría de la copia a staging (2026-11-05, producción solo lectura)
+- Funciones, políticas, vistas y valores por defecto de `public` y `privado`: **0** con URL, referencia del proyecto
+  de producción, claves (JWT, `sb_secret_`, `service_role` en código), correos ni UUID de usuarios.
+- **0** llamadas a `pg_net`, `vault` u HTTP en funciones o triggers; 0 publicaciones de réplica en esos esquemas.
+- Los *event triggers* existentes son los estándar de Supabase; `pg_dump --schema` no los copia.
+- Lo que **no** se copia: filas (usuarios, pedidos, negocios, auditoría), `auth`, `storage`, `vault`, secretos de
+  Edge Functions, configuración de Auth y tareas `cron` de producción. Staging crea sus propios 2 cron, que solo
+  llaman funciones de su propia base.
+- `asesor-ia` y las funciones de correo **no** se despliegan en staging: el asistente de IA no responderá ahí hasta
+  configurarle una clave propia con tope de gasto.
+- El script se detiene si el volcado contiene filas, la referencia de producción, un JWT, claves secretas o URL.
