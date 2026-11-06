@@ -357,3 +357,8 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   ecosistema sin modo demo (tarjetas mostraban «Refaccionaria #N»), cifras tipo tablero en portada, duplicados de
   vehículo y existencias, botón de quitar del carrito sin nombre accesible. Staging: copia auditada (sin URL, claves,
   correos ni ids en funciones/políticas) y candado extra en el script. 888/888.
+- IDENTIDAD ANIMADA (2026-11-05, local): UI-2 había quitado el marcado del fondo y aplanado la portada con reglas
+  CSS. Restaurados cuadrícula 3D, ruido y orbes, más líneas que se encienden, horizonte y haces de luz; entrada
+  escalonada, destello del titular, luz en categorías y botones, despliegue de comparación/filtros, revelado de
+  secciones. Solo transform/opacity, pausa con pestaña oculta, versión estática con movimiento reducido; las
+  tarjetas con botones no se mueven en hover. Verificado en navegador (10 animaciones en marcha). 889/889.

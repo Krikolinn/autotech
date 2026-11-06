@@ -181,3 +181,18 @@ test('DOM simulado: cercanos usa origen confirmado, distancia, DEMO y mapa exist
   d.eventos.get('inicio-cercanos:click')({ target: { closest: () => ({ dataset: { entidad: 'establecimiento', negocio: '3' } }) } });
   assert.deepEqual(d.mapa, { entidad: 'establecimiento', id: '3' });
 });
+
+test('identidad animada: escenario 3D presente, animado con transform/opacity, pausable y con versión sin movimiento', () => {
+  const html = leer('index.html');
+  const css = leer('styles.css');
+  for (const clase of ['escenario-fondo', 'cyber-grid__plano', 'cyber-grid__brillo', 'escenario-horizonte', 'escenario-haces', 'orb-orange', 'orb-cyan'])
+    assert.ok(html.includes(clase), clase);
+  for (const animacion of ['cyberGridMove', 'brilloAvance', 'brilloPulso', 'horizonteRespira', 'hazCruza', 'floatGlow'])
+    assert.match(css, new RegExp(`@keyframes ${animacion}`), animacion);
+  // Ninguna regla vuelve a aplanar la portada.
+  assert.doesNotMatch(css, /#inicio \.hero-bg \{ background:var\(--at-bg\); \}/);
+  assert.doesNotMatch(css, /#inicio \.product-card \{ animation:none; \}/);
+  assert.match(css, /\.escena-pausada \.escenario-fondo \*/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.escenario-fondo \*/);
+  assert.match(css, /\.product-card:hover \{ transform: none; \}/); // las tarjetas con botones no se mueven bajo el cursor
+});

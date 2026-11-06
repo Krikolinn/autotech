@@ -95,3 +95,25 @@ if ('IntersectionObserver' in window) {
   }, { rootMargin: '-15% 0px -65% 0px' });
   ['catalogo', 'servicios', 'auxilio-vial', 'negocios'].forEach(id => observador.observe(document.getElementById(id)));
 }
+
+// Identidad animada: el escenario se pausa con la pestaña oculta y las secciones aparecen una sola vez al entrar
+// en pantalla. Sin IntersectionObserver o con movimiento reducido, todo queda visible desde el inicio.
+document.addEventListener?.('visibilitychange', () => document.documentElement?.classList.toggle('escena-pausada', document.hidden));
+const sinMovimiento = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+if (!sinMovimiento && 'IntersectionObserver' in window && document.querySelectorAll && document.documentElement) {
+  const secciones = [...document.querySelectorAll('#inicio > .inicio-seccion, #auxilio-vial, #inicio > .seccion-info')];
+  document.documentElement.classList.add('js-revelar');
+  const revelador = new IntersectionObserver((entradas) => {
+    for (const entrada of entradas) {
+      if (!entrada.isIntersecting) continue;
+      entrada.target.classList.add('revelado');
+      revelador.unobserve(entrada.target);
+    }
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+  for (const seccion of secciones) {
+    // Lo que ya está en pantalla al cargar no se oculta ni salta.
+    if (seccion.getBoundingClientRect().top < window.innerHeight) continue;
+    seccion.classList.add('revelar');
+    revelador.observe(seccion);
+  }
+}

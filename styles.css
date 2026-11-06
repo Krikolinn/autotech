@@ -1817,9 +1817,6 @@ section[id] { scroll-margin-top:120px; }
 #producto-detalle { width:min(620px,calc(100% - 24px)); max-height:90dvh; overflow:auto; margin:auto; }
 #producto-detalle::backdrop { background:#000b; }
 #producto-detalle .product-card { animation:none; }
-#inicio .hero-bg { background:var(--at-bg); }
-#inicio .text-shine,#inicio .gradient-text { background:none; color:var(--at-accent-hover); -webkit-text-fill-color:currentColor; }
-#inicio .animate-ping,#inicio .pulse-glow { animation:none; }
 #inicio .text-zinc-500,#inicio .text-zinc-600 { color:var(--at-text-muted); }
 #inicio .at-btn-primary,#inicio .btn-primary { color:#17100a; }
 #inicio .cat-pill { min-height:44px; }
@@ -1836,10 +1833,8 @@ section[id] { scroll-margin-top:120px; }
 @media (max-width:374px) { .nav-blur > div > .flex:first-child { gap:4px; } .nav-blur .text-xl { font-size:14px; } .nav-blur > div { gap:4px; } }
 @media (prefers-reduced-motion:reduce) { #inicio *, .inicio-rutas * { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
 .nav-blur #admin-panel > div { align-items:flex-end; justify-content:flex-end; }
-#inicio .product-card { animation:none; }
 @media(max-width:767px) { .nav-blur > div > .flex:first-child > .relative { display:none; } }
 .product-card__media img[hidden] { display:none; }
-.nav-blur::after { animation:none; background:var(--at-border); }
 .nav-blur .pulse-glow { animation:none; }
 #inicio .product-card__media img { transition:transform .15s ease; }
 #inicio .product-card,#inicio .stat-card { transition:background-color .15s,border-color .15s; }
@@ -1847,3 +1842,130 @@ section[id] { scroll-margin-top:120px; }
 @media(max-width:767px) { #auth-controls .cuenta-nombre { max-width:110px; overflow:hidden; text-overflow:ellipsis; } }
 /* El panel fijo del menú debe referirse al viewport, sin bloque contenedor del blur. */
 @media(max-width:767px) { .nav-blur:has(.inicio-rutas-abiertas) { backdrop-filter:none; -webkit-backdrop-filter:none; } }
+
+/* ══════════ Identidad animada AUTOTECH ══════════
+   Escenario decorativo fijo detrás del contenido. Solo se animan transform y opacity; todo se pausa con la
+   pestaña oculta (.escena-pausada) y queda estático con prefers-reduced-motion. */
+#inicio, body > footer, .banner-demo { position: relative; z-index: 1; }
+.escenario-fondo { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; }
+.escenario-fondo .cyber-grid { position: absolute; }
+.cyber-grid__plano {
+  background-image:
+    linear-gradient(to bottom, rgba(249,115,22,0.16) 1px, transparent 1px),
+    linear-gradient(to right, rgba(6,182,212,0.13) 1px, transparent 1px);
+}
+/* Líneas mayores que se encienden y se apagan mientras avanzan con la cuadrícula. */
+.cyber-grid__brillo {
+  position: absolute; left: -50%; bottom: 0; width: 200%; height: 220%;
+  background-image:
+    linear-gradient(to bottom, rgba(251,146,60,0.75) 2px, transparent 2px),
+    linear-gradient(to right, rgba(34,211,238,0.6) 2px, transparent 2px);
+  background-size: 192px 192px;
+  transform-origin: 50% 100%;
+  transform: rotateX(60deg);
+  opacity: 0.15;
+  animation: brilloAvance 56s linear infinite, brilloPulso 7s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+@keyframes brilloAvance { from { transform: rotateX(60deg) translate3d(0,0,0); } to { transform: rotateX(60deg) translate3d(0,192px,0); } }
+@keyframes brilloPulso { 0% { opacity: 0.08; } 45% { opacity: 0.55; } 100% { opacity: 0.18; } }
+/* Horizonte: resplandor naranja y cian donde se pierde la cuadrícula. */
+.escenario-horizonte {
+  position: absolute; left: -10%; right: -10%; top: 30%; height: 42vh;
+  background:
+    radial-gradient(ellipse 55% 45% at 50% 50%, rgba(249,115,22,0.30), transparent 70%),
+    radial-gradient(ellipse 35% 35% at 62% 58%, rgba(6,182,212,0.26), transparent 70%);
+  animation: horizonteRespira 10s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+@keyframes horizonteRespira { from { opacity: 0.55; transform: scale(1); } to { opacity: 1; transform: scale(1.08); } }
+/* Haces de luz que cruzan el escenario, aparecen y se desvanecen. */
+.escenario-haces span {
+  position: absolute; left: -30%; width: 160%; height: 2px; opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(251,146,60,0.9) 45%, rgba(34,211,238,0.9) 55%, transparent);
+  box-shadow: 0 0 18px rgba(249,115,22,0.6);
+  transform: rotate(-8deg) translate3d(-40%,0,0);
+  animation: hazCruza 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.escenario-haces span:nth-child(1) { top: 22%; }
+.escenario-haces span:nth-child(2) { top: 48%; animation-duration: 12s; animation-delay: -4s; transform: rotate(6deg) translate3d(-40%,0,0); }
+.escenario-haces span:nth-child(3) { top: 71%; animation-duration: 15s; animation-delay: -9s; }
+@keyframes hazCruza {
+  0%, 12% { opacity: 0; transform: rotate(-8deg) translate3d(-40%,0,0); }
+  35% { opacity: 0.85; }
+  60%, 100% { opacity: 0; transform: rotate(-8deg) translate3d(40%,0,0); }
+}
+.escenario-fondo .noise-overlay { position: absolute; }
+.escenario-orbes .glow-orb { position: absolute; border-radius: 9999px; }
+.escenario-orbes .orb-orange { width: 620px; height: 620px; top: -180px; left: -180px; opacity: 0.22; }
+.escenario-orbes .orb-cyan { width: 520px; height: 520px; top: 30%; right: -160px; opacity: 0.18; }
+.escenario-orbes .orb-amber { width: 420px; height: 420px; bottom: -120px; left: 30%; opacity: 0.12; }
+@media (max-width: 767px) {
+  .escenario-orbes .glow-orb { filter: blur(70px); }
+  .escenario-orbes .orb-orange { width: 360px; height: 360px; top: -110px; left: -150px; opacity: 0.38; }
+  .escenario-orbes .orb-cyan { width: 320px; height: 320px; top: 22%; right: -150px; opacity: 0.34; }
+  .escenario-horizonte { top: 24%; height: 36vh; }
+  .escenario-orbes .orb-amber { width: 260px; height: 260px; }
+  .cyber-grid__brillo { background-size: 144px 144px; }
+}
+.escena-pausada .escenario-fondo *, .escena-pausada .escenario-fondo *::before { animation-play-state: paused !important; }
+
+/* Portada: entrada escalonada una sola vez y titular con destello de luz. */
+.hero-bg .text-center > * { animation: entradaHero 700ms var(--ease-spring) backwards; }
+.hero-bg .text-center > *:nth-child(2) { animation-delay: 90ms; }
+.hero-bg .text-center > *:nth-child(3) { animation-delay: 180ms; }
+.hero-bg .text-center > *:nth-child(4) { animation-delay: 270ms; }
+.hero-bg .text-center > *:nth-child(n+5) { animation-delay: 360ms; }
+@keyframes entradaHero { from { opacity: 0; transform: translate3d(0, 14px, 0); } to { opacity: 1; transform: none; } }
+.inicio-titulo {
+  background: linear-gradient(100deg, #fafafa 0%, #fafafa 38%, #fdba74 47%, #67e8f9 53%, #fafafa 62%, #fafafa 100%);
+  background-size: 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: entradaHero 700ms var(--ease-spring) backwards, tituloDestello 9s ease-in-out 1.2s infinite;
+  text-shadow: none;
+}
+@keyframes tituloDestello { 0%, 55% { background-position: 100% 0; } 85%, 100% { background-position: 0% 0; } }
+
+/* Microinteracciones: luz en hover/foco, sin desplazar controles que se están usando. */
+.inicio-categorias a { position: relative; overflow: hidden; transition: border-color .25s, box-shadow .25s, transform .25s; }
+.inicio-categorias a::before {
+  content: ""; position: absolute; inset: -40%; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(circle at 50% 30%, rgba(249,115,22,0.22), transparent 55%);
+}
+.inicio-categorias a:hover, .inicio-categorias a:focus-visible {
+  border-color: rgba(249,115,22,0.55); transform: translate3d(0,-3px,0);
+  box-shadow: 0 12px 30px rgba(0,0,0,.45), 0 0 24px rgba(249,115,22,0.18);
+}
+.inicio-categorias a:hover::before, .inicio-categorias a:focus-visible::before { opacity: 1; }
+.inicio-categorias a i { transition: text-shadow .25s; }
+.inicio-categorias a:hover i, .inicio-categorias a:focus-visible i { text-shadow: 0 0 16px rgba(249,115,22,0.8); }
+/* Las tarjetas de producto contienen botones: se iluminan pero no se mueven bajo el cursor. */
+.product-card:hover { transform: none; }
+.at-btn-primary, .btn-primary { position: relative; overflow: hidden; }
+.at-btn-primary::after, .btn-primary::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,0.35) 50%, transparent 70%);
+  transform: translate3d(-120%,0,0);
+}
+.at-btn-primary:hover::after, .btn-primary:hover::after,
+.at-btn-primary:focus-visible::after, .btn-primary:focus-visible::after { transform: translate3d(120%,0,0); transition: transform .7s ease; }
+.at-btn:active, .btn-primary:active { transform: scale(.98); }
+.inicio-urgencia { box-shadow: 0 0 0 0 rgba(249,115,22,0.5); animation: pulsoUrgencia 4s ease-out infinite; }
+@keyframes pulsoUrgencia { 0%, 70%, 100% { box-shadow: 0 0 0 0 rgba(249,115,22,0); } 80% { box-shadow: 0 0 0 0 rgba(249,115,22,0.45); } 95% { box-shadow: 0 0 0 10px rgba(249,115,22,0); } }
+
+/* Comparación y filtros: el contenido aparece suavemente al abrirse. */
+.comparacion-ofertas[open] > :not(summary), .catalogo-filtros[open] > .catalogo-filtros-contenido { animation: despliegue 260ms var(--ease-out); }
+@keyframes despliegue { from { opacity: 0; transform: translate3d(0,-6px,0); } to { opacity: 1; transform: none; } }
+
+/* Secciones: aparecen una vez al entrar en pantalla (solo si el script lo habilita). */
+.js-revelar .revelar { opacity: 0; transform: translate3d(0, 24px, 0); transition: opacity .7s var(--ease-out), transform .7s var(--ease-out); }
+.js-revelar .revelar.revelado { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .escenario-fondo *, .inicio-titulo, .hero-bg .text-center > *, .inicio-urgencia { animation: none !important; }
+  .cyber-grid__brillo { opacity: 0.3; }
+  .escenario-horizonte { opacity: 0.85; }
+  .escenario-haces { display: none; }
+  .js-revelar .revelar { opacity: 1; transform: none; transition: none; }
+  .inicio-titulo { background-position: 50% 0; }
+}
