@@ -6,6 +6,7 @@ export const contactoNoDisponible = error => ['PGRST202', '42883'].includes(erro
 export function errorContacto(error) {
   if (error?.message === 'limite_mensajes') return 'Espera antes de enviar otro mensaje. Hay un límite de 30 mensajes por servicio y de un mismo aviso cada 2 minutos.';
   if (error?.message === 'consentimiento_requerido') return 'Marca la casilla de consentimiento para compartir tu teléfono.';
+  if (error?.message === 'contacto_privado_no_disponible') return 'Compartir tu teléfono todavía no está disponible. Usa el teléfono del prestador.';
   if (error?.message === 'telefono_invalido') return 'Escribe un teléfono de 10 dígitos.';
   return 'No se pudo consultar o actualizar el contacto del servicio.';
 }
@@ -20,10 +21,10 @@ export function htmlContacto(lado, datos = null) {
   const telefono = /^\d{10}$/.test(datos?.telefono ?? '') ? datos.telefono : null;
   const llamada = telefono ? `<a href="tel:${telefono}">Llamar</a>` : '';
   const consentimiento = lado === 'cliente' ? `<p>${escapeHTML(datos?.nombre_comercial ?? '')}</p>${llamada}${datos?.telefono_verificado === false ? '<p>Teléfono registrado por el negocio</p>' : ''}
-    <label><input type="checkbox" data-contacto-consentimiento> ${CONSENTIMIENTO_CONTACTO}</label>
+    ${datos?.puede_compartir === false ? '<p>Compartir tu teléfono todavía no está disponible. Usa el teléfono del prestador.</p>' : `<label><input type="checkbox" data-contacto-consentimiento> ${CONSENTIMIENTO_CONTACTO}</label>
     <label>Tu teléfono <input type="tel" inputmode="tel" autocomplete="tel" class="search-input" data-contacto-telefono></label>
     ${boton('compartir', 'Compartir teléfono')}${boton('retirar', 'Dejar de compartir')}
-    <p>${datos?.compartido ? `Compartes tu teléfono terminado en ${escapeHTML(datos.ultimos_dos ?? '')}.` : 'No compartes tu teléfono.'}</p>`
+    <p>${datos?.compartido ? `Compartes tu teléfono terminado en ${escapeHTML(datos.ultimos_dos ?? '')}.` : 'No compartes tu teléfono.'}</p>`}`
     : `${boton('ver', 'Ver contacto')}${datos ? llamada || '<p>El cliente no compartió su teléfono</p>' : ''}`;
   return `<h4>Contacto del servicio</h4>${consentimiento}<div class="contacto-rapidos">${codigosContacto(lado).map(c =>
     (c === 'llegada_estimada' ? '<label>Minutos declarados <select class="search-input" data-contacto-minutos><option value="">Selecciona minutos</option>' + [5, 10, 15, 20, 30, 45, 60, 90].map(n => `<option value="${n}">${n} min</option>`).join('') + '</select></label>' : '') + boton('mensaje', MENSAJES_CONTACTO[c], `data-codigo="${c}"`)).join('')}</div>

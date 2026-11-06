@@ -96,3 +96,9 @@ test('el repintado del sondeo conserva en memoria lo que se está escribiendo',(
  assert.equal(despues[0].value,'811 234'); assert.equal(despues[1].checked,true);
  assert.equal(n.api.capturarBorradores(null).size,0);
 });
+test('fuera de DEMO no se ofrece compartir el teléfono privado',()=>{
+ const h=core.htmlContacto('cliente',{telefono:'8187654321',puede_compartir:false});
+ assert.doesNotMatch(h,/data-contacto-consentimiento|data-contacto-telefono/); assert.match(h,/todavía no está disponible/); assert.match(h,/tel:8187654321/);
+ assert.match(core.htmlContacto('cliente',{puede_compartir:true}),/data-contacto-consentimiento/);
+ assert.match(core.errorContacto({message:'contacto_privado_no_disponible'}),/todavía no está disponible/);
+});

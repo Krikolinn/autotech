@@ -329,3 +329,6 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   revisó, corrigió (repintado del sondeo borraba borradores; campo de teléfono ilegible; consulta de prueba) y validó
   826/826 y vista móvil a 360 px. Pendiente: autorización para aplicar en producción, `tel:` en dispositivo, revisión
   legal de docs/PRIVACIDAD_CONTACTO_SERVICIO.md. Pendientes del piloto: docs/PILOTO_PENDIENTES.md.
+- ACTIVACIÓN CONTACTO (2026-11-05): 20261121 aplicada en producción con control DEMO (teléfono privado solo si
+  solicitud y establecimiento son DEMO). Detalle: .claude/tareas/ACTIVACION_CONTACTO_PRODUCCION.md. Datos de prueba:
+  SRV #8 cancelada. Siguiente bloqueo recomendado: aviso de privacidad/términos (revisión legal externa).

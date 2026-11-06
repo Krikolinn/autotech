@@ -96,13 +96,13 @@ beforeEach(() => {
     INSERT INTO public.personal_establecimiento(usuario_id,establecimiento_id,rol_negocio,activo) VALUES
       ('${usuarios.admin}',1,'admin',true),('${usuarios.personal}',1,'empleado',true),
       ('${usuarios.otro}',2,'admin',true),('${usuarios.revocado}',1,'empleado',false);
-    UPDATE public.establecimientos_servicio SET latitud=0,longitud=0,verificado=true WHERE id IN (1,2);
+    UPDATE public.establecimientos_servicio SET latitud=0,longitud=0,verificado=true,es_demo=true WHERE id IN (1,2);
     INSERT INTO public.capacidades_proveedor(establecimiento_id,categoria,activa) VALUES (1,'bateria',true),(2,'bateria',true);
     INSERT INTO public.cobertura_proveedor(establecimiento_id,centro_lat,centro_lng,radio_km) VALUES (1,0,0,10),(2,0,0,10);
     UPDATE public.refaccionarias SET publicado_en=now(),abierto_24h=true;
     SELECT setval('public.refaccionarias_id_seq',3);
     UPDATE public.establecimientos_servicio SET publicado_en=now();
-    UPDATE public.configuracion_publica SET valor='false' WHERE clave='modo_demo';
+    UPDATE public.configuracion_publica SET valor='true' WHERE clave='modo_demo';
     UPDATE public.configuracion_publica SET valor='{"activo":false}' WHERE clave='piloto_servicios';
     UPDATE public.configuracion_publica SET valor='100' WHERE clave IN ('solicitudes_servicio_por_hora','max_pedidos_por_hora_usuario','max_pedidos_abiertos_usuario');
     UPDATE public.notificaciones_canales SET activo=(canal='app'),proveedor=NULL;`);
@@ -248,4 +248,24 @@ prueba('reversión restaura funciones, privilegios y CHECK; reaplicación funcio
  avanzar(id,'en_camino'); avanzar(id,'en_servicio');
  assert.equal(sql(`SELECT count(*) FROM public.notificaciones WHERE evento IN ('servicio_en_camino','servicio_iniciado') AND entidad_id='${id}';`),'2');
  assert.ok(checkout().pedido_id); assert.equal(sql("SELECT count(*)>0 FROM public.notificaciones WHERE evento='pedido_nuevo';"),'t');
+});
+prueba('teléfono privado solo en DEMO controlado: solicitud real o prestador real lo bloquean en el servidor',()=>{
+ const id=activo(); compartir(id); assert.equal(contacto(id).puede_compartir,true);
+ sql('UPDATE public.establecimientos_servicio SET es_demo=false WHERE id=1;');
+ try {
+  assert.equal(contacto(id).puede_compartir,false);
+  assert.equal(contacto(id,'admin').telefono,null); assert.equal(contacto(id,'admin').compartido,false);
+  rechaza(`SELECT public.cliente_compartir_telefono(${id},'8112345678',true);`,'cliente','22023');
+  assert.equal(pg.ejecutar(`SELECT public.cliente_compartir_telefono(${id},'8112345678',true);`,como('cliente')).mensaje.includes('contacto_privado_no_disponible'),true);
+ } finally { sql('UPDATE public.establecimientos_servicio SET es_demo=true WHERE id=1;'); }
+ sql(`SELECT public.cliente_cancelar_solicitud(${id},'Prueba');`,'cliente');
+ sql("UPDATE public.configuracion_publica SET valor='false' WHERE clave='modo_demo'; UPDATE public.establecimientos_servicio SET es_demo=false WHERE id IN (1,2);");
+ try {
+  const real=activo(); assert.equal(sql(`SELECT es_demo FROM public.solicitudes_servicio WHERE id=${real};`),'f');
+  assert.equal(contacto(real).puede_compartir,false);
+  rechaza(`SELECT public.cliente_compartir_telefono(${real},'8112345678',true);`,'cliente','22023');
+  assert.equal(sql(`SELECT count(*) FROM public.contacto_servicio WHERE solicitud_id=${real};`),'0');
+  sql(envioSQL(real,'solicita_contacto'),'cliente'); // los mensajes rápidos sí funcionan en operación real
+  sql(`SELECT public.cliente_cancelar_solicitud(${real},'Prueba');`,'cliente');
+ } finally { sql("UPDATE public.configuracion_publica SET valor='true' WHERE clave='modo_demo'; UPDATE public.establecimientos_servicio SET es_demo=true WHERE id IN (1,2);"); }
 });

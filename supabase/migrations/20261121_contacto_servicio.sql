@@ -144,13 +144,19 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT coalesce(jsonb_agg(to_jsonb(m)-'actor_id'-'clave_idempotencia' ORDER BY m.id DESC),'[]')
  FROM (SELECT * FROM public.mensajes_servicio WHERE solicitud_id=p_id ORDER BY id DESC LIMIT 20) m;
 $$;
+-- Teléfono privado solo en DEMO controlado (solicitud y establecimiento DEMO) hasta contar con aviso de
+-- privacidad revisado; habilitarlo en operaciones reales requiere una migración nueva.
+CREATE FUNCTION privado.contacto_privado_permitido(s public.solicitudes_servicio)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT s.es_demo AND coalesce((SELECT e.es_demo FROM public.establecimientos_servicio e WHERE e.id=s.establecimiento_id),false);
+$$;
 CREATE FUNCTION public.cliente_contacto_servicio(p_solicitud_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE s public.solicitudes_servicio; r jsonb;
 BEGIN
  s:=privado.contacto_autorizar(p_solicitud_id,'cliente');
  SELECT jsonb_build_object('nombre_comercial',e.nombre,'telefono',CASE WHEN e.telefono ~ '^[0-9]{10}$' THEN e.telefono END,
- 'telefono_verificado',e.verificado,'compartido',c.telefono IS NOT NULL,'ultimos_dos',right(c.telefono,2),
+ 'telefono_verificado',e.verificado,'puede_compartir',privado.contacto_privado_permitido(s),'compartido',c.telefono IS NOT NULL,'ultimos_dos',right(c.telefono,2),
  'mensajes',privado.contacto_mensajes(s.id)) INTO r FROM public.establecimientos_servicio e
  LEFT JOIN public.contacto_servicio c ON c.solicitud_id=s.id WHERE e.id=s.establecimiento_id;
  RETURN r;
@@ -161,6 +167,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE s public.solicitudes_servicio; t text;
 BEGIN
  s:=privado.contacto_autorizar(p_solicitud_id,'cliente');
+ IF NOT privado.contacto_privado_permitido(s) THEN RAISE EXCEPTION 'contacto_privado_no_disponible' USING ERRCODE='22023'; END IF;
  IF p_consentimiento IS DISTINCT FROM true THEN RAISE EXCEPTION 'consentimiento_requerido' USING ERRCODE='22023'; END IF;
  t:=regexp_replace(p_telefono,'[[:space:]-]','','g');
  IF t IS NULL OR t !~ '^[0-9]{10}$' THEN RAISE EXCEPTION 'telefono_invalido' USING ERRCODE='22023'; END IF;
@@ -184,7 +191,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE s public.solicitudes_servicio; t text;
 BEGIN
  s:=privado.contacto_autorizar(p_solicitud_id,'prestador');
- SELECT telefono INTO t FROM public.contacto_servicio WHERE solicitud_id=s.id;
+ SELECT telefono INTO t FROM public.contacto_servicio WHERE solicitud_id=s.id AND privado.contacto_privado_permitido(s);
  IF t IS NOT NULL THEN INSERT INTO public.contacto_servicio_accesos(solicitud_id,actor_id,establecimiento_id) VALUES(s.id,auth.uid(),s.establecimiento_id); END IF;
  RETURN jsonb_build_object('telefono',t,'compartido',t IS NOT NULL,'mensajes',privado.contacto_mensajes(s.id));
 END;
@@ -227,7 +234,7 @@ BEGIN
 END;
 $$;
 CREATE TRIGGER contacto_cerrar AFTER UPDATE OF estado ON public.solicitudes_servicio FOR EACH ROW EXECUTE FUNCTION privado.contacto_cerrar();
-REVOKE ALL ON FUNCTION privado.contacto_autorizar(bigint,text),privado.contacto_mensajes(bigint),privado.contacto_cerrar() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION privado.contacto_privado_permitido(public.solicitudes_servicio),privado.contacto_autorizar(bigint,text),privado.contacto_mensajes(bigint),privado.contacto_cerrar() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.cliente_contacto_servicio(bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.cliente_contacto_servicio(bigint) TO authenticated;
 REVOKE ALL ON FUNCTION public.cliente_compartir_telefono(bigint,text,boolean) FROM PUBLIC,anon,authenticated,service_role;

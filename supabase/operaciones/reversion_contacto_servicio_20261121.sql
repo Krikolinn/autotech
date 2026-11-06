@@ -2,7 +2,7 @@
 BEGIN;
 DROP TRIGGER contacto_cerrar ON public.solicitudes_servicio;
 DROP FUNCTION public.cliente_contacto_servicio(bigint),public.cliente_compartir_telefono(bigint,text,boolean),public.cliente_retirar_telefono(bigint),public.proveedor_contacto_servicio(bigint),public.servicio_enviar_mensaje(bigint,text,integer,uuid);
-DROP FUNCTION privado.contacto_cerrar(),privado.contacto_autorizar(bigint,text),privado.contacto_mensajes(bigint);
+DROP FUNCTION privado.contacto_cerrar(),privado.contacto_autorizar(bigint,text),privado.contacto_mensajes(bigint),privado.contacto_privado_permitido(public.solicitudes_servicio);
 DROP TABLE public.contacto_servicio_accesos,public.mensajes_servicio,public.contacto_servicio;
 DELETE FROM public.notificaciones WHERE evento='servicio_mensaje';
 ALTER TABLE public.notificaciones DROP CONSTRAINT notificaciones_evento_check;

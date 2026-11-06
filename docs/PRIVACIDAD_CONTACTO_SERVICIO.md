@@ -17,6 +17,13 @@ Controles:
 - El número no se copia a notificaciones, correos, bitácoras ni auditoría.
 - El consentimiento se registra con su versión (`2026-11-v1`) y fecha, y puede retirarse en cualquier momento.
 
+Estado actual (2026-11-05): activo en producción solo para solicitudes y prestadores DEMO; el servidor rechaza
+compartir el teléfono privado en operaciones reales hasta que se apruebe este aviso.
+
+Copias fuera de la tabla: los respaldos automáticos de la base pueden conservar el número hasta que expiren; no se
+editan. AutoTech no lo escribe en registros, pero no se verificó si los registros internos del proveedor de
+infraestructura conservan parámetros de peticiones.
+
 Límite honesto: AutoTech deja de mostrar el número, pero no puede borrar lo que el prestador ya haya anotado o
 guardado en su propio teléfono.
 
