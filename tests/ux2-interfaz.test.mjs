@@ -43,6 +43,7 @@ function crearDOM() {
   const oyentes = new Map();
   const documento = {
     activeElement: null,
+    querySelectorAll: () => [],
     getElementById(id) {
       if (!nodos.has(id)) {
         const clases = new Set(id === 'comprobante-modal' ? ['hidden'] : []);

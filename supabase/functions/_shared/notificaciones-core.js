@@ -14,6 +14,7 @@ export const EVENTOS_NOTIFICACION = Object.freeze({
   oferta_recibida: ['Nueva oferta recibida', 'Recibiste una oferta para tu solicitud.'],
   oferta_aceptada: ['Oferta aceptada', 'Tu oferta fue aceptada. Revisa el panel del prestador.'],
   oferta_no_elegida: ['Oferta no elegida', 'Tu oferta no fue elegida.'],
+  servicio_mensaje: ['Mensaje del servicio', 'Hay un nuevo aviso de coordinación en tu servicio.'],
   servicio_en_camino: ['Prestador en camino', 'El prestador está en camino.'],
   servicio_iniciado: ['Servicio iniciado', 'Tu servicio figura como iniciado.'],
   servicio_completado: ['Servicio completado', 'Tu servicio figura como completado.'],

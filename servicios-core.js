@@ -1,5 +1,6 @@
 /* Solicitudes de auxilio: validación y presentación puras, sin DOM ni RPC. */
 import { escapeHTML } from './logistics-core.js';
+import { htmlContenedorContacto } from './contacto-servicio-core.js';
 
 export const SERVICIO_NO_ACTIVADO = 'Las solicitudes de auxilio aún no están activadas.';
 export const ETIQUETAS_ESTADO_SOLICITUD = Object.freeze({
@@ -143,7 +144,7 @@ export function htmlMisSolicitudes(solicitudes = [], { codigos = {}, nombresCate
       ${acciones.verCodigo ? boton('codigo', s.id, 'Ver código de cierre') : ''}</div>
       ${acciones.aviso ? `<p>${escapeHTML(acciones.aviso)}</p>` : ''}
       ${codigo ? `<p class="servicios-codigo">${escapeHTML(codigo)}</p><p>Dáselo al prestador solo cuando el trabajo esté terminado</p>${boton('regenerar', s.id, 'Generar otro código')}` : ''}
-    </article>`;
+    ${['aceptada','en_camino','en_servicio'].includes(s.estado) ? htmlContenedorContacto(s.id, 'cliente') : ''}</article>`;
   }).join('');
 }
 
@@ -187,7 +188,7 @@ export function htmlBandejaProveedor(bandeja = {}, { establecimientoId, nombresC
       <label><input name="cobro_reportado" type="checkbox" aria-label="Recibí el pago directamente del cliente"> Recibí el pago directamente del cliente</label>
       <p>AutoTech no procesa pagos. La casilla reporta si recibiste el pago; el código confirma el fin del trabajo.</p>
       <button type="submit" class="btn-primary px-3 py-2 rounded-xl">Completar servicio</button></form>` : ''}
-    </article>`;
+    ${['aceptada','en_camino','en_servicio'].includes(s.estado) ? htmlContenedorContacto(s.id, 'prestador') : ''}</article>`;
   }).join('');
   return `<p>Disponible para ofertar: ${disponible ? 'sí' : 'no'}</p>${!disponible ? '<p>Debes declarar disponibilidad para enviar ofertas.</p>' : ''}
     <h3 class="font-bold">Solicitudes abiertas</h3>${abiertas || '<p>No hay solicitudes abiertas en tu cobertura.</p>'}

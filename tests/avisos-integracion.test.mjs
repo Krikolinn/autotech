@@ -240,6 +240,7 @@ test('NOTIF integración: los cuatro cargadores reales aceptan snapshots sin otr
     requerirNegocioERP: () => 5, consultaPedidosERP: 0,
     usuarioNegocios: 'u1', negocioActivo: 5,
     noActivado: false, versionSesion: 0, consultaCliente: 0, consultaBandeja: 0,
+    cargarContactosCliente: async () => {},
     solicitudes: [], codigos: {}, el, nombresCategoria: () => ({}),
     establecimientos: [{ id: 3 }], establecimientoId: () => '3',
     htmlMisSolicitudes: servicios.htmlMisSolicitudes, htmlBandejaProveedor: servicios.htmlBandejaProveedor,

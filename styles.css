@@ -1627,3 +1627,11 @@ html { scroll-padding-top: 5.5rem; scroll-behavior: smooth; }
 .avisos-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3rem; padding: .1rem .35rem; border-radius: 1rem; background: #ea580c; color: white; font-size: .7rem; font-weight: 800; }
 .avisos-badge[hidden] { display: none; }
 .avisos-alcance { color: #a1a1aa; font-size: .75rem; margin: .5rem 0; }
+
+.contacto-servicio { min-width:0; overflow-wrap:anywhere; display:grid; gap:12px; margin-top:16px; }
+.contacto-servicio button,.contacto-servicio a,.contacto-servicio select,.contacto-servicio input[type=tel] { min-height:44px; max-width:100%; padding:10px; border:1px solid currentColor; border-radius:8px; }
+.contacto-servicio label { display:block; }
+.contacto-servicio input[type=tel],.contacto-servicio select { width:100%; box-sizing:border-box; }
+.contacto-rapidos { display:flex; flex-wrap:wrap; gap:8px; }
+.contacto-rapidos button { white-space:normal; }
+.contacto-servicio a { display:inline-flex; align-items:center; width:fit-content; box-sizing:border-box; }

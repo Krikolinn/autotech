@@ -1,4 +1,5 @@
 /* Adaptador local de la interfaz de auxilio. El sondeo se coordina en avisos.js. */
+import { htmlContacto, contactoNoDisponible, errorContacto, minutosContacto } from './contacto-servicio-core.js';
 import { supabaseClient, showToast } from './app.js';
 import { currentUser, currentRole } from './auth.js';
 import { escapeHTML } from './logistics-core.js';
@@ -115,6 +116,24 @@ function avisoCategoria() {
 function pintarSolicitudes() {
   el('servicios-mis-solicitudes').innerHTML = htmlMisSolicitudes(solicitudes, { codigos, nombresCategoria: nombresCategoria() });
 }
+// El sondeo repinta las tarjetas: lo que la persona está escribiendo se conserva solo en memoria.
+const CAMPOS_CONTACTO = '[data-contacto-telefono],[data-contacto-consentimiento],[data-contacto-minutos]';
+function capturarBorradores(raiz) {
+  const borradores = new Map();
+  raiz?.querySelectorAll?.('[data-contacto-id]')?.forEach(tarjeta => {
+    const campos = [...tarjeta.querySelectorAll(CAMPOS_CONTACTO)].map(c => c.type === 'checkbox' ? c.checked : c.value);
+    if (campos.some(Boolean)) borradores.set(tarjeta.dataset.contactoId, campos);
+  });
+  return borradores;
+}
+function restaurarBorradores(raiz, borradores) {
+  raiz?.querySelectorAll?.('[data-contacto-id]')?.forEach(tarjeta => {
+    const campos = borradores.get(tarjeta.dataset.contactoId);
+    if (campos) tarjeta.querySelectorAll(CAMPOS_CONTACTO).forEach((c, i) => {
+      if (c.type === 'checkbox') c.checked = campos[i] === true; else if (typeof campos[i] === 'string') c.value = campos[i];
+    });
+  });
+}
 export async function actualizarMisSolicitudes(datosAvisos) {
   if (!usuario || usuario.id !== currentUser?.id || noActivado) return;
   const version = versionSesion;
@@ -125,7 +144,10 @@ export async function actualizarMisSolicitudes(datosAvisos) {
   // No conservar códigos de servicios que terminaron entre actualizaciones.
   const activos = new Set(solicitudes.filter(s => ['aceptada', 'en_camino', 'en_servicio'].includes(s.estado)).map(s => String(s.id)));
   for (const id of Object.keys(codigos)) if (!activos.has(id)) delete codigos[id];
+  const borradores = capturarBorradores(el('servicios-mis-solicitudes'));
   pintarSolicitudes();
+  await cargarContactosCliente();
+  restaurarBorradores(el('servicios-mis-solicitudes'), borradores);
 }
 async function cargarPersonal() {
   if (!usuario || noActivado) return;
@@ -175,7 +197,9 @@ export async function actualizarBandeja(datosAvisos) {
     : await rpcCompartida(`prestador:${id}`, 'proveedor_bandeja_solicitudes', { p_establecimiento_id: id });
   if (!datos) return;
   if (version !== versionSesion || usuario?.id !== currentUser?.id || consulta !== consultaBandeja || id !== establecimientoId() || noActivado) return;
+  const borradores = capturarBorradores(el('servicios-bandeja'));
   el('servicios-bandeja').innerHTML = htmlBandejaProveedor(datos ?? {}, { establecimientoId: id, nombresCategoria: nombresCategoria() });
+  restaurarBorradores(el('servicios-bandeja'), borradores);
 }
 async function cambiarSesion(nuevoUsuario, forzar = false) {
   if (!forzar && usuario?.id === nuevoUsuario?.id) return;
@@ -402,4 +426,55 @@ if (window.__modulosListos) inicializarServicios();
 else window.addEventListener('autotech:modulos-listos', () => { inicializarServicios(); }, { once: true });
 window.addEventListener('autotech:equipo', () => {
   if (usuario && !noActivado) cargarPersonal().then(() => actualizarBandeja()).catch(error => fallo(error, 'servicios-proveedor-resultado'));
+});
+
+// Los teléfonos del prestador se consultan bajo demanda: nunca desde el sondeo.
+async function cargarContactosCliente() {
+  for (const tarjeta of document.querySelectorAll('[data-contacto-lado="cliente"]')) {
+    try {
+      const datos = await rpc('cliente_contacto_servicio', { p_solicitud_id: tarjeta.dataset.contactoId });
+      if (tarjeta.isConnected) tarjeta.innerHTML = htmlContacto('cliente', datos);
+    } catch (error) { if (tarjeta.isConnected) tarjeta.hidden = true; }
+  }
+}
+async function operarContacto(boton) {
+  const tarjeta = boton.closest('[data-contacto-id]');
+  if (!tarjeta || boton.disabled) return;
+  const lado = tarjeta.dataset.contactoLado;
+  const args = { p_solicitud_id: tarjeta.dataset.contactoId };
+  const accion = boton.dataset.contactoAccion;
+  boton.disabled = true;
+  try {
+    let datos;
+    if (accion === 'mensaje') {
+      const minutos = minutosContacto(boton.dataset.codigo, tarjeta.querySelector('[data-contacto-minutos]')?.value);
+      // Conservar la clave y el payload ante un fallo de red; un nuevo envío confirmado genera otra clave.
+      if (!boton.contactoPendiente) boton.contactoPendiente = { ...args, p_codigo: boton.dataset.codigo, p_minutos: minutos, p_clave: crypto.randomUUID() };
+      const mensaje = await rpc('servicio_enviar_mensaje', boton.contactoPendiente);
+      boton.contactoPendiente = null;
+      if (!tarjeta.isConnected) return;
+      const li = document.createElement('li');
+      li.textContent = mensaje.codigo === 'llegada_estimada' ? `Llego en ~${mensaje.minutos} min` : boton.textContent;
+      tarjeta.querySelector('ol').prepend(li);
+      while (tarjeta.querySelector('ol').children.length > 20) tarjeta.querySelector('ol').lastElementChild.remove();
+      tarjeta.querySelector('[data-contacto-resultado]').textContent = 'Mensaje enviado.';
+      return;
+    } else if (accion === 'compartir') {
+      datos = await rpc('cliente_compartir_telefono', { ...args, p_telefono: tarjeta.querySelector('[data-contacto-telefono]').value,
+        p_consentimiento: tarjeta.querySelector('[data-contacto-consentimiento]').checked });
+    } else if (accion === 'retirar') datos = await rpc('cliente_retirar_telefono', args);
+    else datos = await rpc('proveedor_contacto_servicio', args);
+    if (tarjeta.isConnected) tarjeta.innerHTML = htmlContacto(lado, datos);
+  } catch (error) {
+    if (!tarjeta.isConnected || error === OBSOLETA) return;
+    if (contactoNoDisponible(error) || error?.code === '42501') { tarjeta.replaceChildren(); tarjeta.hidden = true; }
+    else {
+      if (error?.code === '22023') boton.contactoPendiente = null;
+      tarjeta.querySelector('[data-contacto-resultado]').textContent = error?.message === 'Selecciona los minutos que deseas declarar.' ? error.message : errorContacto(error);
+    }
+  } finally { boton.disabled = false; }
+}
+document.addEventListener('click', evento => {
+  const boton = evento.target.closest('[data-contacto-accion]');
+  if (boton) operarContacto(boton);
 });

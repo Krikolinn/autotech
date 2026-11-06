@@ -1,4 +1,4 @@
-// Reversión conjunta de 20261116–20261120: PostgreSQL efímero, sin Supabase remoto.
+// Reversión conjunta de 20261116–21261121: PostgreSQL efímero, sin Supabase remoto.
 // Aplica la cadena, revierte en orden inverso y exige políticas, privilegios y funciones idénticos a antes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +34,7 @@ const BASE = [
   'supabase/migrations/20261115_alta_comercial.sql',
 ].map(p => path.join(RAIZ, p));
 const NUEVAS = ['20261116_importacion_inventario', '20261117_demo_y_publicacion', '20261118_invitaciones_personal',
-  '20261119_motor_verificacion', '20261120_notificaciones']
+  '20261119_motor_verificacion', '20261120_notificaciones', '20261121_contacto_servicio']
   .map(n => leer(`supabase/migrations/${n}.sql`));
 const binarios = buscarBinarios();
 const omitir = binarios ? false : 'No hay binarios de PostgreSQL; define AUTOTECH_PG_BIN para ejecutarlas.';
@@ -62,14 +62,14 @@ const estado = pg => ejecutar(pg, `SELECT jsonb_build_object(
 const normalizar = salida => Object.fromEntries(Object.entries(JSON.parse(salida))
   .map(([clave, valores]) => [clave, (valores ?? []).map(v => JSON.stringify(v)).sort()]));
 
-test('[ACT] 20261116–20 se revierten en orden inverso sin residuos y se reaplican', { skip: omitir }, async (t) => {
+test('[ACT] 20261116–21 se revierten en orden inverso sin residuos y se reaplican', { skip: omitir }, async (t) => {
   const pg = await crearPostgresLocal({ binarios, archivos: BASE });
   t.after(() => pg.detener());
   ejecutar(pg, 'ALTER TABLE auth.users ADD COLUMN email_confirmed_at timestamptz;');
   const antes = estado(pg);
   for (const sql of NUEVAS) ejecutar(pg, sql);
   assert.notDeepEqual(normalizar(estado(pg)), normalizar(antes));
-  for (const r of ['reversion_notificaciones_20261120', 'reversion_motor_20261119', 'reversion_invitaciones_20261118',
+  for (const r of ['reversion_contacto_servicio_20261121', 'reversion_notificaciones_20261120', 'reversion_motor_20261119', 'reversion_invitaciones_20261118',
     'reversion_demo_publicacion_20261117', 'reversion_importacion_20261116'])
     ejecutar(pg, leer(`supabase/operaciones/${r}.sql`));
   assert.deepEqual(normalizar(estado(pg)), normalizar(antes));
