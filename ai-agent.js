@@ -1147,7 +1147,7 @@ export function alAbrirChat() {
       );
     } else {
       cont.innerHTML = `
-        <div class="text-center py-6">
+        <div class="text-center py-6" data-aviso-sin-sesion>
           <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center mx-auto mb-3">
             <i class="fa-solid fa-robot text-white text-sm"></i>
           </div>
@@ -1255,7 +1255,13 @@ function onCambioSesion() {
     imagenPendiente = null;
     const cont = elMensajes();
     if (cont) cont.innerHTML = '';
+    return;
   }
+  // La sesión puede restaurarse después de abrir el chat: el aviso «Inicia sesión» se reemplaza por el saludo.
+  const aviso = elMensajes()?.querySelector('[data-aviso-sin-sesion]');
+  if (!aviso) return;
+  aviso.remove();
+  if (!document.getElementById('chat-modal')?.classList.contains('hidden')) alAbrirChat();
 }
 
 window.addEventListener('autotech:sesion', onCambioSesion);
