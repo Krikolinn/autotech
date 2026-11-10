@@ -96,6 +96,24 @@ test('[roles staging] superadmin solo para la cuenta indicada y repetir el scrip
   assert.equal(pg.valor(`SELECT count(*) FROM public.personal_establecimiento`), '1');
 });
 
+test('[roles staging] tienda2 opcional, confirmada, distinta y solo DEMO 2', { skip: omitir }, () => {
+  const correo = 'prueba+tienda2@ejemplo.test';
+  pg.valor(`INSERT INTO auth.users VALUES ('00000000-0000-0000-0000-0000000000b2', '${correo}', now())`);
+  assert.notEqual(asignar({ ...BASICOS, tienda2: BASICOS.tienda }).status, 0);
+  assert.notEqual(asignar({ ...BASICOS, tienda2: 'prueba+sinconfirmar@ejemplo.test' }).status, 0);
+  pg.valor(`UPDATE public.refaccionarias SET es_demo = false WHERE id = 2`);
+  assert.notEqual(asignar({ ...BASICOS, tienda2: correo }).status, 0);
+  pg.valor(`UPDATE public.refaccionarias SET es_demo = true, nombre_comercial = 'Real' WHERE id = 2`);
+  assert.notEqual(asignar({ ...BASICOS, tienda2: correo }).status, 0);
+  pg.valor(`UPDATE public.refaccionarias SET nombre_comercial = 'DEMO · Sur Staging' WHERE id = 2`);
+  const r = asignar({ ...BASICOS, tienda2: correo });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(asignar({ ...BASICOS, tienda2: correo }).status, 0);
+  assert.equal(pg.valor(`SELECT rol FROM profiles WHERE email = '${correo}'`), 'empleado');
+  assert.equal(pg.valor(`SELECT count(*) FROM personal_refaccionaria WHERE usuario_id = '00000000-0000-0000-0000-0000000000b2' AND activo AND refaccionaria_id = 2 AND rol_negocio = 'admin'`), '1');
+  assert.equal(pg.valor(`SELECT count(*) FROM personal_refaccionaria WHERE usuario_id = '00000000-0000-0000-0000-0000000000b2' AND activo AND refaccionaria_id <> 2`), '0');
+});
+
 test('[roles staging] fuera de staging no asigna ningún rol', { skip: omitir }, () => {
   pg.valor(`UPDATE public.refaccionarias SET nombre_comercial = 'Refaccionaria Real' WHERE id = 1`);
   const antes = [estado(), membresias()];

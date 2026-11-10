@@ -164,3 +164,46 @@ creadas en el panel). Por eso se copia **solo la estructura** de producción.
 - `asesor-ia` y las funciones de correo **no** se despliegan en staging: el asistente de IA no responderá ahí hasta
   configurarle una clave propia con tope de gasto.
 - El script se detiene si el volcado contiene filas, la referencia de producción, un JWT, claves secretas o URL.
+
+## Prueba E2E de staging
+
+En Authentication → Users del proyecto **xoucakowjzuqaybawgoy**, crea una cuenta DEMO
+confirmada con alias `+tienda2`, distinta de cliente, tienda y prestador. Asigna los
+roles con el script 03 (el parámetro `tienda2` es opcional; omite `admin`):
+
+```sh
+psql "$STAGING_DB_URL" -X \
+  -v cliente="$E2E_CLIENTE_EMAIL" -v tienda="$E2E_TIENDA_EMAIL" \
+  -v tienda2="$E2E_TIENDA2_EMAIL" -v prestador="$E2E_PRESTADOR_EMAIL" \
+  -f supabase/staging/03_roles_prueba.sql
+```
+
+Exporta `E2E_CLIENTE_EMAIL`, `E2E_TIENDA_EMAIL`, `E2E_TIENDA2_EMAIL`,
+`E2E_PRESTADOR_EMAIL` y `E2E_SUPABASE_ANON_KEY` (clave pública de staging).
+Con Node 20+, lee las contraseñas sin eco ni valores en el historial (válido en bash y zsh; en zsh `read -p` no es
+un aviso, por eso se imprime antes con `echo -n`):
+
+```bash
+echo -n 'Contraseña cliente: '; read -rs E2E_CLIENTE_PASSWORD; echo
+echo -n 'Contraseña tienda: '; read -rs E2E_TIENDA_PASSWORD; echo
+echo -n 'Contraseña tienda2: '; read -rs E2E_TIENDA2_PASSWORD; echo
+echo -n 'Contraseña prestador: '; read -rs E2E_PRESTADOR_PASSWORD; echo
+export E2E_CLIENTE_PASSWORD E2E_TIENDA_PASSWORD E2E_TIENDA2_PASSWORD E2E_PRESTADOR_PASSWORD
+node scripts/e2e-staging.mjs
+unset E2E_CLIENTE_PASSWORD E2E_TIENDA_PASSWORD E2E_TIENDA2_PASSWORD E2E_PRESTADOR_PASSWORD
+```
+
+No uses `set -x`. La URL predeterminada es exclusivamente staging; opcionalmente
+`E2E_SUPABASE_URL` debe apuntar al mismo proyecto. No se usa service_role.
+El script solo lee con tienda y prueba escritura con tienda2: PATCH al estado
+actual y RPC `Confirmada`, que debe rechazar por permiso incluso si la reserva
+ya venció. La RPC de cliente puede procesar vencimientos de solicitudes propias;
+la cuenta prestador DEMO debe carecer de solicitudes como cliente.
+La salida va a stdout: 0 indica éxito, 1 fallo y 2 configuración inválida.
+Las lecturas directas de servicios verifican asignación activa al establecimiento
+1 y ofertas de ese establecimiento, según RLS; no confunden la bandeja de cobertura
+abierta con esas tablas. Ejecuta las pruebas offline con:
+
+```sh
+node --test tests/e2e-staging.test.mjs tests/roles-prueba-staging.test.mjs
+```
