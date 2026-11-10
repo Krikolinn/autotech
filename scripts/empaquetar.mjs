@@ -5,6 +5,19 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REF_PRODUCCION = 'uiizllxjrsstefjesmny';
+/** La URL debe ser la de un proyecto de Supabase distinto de producción, y la clave anónima, de ese mismo proyecto. */
+export function validarStaging(variables) {
+  const url = /^https:\/\/([a-z0-9]{20})\.supabase\.co$/.exec(variables.AUTOTECH_SUPABASE_URL);
+  if (!url) throw new Error('AUTOTECH_SUPABASE_URL debe ser https://<ref>.supabase.co');
+  if (url[1] === REF_PRODUCCION) throw new Error('Staging no puede usar el proyecto de producción');
+  const clave = variables.AUTOTECH_SUPABASE_ANON_KEY;
+  if (clave.startsWith('eyJ')) {
+    let datos = null;
+    try { datos = JSON.parse(Buffer.from(clave.split('.')[1], 'base64url').toString()); } catch {}
+    if (datos?.role !== 'anon' || datos?.ref !== url[1]) throw new Error('La clave de staging debe ser la anónima del mismo proyecto');
+  } else if (!clave.startsWith('sb_publishable_')) throw new Error('La clave de staging debe ser anónima o publicable');
+}
 const compartido = 'supabase/functions/_shared/notificaciones-core.js';
 export function excluido(nombre) {
   return nombre.split('/').some(p => /^(?:\.env.*|\.git.*|respaldos|tests|docs|\.claude|\.kiro|\.vscode|node_modules|scripts)$/.test(p)) || /\.(?:md|sql)$/i.test(nombre) || (nombre.startsWith('supabase/') && nombre !== compartido);
@@ -48,6 +61,7 @@ function destino(nombre, url) {
 export function empaquetar({ raiz = RAIZ, salida = 'dist', entorno, variables = process.env } = {}) {
   if (!['produccion', 'staging'].includes(entorno)) throw new Error('Usa --entorno produccion|staging [--salida dist]');
   if (entorno === 'staging' && (!variables.AUTOTECH_SUPABASE_URL || !variables.AUTOTECH_SUPABASE_ANON_KEY)) throw new Error('Staging exige AUTOTECH_SUPABASE_URL y AUTOTECH_SUPABASE_ANON_KEY');
+  if (entorno === 'staging') validarStaging(variables);
   const out = path.resolve(raiz, salida);
   // No borrar el repositorio, sus ancestros ni carpetas fuente existentes.
   if (out === raiz || raiz.startsWith(out + path.sep) || (fs.existsSync(out) && fs.readdirSync(out).length && !fs.existsSync(path.join(out, 'version.json')))) throw new Error('Salida insegura: usa un directorio vacío o un paquete anterior');
@@ -66,6 +80,7 @@ export function empaquetar({ raiz = RAIZ, salida = 'dist', entorno, variables = 
     if (nombre === 'config-publica.js' && entorno === 'staging') {
       let texto = datos.toString().replace(/export const CONFIG_SUPABASE = Object.freeze\([\s\S]*?\);/, () => `export const CONFIG_SUPABASE = Object.freeze(${JSON.stringify({url:variables.AUTOTECH_SUPABASE_URL, claveAnonima:variables.AUTOTECH_SUPABASE_ANON_KEY})});`).replace("export const entorno = 'produccion';", "export const entorno = 'staging';");
       texto = texto.replace(/claveApi: '[^']*'/, () => `claveApi: ${JSON.stringify(variables.AUTOTECH_MAPTILER_KEY || '')}`);
+      texto = texto.replace('asesorIA: true', `asesorIA: ${variables.AUTOTECH_ASESOR_IA === 'activo'}`);
       datos = Buffer.from(texto);
     }
     if (nombre === compartido) {
@@ -113,6 +128,16 @@ export function empaquetar({ raiz = RAIZ, salida = 'dist', entorno, variables = 
   try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {cwd:raiz, stdio:['ignore','pipe','ignore']}).toString().trim(); } catch {}
   const fecha = variables.SOURCE_DATE_EPOCH ? new Date(Number(variables.SOURCE_DATE_EPOCH)*1000) : new Date();
   archivos.set('version.json', Buffer.from(JSON.stringify({fechaConstruccion:fecha.toISOString(), commit, entorno}, null, 2)+'\n'));
+  if (entorno === 'staging') {
+    // Staging solo habla con su propio proyecto: la CSP no admite otro Supabase y nada puede nombrar producción.
+    const host = new URL(variables.AUTOTECH_SUPABASE_URL).host;
+    const cabeceras = archivos.get('_headers').toString();
+    if (!cabeceras.includes('https://*.supabase.co wss://*.supabase.co')) throw new Error('No se pudo acotar connect-src de staging');
+    archivos.set('_headers', Buffer.from(cabeceras.replace('https://*.supabase.co wss://*.supabase.co', `https://${host} wss://${host}`)));
+    for (const [nombre, datos] of archivos) {
+      if (datos.toString().includes(REF_PRODUCCION)) throw new Error(`El paquete de staging menciona producción en ${nombre}`);
+    }
+  }
   for (const [nombre, datos] of archivos) escanearSecretos(datos.toString(), nombre);
   fs.rmSync(out, {recursive:true, force:true});
   let bytes = 0;

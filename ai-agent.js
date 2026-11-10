@@ -18,6 +18,7 @@
 
 import { showToast, supabaseClient, SUPABASE_URL, SUPABASE_ANON_KEY } from './app.js';
 import { currentUser } from './auth.js';
+import { CONFIG_FUNCIONES } from './config-publica.js';
 import {
   coordenadaValida,
   calcularDistanciaKm,
@@ -199,7 +200,16 @@ function actualizarEstadoBoton() {
  * Actualiza la visibilidad del input y del aviso de sesión.
  * Se llama al abrir el chat y cuando cambia la autenticación.
  */
+// Staging se empaqueta con el asesor apagado hasta tener su propia clave y tope de gasto (CONFIG_FUNCIONES).
+const ASESOR_DISPONIBLE = CONFIG_FUNCIONES?.asesorIA !== false;
+const AVISO_NO_DISPONIBLE = 'El Asesor IA no está disponible temporalmente en este entorno. El catálogo, el carrito, los talleres y el auxilio vial funcionan con normalidad.';
+
 function sincronizarEstadoSesion() {
+  if (!ASESOR_DISPONIBLE) {
+    elFilaInput()?.classList.add('hidden');
+    elAvisoNoSesion()?.classList.add('hidden');
+    return;
+  }
   const usuario = typeof currentUser !== 'undefined' ? currentUser : window.AuthModule?.currentUser;
   const tieneSesion = Boolean(usuario);
   elFilaInput()?.classList.toggle('hidden', !tieneSesion);
@@ -254,6 +264,7 @@ const MENSAJES_ESTADO_ASESOR = Object.freeze({
  * @returns {Promise<{ role: string, parts: Array<object> }>}
  */
 async function llamarModelo(contents, signal, { reintento = false } = {}) {
+  if (!ASESOR_DISPONIBLE) throw new ErrorAsesorIA(AVISO_NO_DISPONIBLE, 503);
   const { data: { session } } = await supabaseClient.auth.getSession();
   if (!session?.access_token) throw new ErrorAsesorIA(MENSAJES_ESTADO_ASESOR[401], 401);
 
@@ -884,6 +895,10 @@ function etiquetaHerramienta(nombre) {
  */
 export async function enviarMensajeAgente() {
   const input = elInput();
+  if (!ASESOR_DISPONIBLE) {
+    showToast(AVISO_NO_DISPONIBLE, 'warning', DURACION_MS_TOAST_AVISO);
+    return;
+  }
   const texto = (input?.value ?? '').trim();
   if (!texto || procesando) return;
   tarjetaDelCiclo = '';
@@ -1135,6 +1150,19 @@ export function alAbrirChat() {
   sincronizarEstadoSesion();
   const cont = elMensajes();
   if (!cont) return;
+  if (!ASESOR_DISPONIBLE) {
+    if (!cont.querySelector('[data-asesor-no-disponible]')) {
+      cont.innerHTML = `
+        <div class="text-center py-6" data-asesor-no-disponible role="status">
+          <div class="w-10 h-10 rounded-2xl btn-primary flex items-center justify-center mx-auto mb-3">
+            <i class="fa-solid fa-robot text-white text-sm"></i>
+          </div>
+          <p class="text-zinc-300 text-xs font-semibold">Asesor IA temporalmente no disponible</p>
+          <p class="text-zinc-500 text-xs mt-1">${AVISO_NO_DISPONIBLE}</p>
+        </div>`;
+    }
+    return;
+  }
 
   if (cont.childElementCount === 0) {
     const usuario = typeof currentUser !== 'undefined' ? currentUser : window.AuthModule?.currentUser;

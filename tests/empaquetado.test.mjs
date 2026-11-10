@@ -57,14 +57,36 @@ test('hashes transitivos, repetibilidad y limpieza', t => {
   assert.notEqual(leer(path.join(dir,'dist/index.html')),antes);
   assert.notEqual(leer(path.join(dir,'dist/app.js')),app);
 });
+// Clave anónima con la forma de Supabase (payload con ref y role), firmada con basura: solo se lee el payload.
+const jwt = datos => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(datos)).toString('base64url')}.firma`;
+const STAGING = {AUTOTECH_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co', AUTOTECH_SUPABASE_ANON_KEY:jwt({ref:'abcdefghijklmnopqrst', role:'anon'})};
+test('staging rechaza producción, claves de otro proyecto o con privilegios', t => {
+  const dir = fixture(t);
+  const intentar = extra => () => build(dir,{entorno:'staging',variables:{...variables,...STAGING,...extra}});
+  assert.throws(intentar({AUTOTECH_SUPABASE_URL:'https://uiizllxjrsstefjesmny.supabase.co'}),/no puede usar el proyecto de producción/);
+  assert.throws(intentar({AUTOTECH_SUPABASE_URL:'http://abcdefghijklmnopqrst.supabase.co'}),/debe ser https/);
+  assert.throws(intentar({AUTOTECH_SUPABASE_ANON_KEY:jwt({ref:'uiizllxjrsstefjesmny', role:'anon'})}),/anónima del mismo proyecto/);
+  assert.throws(intentar({AUTOTECH_SUPABASE_ANON_KEY:jwt({ref:'abcdefghijklmnopqrst', role:'service_role'})}),/anónima del mismo proyecto/);
+  assert.throws(intentar({AUTOTECH_SUPABASE_ANON_KEY:'sb_secret_x'}),/anónima o publicable/);
+  build(dir,{entorno:'staging',variables:{...variables,...STAGING}});
+  assert.match(leer(path.join(dir,'dist/version.json')),/"entorno": "staging"/);
+});
 test('staging exige variables y no modifica configuración fuente', t => {
   const dir = fixture(t), config = leer(path.join(dir,'config-publica.js'));
   assert.throws(() => build(dir,{entorno:'staging'}),/Staging exige/);
-  build(dir,{entorno:'staging',variables:{...variables,AUTOTECH_SUPABASE_URL:'https://staging.example.supabase.co',AUTOTECH_SUPABASE_ANON_KEY:'sb_publishable_ejemplo',AUTOTECH_MAPTILER_KEY:'mapa-publico'}});
+  build(dir,{entorno:'staging',variables:{...variables,...STAGING,AUTOTECH_SUPABASE_ANON_KEY:'sb_publishable_ejemplo',AUTOTECH_MAPTILER_KEY:'mapa-publico'}});
   const generado = leer(path.join(dir,'dist/config-publica.js'));
-  assert.match(generado,/https:\/\/staging.example.supabase.co/);
+  assert.match(generado,/https:\/\/abcdefghijklmnopqrst\.supabase\.co/);
   assert.match(generado,/sb_publishable_ejemplo/); assert.match(generado,/mapa-publico/);
   assert.match(generado,/entorno = 'staging'/);
+  // Asesor IA apagado en staging salvo petición explícita; la CSP solo admite el Supabase de staging.
+  assert.match(generado,/asesorIA: false/);
+  const cabeceras = leer(path.join(dir,'dist/_headers'));
+  assert.match(cabeceras,/connect-src 'self' https:\/\/abcdefghijklmnopqrst\.supabase\.co wss:\/\/abcdefghijklmnopqrst\.supabase\.co /);
+  assert.doesNotMatch(cabeceras,/\*\.supabase\.co/);
+  for (const n of listar(path.join(dir,'dist'))) assert.doesNotMatch(leer(path.join(dir,'dist',n)),/uiizllxjrsstefjesmny/,n);
+  build(dir,{entorno:'staging',variables:{...variables,...STAGING,AUTOTECH_ASESOR_IA:'activo'}});
+  assert.match(leer(path.join(dir,'dist/config-publica.js')),/asesorIA: true/);
   assert.equal(leer(path.join(dir,'config-publica.js')),config);
 });
 test('rechaza secretos plantados, exclusiones e imports ausentes', t => {

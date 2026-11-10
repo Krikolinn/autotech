@@ -56,5 +56,11 @@ export const CONFIG_NEGOCIO = Object.freeze({
   urlTerminos: null,
 });
 
+/**
+ * Módulos que dependen de servicios con costo o claves propias por entorno. El empaquetado de staging apaga el
+ * asesor IA salvo que se construya con AUTOTECH_ASESOR_IA=activo (requiere su propia Edge Function, clave y tope).
+ */
+export const CONFIG_FUNCIONES = Object.freeze({ asesorIA: true });
+
 export const CONFIG_SUPABASE = Object.freeze({ url: 'https://uiizllxjrsstefjesmny.supabase.co', claveAnonima: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpaXpsbHhqcnNzdGVmamVzbW55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQ5MDYsImV4cCI6MjEwNDY3MDkwNn0.NwIZf1pwpDUpEfdP7_Gb0D4rlC-EpmMKp14dsByAyqc' });
 export const entorno = 'produccion';
