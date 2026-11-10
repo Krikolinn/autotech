@@ -362,3 +362,12 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
   escalonada, destello del titular, luz en categorías y botones, despliegue de comparación/filtros, revelado de
   secciones. Solo transform/opacity, pausa con pestaña oculta, versión estática con movimiento reducido; las
   tarjetas con botones no se mueven en hover. Verificado en navegador (10 animaciones en marcha). 889/889.
+- STAGING ABIERTO (2026-11-08/10): Supabase staging `xoucakowjzuqaybawgoy` preparado por el dueño (3er intento; fixes
+  9c61289/bfb179a: supabase_admin, privilegios por defecto, huella con search_path fijo). Roles de prueba con
+  03_roles_prueba.sql (27b27ab) + tienda2 = cuenta existente edu…, admin solo de refaccionaria DEMO 2. Paquete staging
+  exclusivo (744219d), asesor IA apagado en staging. Worker privado `autotech-staging.irving-ramirezgmz.workers.dev`
+  con puerta de acceso. Móvil y mapa (a5a29a7, 4d5ba98), MapTiler real con dataviz-dark (clave pública, origen
+  workers.dev autorizado). GPS aproximado > 1 km no despacha (ef342c6). Probado por el dueño en Android.
+- E2E STAGING 5/5 (2026-11-10, ec45732): pedido DEMO #2 solo en refaccionaria 1; tienda2 no lo lee ni modifica;
+  prestador acotado; comprobante y total del cliente ($1,265.56); reservas = stock_reservado. Testing de staging
+  CERRADO. Siguiente: preparativos del piloto comercial (dominio, legal, notificaciones, infraestructura, cobros).
