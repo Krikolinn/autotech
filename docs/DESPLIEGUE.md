@@ -124,8 +124,13 @@ creadas en el panel). Por eso se copia **solo la estructura** de producción.
 3. El script:
    - se niega si `STAGING_DB_URL` apunta a producción o si staging no está vacío;
    - hace `pg_dump --schema-only` de `public` y `privado` y verifica que no traiga filas;
-   - crea las extensiones, restaura en una transacción y carga `supabase/staging/01_referencia.sql` y
-     `02_negocios_ficticios.sql`;
+   - omite los privilegios por defecto de `supabase_admin` (rol reservado de Supabase; staging ya los trae) y se
+     detiene si aparece cualquier otro rol que no sea `postgres`;
+   - crea las extensiones y restaura en una sola transacción: primero retira los privilegios por defecto de fábrica
+     de `postgres` (si no, cada tabla y función restaurada quedaría abierta a `anon`), luego la estructura, y al final
+     exige que la huella de permisos, RLS, políticas y funciones (`supabase/staging/huella_permisos.sql`) sea igual a
+     la de producción; si difiere, revierte todo;
+   - carga `supabase/staging/01_referencia.sql` y `02_negocios_ficticios.sql`;
    - configura la verificación de cuentas por petición y los 2 cron;
    - compara la huella de funciones con producción.
 4. Cuentas de prueba: regístralas desde la app de staging con correos tuyos (p. ej. alias `+cliente`, `+tienda`) y
