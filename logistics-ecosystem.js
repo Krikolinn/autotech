@@ -1518,6 +1518,14 @@ function mapaVisible() {
 // ── MAPA BASE (MapTiler) ───────────────────
 
 /** Muestra (o limpia) el estado del mapa base en un solo aviso accesible dentro del mapa. */
+/** Vista esquemática (retícula compacta) cuando no hay mapa base o sus teselas fallan; se retira al recuperarse. */
+function vistaEsquematica(activa) {
+  const contenedor = document.getElementById('ecosystem-map');
+  if (!contenedor || contenedor.classList.contains('ecosystem-map--sin-base') === activa) return;
+  contenedor.classList.toggle('ecosystem-map--sin-base', activa);
+  if (mapa && mapaVisible()) mapa.invalidateSize();
+}
+
 function mostrarEstadoMapaBase(mensaje) {
   const el = document.getElementById('ecosystem-map-estado');
   if (!el) return;
@@ -1558,10 +1566,12 @@ async function sondearMapaBase(config) {
 function aplicarDiagnosticoMapaBase(diagnostico, estado) {
   if (diagnostico.tipo === 'ok') {
     mostrarEstadoMapaBase('');
+    vistaEsquematica(false);
     return;
   }
   // Una caída de red sin ningún error de tesela puede ser solo el sondeo: se avisa si las teselas fallaron.
   if (diagnostico.tipo === 'red' && !estadoMapaBase.huboErrorTesela) return;
+  vistaEsquematica(true);
   if (!estadoMapaBase.avisoMostrado) {
     estadoMapaBase.avisoMostrado = true;
     console.warn(`[Mapa] ⚠ Mapa base no disponible (${diagnostico.tipo}, HTTP ${estado ?? 'sin respuesta'}).`);
@@ -1595,7 +1605,7 @@ function agregarMapaBase(L) {
   const config = construirConfigTeselas(CONFIG_MAPAS);
   if (!config.disponible) {
     // Sin mapa base: vista esquemática compacta (posiciones relativas sobre una retícula) y el directorio completo.
-    document.getElementById('ecosystem-map')?.classList.add('ecosystem-map--sin-base');
+    vistaEsquematica(true);
     const motivo = config.motivo === 'sin_clave'
       ? 'Vista esquemática: el mapa de calles no está activo en este entorno.'
       : `Vista esquemática: el mapa de calles no está disponible (configuración inválida: ${config.motivo}).`;
@@ -1618,6 +1628,7 @@ function agregarMapaBase(L) {
     if (estadoMapaBase.avisoMostrado && estadoMapaBase.tipo === 'red') {
       estadoMapaBase.avisoMostrado = false;
       mostrarEstadoMapaBase('');
+      vistaEsquematica(false);
     }
   });
   capa.addTo(mapa);
