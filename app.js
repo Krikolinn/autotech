@@ -864,6 +864,9 @@ window.usarMiGPS = async function() {
     if (sel) sel.value = 'gps';
     await prepararOfertas({ solicitarPermiso: true });
     window.ejecutarFiltros();
+    // GPS por red (laptop sin GPS): se avisa y se ofrece elegir el punto; las distancias siguen siendo aproximadas.
+    const aproximada = LM?.textoUbicacionAproximada?.(origenCliente);
+    if (aproximada) showToast(`${aproximada} Usa «Elegir en el mapa».`, 'warning', 9000);
   } finally {
     botones.forEach((b, i) => {
       b.disabled = false;

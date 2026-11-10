@@ -313,3 +313,54 @@ test(`${ETIQUETA} diagnóstico 3.7: éxito válido registra precisión, cambio d
     );
   });
 });
+
+// GPS por red de una laptop (±10.9 km): sirve para distancias, no para despachar servicios.
+test(`${ETIQUETA} ubicación aproximada: más de 1 km de margen no es apta para despachar; Android preciso sí`, async () => {
+  await conDiagnosticoAislado({
+    ejecutarGeolocalizacion({ exito }) {
+      exito({ coords: { latitude: 25.68, longitude: -100.31, accuracy: 10_928.7 } });
+    },
+  }, async ({ modulo, solicitar }) => {
+    const origen = await solicitar();
+    assert.equal(origen.estado, 'confirmada');
+    assert.equal(origen.aproximada, true);
+    assert.equal(modulo.origenAptoParaDespacho(origen), false);
+    assert.match(modulo.textoUbicacionAproximada(origen), /±10\.9 km/);
+    const descripcion = modulo.describirOrigen(origen);
+    assert.equal(descripcion.titulo, 'Ubicación aproximada (GPS)');
+    assert.equal(descripcion.expressConfirmable, false);
+    assert.equal(descripcion.distanciasEstimadas, true);
+    const { validarSolicitud } = await import('../servicios-core.js');
+    const solicitud = validarSolicitud({ categoria: { clave: 'grua', activa: true, requiere_remolque: true }, descripcion: 'No arranca',
+      enViaRapida: false, hayPeligro: false, consentimientoUbicacion: true, origen });
+    assert.equal(solicitud.ok, false);
+    assert.match(solicitud.errores.join(' '), /aproximada/);
+  });
+  await conDiagnosticoAislado({
+    ejecutarGeolocalizacion({ exito }) {
+      exito({ coords: { latitude: 25.79, longitude: -100.04, accuracy: 12 } });
+    },
+  }, async ({ modulo, solicitar }) => {
+    const origen = await solicitar();
+    assert.equal(origen.aproximada, false);
+    assert.equal(modulo.origenAptoParaDespacho(origen), true);
+    assert.equal(modulo.textoUbicacionAproximada(origen), null);
+    assert.equal(modulo.describirOrigen(origen).titulo, 'Tu ubicación GPS');
+  });
+});
+
+test(`${ETIQUETA} una respuesta GPS tardía no sustituye el origen que la persona eligió mientras tanto`, async () => {
+  let responder = null;
+  await conDiagnosticoAislado({
+    ejecutarGeolocalizacion({ exito }) { responder = () => exito({ coords: { latitude: 25.68, longitude: -100.31, accuracy: 20 } }); },
+  }, async ({ modulo, solicitar }) => {
+    modulo.establecerModoOrigen('gps');
+    const pendiente = solicitar();
+    await new Promise((r) => setTimeout(r, 0));
+    modulo.establecerModoOrigen('pendiente'); // la persona cambió de opinión antes de que llegara el GPS
+    responder();
+    const origen = await pendiente;
+    assert.equal(origen.estado, 'pendiente');
+    assert.equal(modulo.obtenerModoOrigen(), 'pendiente');
+  });
+});

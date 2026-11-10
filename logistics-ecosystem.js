@@ -51,6 +51,8 @@ import {
   crearGestorUltimaSolicitud,
   detalleEventoOrigen,
   direccionElegidaInvalida,
+  origenAptoParaDespacho,
+  textoUbicacionAproximada,
 } from './logistics-core.js';
 import { AVISO_ALTA_NO_DISPONIBLE, esModuloAltaNoDisponible, validarSolicitudAlta, requiereCoberturaAlta, htmlActividadesAlta, htmlMisSolicitudesAltas, accionesAlta } from './alta-comercial-core.js';
 import { CONFIG_MAPAS } from './config-publica.js';
@@ -327,6 +329,8 @@ function normalizarTaller(taller) {
 const resultadoRestauracionOrigen = leerEstadoOrigen();
 const { migrado: _origenMigrado, motivo: _motivoRestauracion, ...estadoOrigenInicial } = resultadoRestauracionOrigen;
 let estadoOrigen = estadoOrigenInicial;
+/** Sube con cada elección de origen: una respuesta GPS tardía no sustituye lo que la persona eligió mientras tanto. */
+let versionEleccionOrigen = 0;
 let estrategiaActiva = leerEstrategia();
 let preferenciaRecoger = idEntero(leerAlmacen(CLAVES_ALMACEN.PREFERENCIA_RECOGER)?.refaccionariaId);
 let tallerSeleccionado = normalizarTaller(leerAlmacen(CLAVES_ALMACEN.TALLER));
@@ -337,6 +341,7 @@ let tallerSeleccionado = normalizarTaller(leerAlmacen(CLAVES_ALMACEN.TALLER));
  */
 function guardarEstadoOrigen(estado) {
   descartarBorradorManual({ causa: 'cambio_modo' });
+  versionEleccionOrigen++;
   estadoOrigen = estado;
   escribirAlmacen(CLAVES_ALMACEN.ORIGEN, estado);
 }
@@ -1052,10 +1057,15 @@ export async function obtenerCoordenadasCliente({ solicitarPermiso = false, sile
   }
 
   const evidenciaNormalizada = normalizarEvidenciaGeolocalizacion(evidencia);
+  const eleccionAntes = versionEleccionOrigen;
   const intento = await obtenerPosicionGps({
     solicitarPermiso: solicitarPermiso === true,
     evidencia: evidenciaNormalizada,
   });
+  // Si mientras el navegador respondía la persona eligió otro origen (punto en el mapa o dirección), manda ese.
+  if (versionEleccionOrigen !== eleccionAntes && obtenerModoOrigen() !== MODO_GPS) {
+    return obtenerCoordenadasCliente({ silencioso: true, modo: obtenerModoOrigen() });
+  }
   const origen = resolverOrigen({
     modo: MODO_GPS,
     gps: intento.fix ?? { motivo: intento.motivo },
@@ -1965,6 +1975,10 @@ export async function solicitarServicioMovil(establecimientoId) {
     showToast('Necesitamos tu ubicación real (GPS o dirección guardada) para enviar el servicio.', 'warning', 5000);
     return;
   }
+  if (!origenAptoParaDespacho(origen)) {
+    showToast(textoUbicacionAproximada(origen) ?? 'Confirma tu ubicación con GPS o en el mapa.', 'warning', 8000);
+    return;
+  }
   if (origen.fuente !== 'gps' && !await confirmar({ titulo: 'Confirmar acción', mensaje: `No tenemos tu GPS. ¿Enviamos el servicio a "${origen.etiqueta}"? Se compartirá esta ubicación como destino del servicio.`, peligro: true })) return;
   const ruta = calcularRutaRecta(u, origen);
   const cot = cotizarServicio(u, ruta.km);
@@ -2368,6 +2382,10 @@ export async function usarGPSRegistroNegocio() {
     showToast('No pudimos obtener tu GPS. Elige el punto en el mapa.', 'warning');
     return;
   }
+  if (origen.aproximada) {
+    showToast('Tu ubicación GPS es aproximada. Elige el punto exacto del negocio en el mapa.', 'warning', 6000);
+    return;
+  }
   ubicacionRegistro = { lat: origen.lat, lng: origen.lng };
   actualizarTextoUbicacionRegistro();
 }
@@ -2530,6 +2548,8 @@ async function resolverUbicacionVehiculo() {
   if (texto) {
     texto.textContent = !origen
       ? 'Sin ubicación.'
+      : origen.aproximada
+        ? `⚠ Ubicación aproximada. ${textoUbicacionAproximada(origen)}`
       : origen.fuente === 'gps'
         ? '📍 Usando tu ubicación GPS actual.'
         : origen.fuente === 'direccion'
@@ -2541,7 +2561,7 @@ async function resolverUbicacionVehiculo() {
 
 /** true si la ubicación del vehículo permite contratar (no es la referencia). */
 function ubicacionContratable() {
-  return Boolean(ubicacionVehiculo) && ubicacionVehiculo.fuente !== 'referencia';
+  return Boolean(ubicacionVehiculo) && ubicacionVehiculo.fuente !== 'referencia' && ubicacionVehiculo.aproximada !== true;
 }
 
 /** Arma un Servicio_Adicional y lo guarda para contratarlo con su uid. */

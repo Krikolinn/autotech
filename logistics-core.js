@@ -261,6 +261,25 @@ export const MODALIDAD_POR_ESTRATEGIA = Object.freeze({
 /** Antigüedad máxima, en ms, de una posición GPS que se reutiliza sin pedir otra (5 minutos). */
 export const MAX_EDAD_GPS_MS = 5 * 60 * 1000;
 
+/**
+ * Precisión máxima (m) para enviar a alguien a la ubicación GPS. Un navegador de escritorio sin GPS ubica por
+ * red con márgenes de kilómetros: esa posición sirve para distancias aproximadas, nunca para despachar.
+ */
+export const PRECISION_MAXIMA_DESPACHO_M = 1000;
+
+/** true si el origen se puede usar como punto de encuentro de una grúa, mecánico móvil o auxilio vial. */
+export function origenAptoParaDespacho(origen) {
+  return origen?.estado === 'confirmada' && origen.aproximada !== true
+    && Number.isFinite(origen.lat) && Number.isFinite(origen.lng);
+}
+
+/** Explicación para la persona cuando el GPS es aproximado; null si no lo es. */
+export function textoUbicacionAproximada(origen) {
+  if (origen?.aproximada !== true) return null;
+  const km = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 }).format(origen.precisionM / 1000);
+  return `Tu navegador ubicó este dispositivo con un margen de ±${km} km. Para pedir grúa, mecánico móvil o auxilio vial, elige tu punto en el mapa o una dirección guardada.`;
+}
+
 // ── TIPOS DEL MOTOR ────────────────────────
 
 /**
@@ -961,6 +980,7 @@ export function resolverOrigen({ modo, gps, direccionSeleccionada, puntoManual, 
       lat: coordenadasGps.lat,
       lng: coordenadasGps.lng,
       precisionM,
+      aproximada: precisionM !== null && precisionM > PRECISION_MAXIMA_DESPACHO_M,
       timestamp: marcaGps,
       motivo: null,
     };
@@ -2170,6 +2190,17 @@ export function describirOrigen(origen) {
     const precisionTexto = precisionM === null
       ? null
       : `Precisión informada por el navegador: ±${new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 }).format(precisionM)} m`;
+    if (origen.aproximada === true) {
+      return {
+        fuente: 'gps',
+        titulo: 'Ubicación aproximada (GPS)',
+        detalle: `Distancias aproximadas. ${textoUbicacionAproximada(origen)}`,
+        precisionTexto,
+        esReferencia: false,
+        distanciasEstimadas: true,
+        expressConfirmable: false,
+      };
+    }
     return {
       fuente: 'gps',
       titulo: 'Tu ubicación GPS',

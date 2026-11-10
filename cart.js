@@ -374,19 +374,25 @@ export async function obtenerResumenCarrito() {
 
   const necesitaGps = cartItems.some((i) => i.destino && i.destino.tipo === 'gps');
   let coordenadasGps = null;
+  let gpsAproximado = false;
   if (necesitaGps) {
     try {
       // El Express exige GPS REAL: se consulta siempre en modo 'gps' (no el origen elegido en el catálogo) y
       // sin pedir permiso. Ningún otro origen explícito sustituye al GPS.
       const origen = await obtenerCoordenadasCliente({ solicitarPermiso: false, silencioso: true, modo: 'gps' });
-      if (origen && origen.fuente === 'gps') coordenadasGps = { lat: origen.lat, lng: origen.lng };
+      if (origen && origen.fuente === 'gps' && !origen.aproximada) coordenadasGps = { lat: origen.lat, lng: origen.lng };
+      gpsAproximado = Boolean(origen?.aproximada);
     } catch (err) { coordenadasGps = null; }
   }
 
   const subOrdenes = agruparEnSubOrdenes(cartItems, { sucursales, coordenadasGps });
   const resumen = calcularResumenPedido(subOrdenes, cartServicios);
   const avisos = [];
-  if (!coordenadasGps && necesitaGps) avisos.push('Activa tu GPS para cotizar el Auxilio Vial Express.');
+  if (!coordenadasGps && necesitaGps) {
+    avisos.push(gpsAproximado
+      ? 'Tu GPS es aproximado (margen mayor a 1 km): el Auxilio Vial Express necesita una ubicación precisa. Prueba desde tu celular o elige otra entrega.'
+      : 'Activa tu GPS para cotizar el Auxilio Vial Express.');
+  }
   return { subOrdenes, servicios: cartServicios, resumen, avisos, coordenadasGps };
 }
 

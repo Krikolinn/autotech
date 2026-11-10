@@ -241,7 +241,7 @@ async function enviarSolicitud(origenElegido = null) {
   const version = versionSesion;
   const origen = origenElegido ?? await obtenerCoordenadasCliente();
   if (version !== versionSesion) throw OBSOLETA;
-  el('servicios-ubicacion-opciones').hidden = origen?.estado === 'confirmada';
+  el('servicios-ubicacion-opciones').hidden = origen?.estado === 'confirmada' && origen.aproximada !== true;
   const validacion = validarSolicitud({
     categoria: categorias.find(c => c.clave === el('servicios-categoria').value),
     descripcion: el('servicios-descripcion').value, referencia: el('servicios-referencia').value,

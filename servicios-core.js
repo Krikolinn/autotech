@@ -62,6 +62,8 @@ export function validarSolicitud({ categoria, descripcion, enViaRapida, hayPelig
   if (consentimientoUbicacion !== true) errores.push('Autoriza compartir tu ubicación con el prestador que aceptes.');
   if (origen?.estado !== 'confirmada' || !Number.isFinite(origen.lat) || !Number.isFinite(origen.lng)
     || Math.abs(origen.lat) > 90 || Math.abs(origen.lng) > 180) errores.push('Confirma tu ubicación con GPS o en el mapa.');
+  // Un GPS con margen de kilómetros no sirve para que un prestador llegue: se pide elegir el punto.
+  else if (origen.aproximada === true) errores.push('Tu ubicación GPS es aproximada (margen mayor a 1 km). Elige tu punto en el mapa o una dirección guardada.');
   if (!opcionalValido(referencia, 300)) errores.push('La referencia debe tener como máximo 300 caracteres.');
   return { ok: !errores.length, errores, solicitud: errores.length ? null : {
     categoria: categoria.clave, descripcion: descripcion.trim(), latitud: origen.lat, longitud: origen.lng,

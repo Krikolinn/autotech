@@ -285,11 +285,15 @@ test('[coordenadas simuladas] Motor logístico: GPS válido conserva límites, v
         etiqueta: 'Ubicación GPS',
         ...punto,
         precisionM: indice === 1 ? 34 : null,
+        aproximada: false,
         timestamp,
         motivo: null,
       },
     );
   }
+  // Más de 1 km de margen (ubicación por red de una laptop): confirmada pero aproximada.
+  assert.equal(resolverOrigen({ modo: 'gps', gps: { lat: 25.68, lng: -100.31, timestamp: ahora, precisionM: 10_928.7 }, ahora }).aproximada, true);
+  assert.equal(resolverOrigen({ modo: 'gps', gps: { lat: 25.68, lng: -100.31, timestamp: ahora, precisionM: 1000 }, ahora }).aproximada, false);
 });
 
 // **Validates: Requirements 2.4, 3.1**

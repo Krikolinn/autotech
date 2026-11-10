@@ -434,6 +434,7 @@ async function ejecutarHerramienta(nombre, args) {
           lng: elegido.lng,
           precisionM: elegido.precisionM ?? null,
           etiqueta: elegido.etiqueta,
+          ...(elegido.aproximada ? { aproximada: true, advertencia: 'Ubicación aproximada (margen mayor a 1 km): sirve para distancias, no para enviar grúa o mecánico. Pide al cliente elegir su punto en el mapa.' } : {}),
           ...(elegido.fuente !== 'gps' ? { confirmar_con_cliente: 'Es la ubicación que el cliente eligió en la app, no su GPS en vivo. Si el cliente todavía no dijo que el vehículo está ahí, pregúntaselo antes de cotizar grúa o servicio móvil; si dice que no, vuelve a llamar con forzar_gps.' } : {}),
         };
       }
@@ -455,6 +456,7 @@ async function ejecutarHerramienta(nombre, args) {
         lng: resultado.lng,
         precisionM: resultado.precisionM ?? null,
         etiqueta: resultado.etiqueta,
+        ...(resultado.aproximada ? { aproximada: true, advertencia: 'Ubicación aproximada (margen mayor a 1 km): sirve para distancias, no para enviar grúa o mecánico. Pide al cliente elegir su punto en el mapa.' } : {}),
       };
     }
 
@@ -546,6 +548,9 @@ async function ejecutarHerramienta(nombre, args) {
       const origenActual = await origenDelCliente();
       if (!origenActual || origenActual.estado !== 'confirmada') {
         return { error: 'Se necesita la ubicación GPS del vehículo para cotizar. Pídele al cliente que la active.' };
+      }
+      if (origenActual.aproximada) {
+        return { error: 'La ubicación GPS es aproximada (margen mayor a 1 km) y no sirve para enviar una grúa o un mecánico. Pídele al cliente que elija su punto exacto con «Elegir en el mapa» o una dirección guardada.' };
       }
       const vehiculo = { lat: origenActual.lat, lng: origenActual.lng, etiqueta: origenActual.etiqueta || 'Ubicación del vehículo' };
 
