@@ -133,8 +133,13 @@ creadas en el panel). Por eso se copia **solo la estructura** de producción.
    - carga `supabase/staging/01_referencia.sql` y `02_negocios_ficticios.sql`;
    - configura la verificación de cuentas por petición y los 2 cron;
    - compara la huella de funciones con producción.
-4. Cuentas de prueba: regístralas desde la app de staging con correos tuyos (p. ej. alias `+cliente`, `+tienda`) y
-   asigna roles con `supabase/staging/03_roles_prueba.sql`. No se copian usuarios de producción.
+4. Cuentas de prueba: créalas en el panel del proyecto **staging** (*Authentication → Users → Add user → Create new
+   user*, con *Auto Confirm User*) usando correos tuyos con alias (`+cliente`, `+tienda`, `+prestador`, opcional
+   `+admin`). Después asigna roles con `psql "$STAGING_DB_URL" -X -v cliente=… -v tienda=… -v prestador=…
+   [-v admin=…] -f supabase/staging/03_roles_prueba.sql`. El script solo actúa si la base tiene los negocios
+   ficticios de staging, exige cuentas confirmadas y distintas, crea el perfil si falta y da el mínimo privilegio:
+   tienda y prestador administran solo el negocio DEMO 1; superadmin solo si pasas `admin`. No se copian usuarios de
+   producción ni se tocan permisos internos.
 5. Auth de staging: *Site URL* y *Redirect URLs* = la URL `workers.dev` de staging. Es el proyecto de staging, no
    producción.
 
