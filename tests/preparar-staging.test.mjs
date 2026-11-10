@@ -53,7 +53,16 @@ GRANT SELECT (id, total) ON public.pedidos TO authenticated;
 CREATE FUNCTION public.cerrar_pedido(p bigint) RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ SELECT 1 $$;
 REVOKE ALL ON FUNCTION public.cerrar_pedido(bigint) FROM PUBLIC, anon;
 CREATE FUNCTION public.catalogo_publico() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;
-CREATE TABLE privado.ajustes (clave text PRIMARY KEY);`;
+CREATE TABLE privado.ajustes (clave text PRIMARY KEY);
+-- Referencias a otros esquemas: PostgreSQL las escribe con o sin esquema según el search_path de quien consulta.
+CREATE TABLE public.carritos (id bigint PRIMARY KEY, dueno uuid NOT NULL);
+ALTER TABLE public.carritos ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION public.modo_demo_activo() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+CREATE POLICY carritos_propios ON public.carritos FOR ALL TO authenticated
+  USING (public.modo_demo_activo() AND EXISTS (SELECT 1 FROM public.pedidos p WHERE p.id = carritos.id))
+  WITH CHECK (public.modo_demo_activo());
+CREATE FUNCTION privado.carrito_vigente(c public.carritos) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT c.id > 0 $$;
+REVOKE ALL ON FUNCTION privado.carrito_vigente(public.carritos) FROM PUBLIC;`;
 
 let pg = null;
 let dir = null;

@@ -3,6 +3,7 @@
 -- valor en staging antes de confirmar la restauración. Una línea por categoría: nombre=md5/cantidad.
 -- El dueño de cada objeto se anota como DUEÑO y no se anota quién otorgó el permiso: --no-owner cambia ambos.
 -- Las funciones de event triggers de la plataforma (p. ej. rls_auto_enable de proyectos nuevos) no son de la app.
+-- Debe ejecutarse con search_path vacío en ambos proyectos: así tipos y expresiones salen siempre con su esquema.
 SELECT string_agg(categoria || '=' || md5(elementos) || '/' || n, ' ' ORDER BY categoria)
 FROM (
   SELECT categoria, string_agg(elemento, E'\n' ORDER BY elemento) AS elementos, count(*) AS n

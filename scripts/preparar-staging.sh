@@ -57,10 +57,13 @@ if grep -E '^ALTER DEFAULT PRIVILEGES' "$TMP/esquema.sql" | grep -Evq '^ALTER DE
 fi
 echo "   Privilegios por defecto de supabase_admin omitidos (los administra Supabase): $omitidas"
 
-# Huellas de producción (solo lectura) que staging debe igualar antes de confirmar la restauración.
-permisos_prod="$("$BIN/psql" "$PROD_DB_URL" -X -At -v ON_ERROR_STOP=1 -f "$RAIZ/supabase/staging/huella_permisos.sql")"
-funciones_prod="$("$BIN/psql" "$PROD_DB_URL" -X -Atc "$HUELLA")"
+# Huellas de producción (solo lectura) que staging debe igualar antes de confirmar la restauración. Ambos lados se
+# calculan con search_path vacío (el que deja el volcado): PostgreSQL escribe tipos y expresiones de políticas con o
+# sin esquema según el search_path, y sin fijarlo la misma política se vería distinta.
+permisos_prod="$("$BIN/psql" "$PROD_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "SET search_path TO ''" -f "$RAIZ/supabase/staging/huella_permisos.sql")"
+funciones_prod="$("$BIN/psql" "$PROD_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "SET search_path TO ''" -c "$HUELLA")"
 {
+  echo "SET LOCAL search_path TO '';"
   echo "SELECT set_config('autotech.permisos_staging', ("; cat "$RAIZ/supabase/staging/huella_permisos.sql"; echo "), true);"
   echo "SELECT set_config('autotech.funciones_staging', ($HUELLA), true);"
   cat "$RAIZ/supabase/staging/restauracion_verificacion.sql"
