@@ -1380,8 +1380,9 @@ document.addEventListener('DOMContentLoaded', init);
 
 if (entorno === 'staging') {
   const distintivo = document.createElement('div');
-  distintivo.textContent = 'STAGING';
+  distintivo.textContent = 'STAGING · entorno de pruebas';
   distintivo.setAttribute('role', 'status');
-  distintivo.style.cssText = 'position:fixed;top:0;left:50%;z-index:99999;background:#fbbf24;color:#18181b;padding:4px 16px;font-weight:bold';
-  document.body.append(distintivo);
+  // Franja en el flujo del documento (no flotante): no tapa el aviso DEMO, la navegación ni los modales.
+  distintivo.className = 'distintivo-staging';
+  document.body.prepend(distintivo);
 }

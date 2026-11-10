@@ -1196,7 +1196,7 @@
     role="dialog" aria-modal="true" aria-labelledby="ecosystem-map-titulo">
     <div class="modal-panel rounded-3xl w-full max-w-6xl relative shadow-2xl p-6 my-8">
       <button type="button" onclick="window.LogisticsModule.cerrarMapaEcosistema()" aria-label="Cerrar mapa"
-        class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
+        class="mapa-cerrar absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm">✕</button>
       <h2 id="ecosystem-map-titulo" class="text-lg md:text-xl font-black text-white mb-1 pr-10">🗺️ Mapa en Vivo: Refaccionarias, Talleres, Vulcanizadoras y Grúas</h2>
       <p class="text-zinc-500 text-xs mb-1">Distancias en línea recta; la ruta real por calles puede ser mayor. <span id="ecosystem-conteo" aria-live="polite"></span></p>
       <div class="flex flex-wrap items-center gap-3 mb-4">
@@ -1204,13 +1204,13 @@
         <button type="button" data-usar-gps onclick="window.usarMiGPS()" class="dir-btn"><i class="fa-solid fa-crosshairs text-[10px]" aria-hidden="true"></i> Usar mi GPS</button>
       </div>
 
-      <div class="flex flex-wrap gap-2 mb-3" role="group" aria-label="Filtrar por giro">
+      <div class="mapa-filtros flex flex-wrap gap-2 mb-3" role="group" aria-label="Filtrar por giro">
         <button type="button" class="pildora-mapa" data-filtro-giro="todos" aria-pressed="true" onclick="window.LogisticsModule.filtrarGiroMapa('todos')">Todos</button>
         <button type="button" class="pildora-mapa" data-filtro-giro="refaccionaria" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('refaccionaria')">🟠 Refaccionarias</button>
         <button type="button" class="pildora-mapa" data-filtro-giro="taller" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('taller')">🔵 Talleres</button>
         <button type="button" class="pildora-mapa" data-filtro-giro="vulcanizadora" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('vulcanizadora')">🟢 Vulcanizadoras</button>
         <button type="button" class="pildora-mapa" data-filtro-giro="grua" aria-pressed="false" onclick="window.LogisticsModule.filtrarGiroMapa('grua')">🟣 Grúas</button>
-        <span class="w-px bg-white/10 mx-1" aria-hidden="true"></span>
+        <span class="mapa-filtros__separador w-px bg-white/10 mx-1" aria-hidden="true"></span>
         <button type="button" class="pildora-mapa" data-filtro-pildora="solo24h" aria-pressed="false" onclick="window.LogisticsModule.alternarFiltroMapa('solo24h')">🔥 Solo Abiertos 24 Horas</button>
         <button type="button" class="pildora-mapa" data-filtro-pildora="soloMovil" aria-pressed="false" onclick="window.LogisticsModule.alternarFiltroMapa('soloMovil')">🚐 Solo Servicio Móvil (Van a donde estás)</button>
       </div>

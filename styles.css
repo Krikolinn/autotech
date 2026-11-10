@@ -2051,3 +2051,69 @@ section[id] { scroll-margin-top:120px; }
   .tarjeta-futurista, .tarjeta-futurista::after, .tarjeta-negocio__flecha { transition: none; }
   .tarjeta-futurista:hover, .tarjeta-futurista:focus-within { transform: none; }
 }
+
+/* ══════════ Staging y mapa en móvil ══════════ */
+/* Distintivo de staging: franja en el flujo, antes del aviso DEMO, sin tapar nada. */
+.distintivo-staging {
+  display: block; padding: 3px 12px; text-align: center;
+  font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  color: #18181b; background: linear-gradient(90deg, #fbbf24, #fb923c);
+}
+/* Cerrar mapa: la regla general deja pegajoso el primer hijo del panel; aquí se alinea a la derecha y se ve. */
+#ecosystem-map-modal .modal-panel > .mapa-cerrar {
+  position: sticky; top: 0; z-index: 1000; display: flex; margin: -8px -8px -36px auto;
+  width: 44px; height: 44px; border-radius: 14px; font-size: 16px; color: #f4f4f5;
+  background: rgba(27,35,48,.95); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 6px 18px rgba(0,0,0,.45);
+}
+/* Popups: contenido compacto, botón de cerrar táctil y sin cubrir los controles. */
+.leaflet-popup-content { margin: 12px 14px; }
+.leaflet-container a.leaflet-popup-close-button { width: 32px; height: 32px; font-size: 20px; line-height: 30px; }
+.popup-ecosistema strong { display: inline-block; padding-right: 22px; }
+.leaflet-control-zoom a { width: 36px !important; height: 36px !important; line-height: 36px !important; }
+/* Sin mapa base: retícula futurista compacta en lugar de un área negra. */
+.ecosystem-map--sin-base {
+  min-height: 300px;
+  background:
+    radial-gradient(circle at 30% 35%, rgba(249,115,22,.16), transparent 45%),
+    radial-gradient(circle at 75% 70%, rgba(6,182,212,.14), transparent 45%),
+    linear-gradient(rgba(103,232,249,.07) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(103,232,249,.07) 1px, transparent 1px) 0 0 / 32px 32px,
+    #0b0d12;
+}
+.ecosystem-map--sin-base.leaflet-container { background:
+    radial-gradient(circle at 30% 35%, rgba(249,115,22,.16), transparent 45%),
+    radial-gradient(circle at 75% 70%, rgba(6,182,212,.14), transparent 45%),
+    linear-gradient(rgba(103,232,249,.07) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(103,232,249,.07) 1px, transparent 1px) 0 0 / 32px 32px,
+    #0b0d12; }
+@media (max-width: 767px) {
+  #ecosystem-map-modal .modal-panel { padding: 16px; margin-block: 0; }
+  .ecosystem-map { min-height: 380px; }
+  .ecosystem-map--sin-base { min-height: 280px; }
+  /* Filtros del mapa en una fila desplazable: no empujan el mapa fuera de la pantalla. */
+  #ecosystem-map-modal .mapa-filtros { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #ecosystem-map-modal .mapa-filtros::-webkit-scrollbar { display: none; }
+  #ecosystem-map-modal .mapa-filtros > .pildora-mapa { flex: 0 0 auto; white-space: nowrap; }
+  #ecosystem-map-modal .mapa-filtros__separador { display: none; }
+  #ecosystem-map-titulo { padding-right: 56px; }
+  /* Con un popup abierto el zoom se oculta (se recupera al cerrarlo; el gesto de pellizco sigue activo). */
+  .ecosystem-map:has(.leaflet-popup) .leaflet-control-zoom { opacity: 0; pointer-events: none; }
+  .hero-bg .inicio-accesos > .at-btn:not(:first-child) { font-size: .92rem; }
+  .popup-ecosistema { font-size: 13px; }
+  /* Portada: menos aire vertical, mismo fondo animado. */
+  .hero-bg { padding-top: 28px; padding-bottom: 24px; }
+  .hero-bg .text-center { margin-bottom: 16px; }
+  .hero-bg .badge { margin-bottom: 14px; }
+  .inicio-titulo { font-size: clamp(1.95rem, 8.6vw, 2.3rem); margin-bottom: 14px; }
+  .inicio-subtitulo { font-size: .95rem; line-height: 1.5; margin-bottom: 16px; }
+  .inicio-busqueda { margin: 16px auto 12px; }
+  .hero-bg .inicio-accesos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-block: 12px; }
+  .hero-bg .inicio-accesos > :first-child { grid-column: 1 / -1; }
+  .hero-bg .inicio-accesos > .at-btn { padding-inline: 10px; }
+  .inicio-red { margin-top: 8px; }
+  /* Cabecera en una sola fila: logo, menú, carrito, avisos y acceso caben desde 360 px. */
+  .nav-blur > div:first-child { gap: 4px; padding: 8px 12px; }
+  .inicio-visitante .at-btn { width: 44px; padding: 0; }
+  .nav-blur #auth-controls button { padding: 8px 10px; }
+  #inicio-menu { padding-inline: 12px; }
+}

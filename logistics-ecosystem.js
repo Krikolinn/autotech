@@ -1594,10 +1594,12 @@ function crearControlLogoMapTiler(L) {
 function agregarMapaBase(L) {
   const config = construirConfigTeselas(CONFIG_MAPAS);
   if (!config.disponible) {
+    // Sin mapa base: vista esquemática compacta (posiciones relativas sobre una retícula) y el directorio completo.
+    document.getElementById('ecosystem-map')?.classList.add('ecosystem-map--sin-base');
     const motivo = config.motivo === 'sin_clave'
-      ? 'El mapa base no está configurado (falta la clave de MapTiler en config-publica.js).'
-      : `El mapa base no está disponible (configuración inválida: ${config.motivo}).`;
-    mostrarEstadoMapaBase(`${motivo} Se muestran los marcadores y el directorio.`);
+      ? 'Vista esquemática: el mapa de calles no está activo en este entorno.'
+      : `Vista esquemática: el mapa de calles no está disponible (configuración inválida: ${config.motivo}).`;
+    mostrarEstadoMapaBase(`${motivo} Los puntos muestran la posición relativa de cada negocio; el directorio de abajo tiene distancias, reseñas y acciones.`);
     return;
   }
   const capa = L.tileLayer(config.url, { ...config.opciones, attribution: config.atribucion });
@@ -1642,7 +1644,10 @@ function inicializarMapa() {
       ? [origenMapa.lat, origenMapa.lng]
       : (puntosComerciales.length === 1 ? puntosComerciales[0] : [0, 0]);
     const zoomInicial = hayOrigen || puntosComerciales.length === 1 ? 12 : 2;
-    mapa = L.map(contenedor, { zoomControl: true, attributionControl: true }).setView(centroInicial, zoomInicial);
+    // En móvil el zoom va abajo a la derecha: los popups se abren hacia arriba y no lo tapan.
+    const movil = Boolean(globalThis.matchMedia?.('(max-width: 767px)')?.matches);
+    mapa = L.map(contenedor, { zoomControl: !movil, attributionControl: true }).setView(centroInicial, zoomInicial);
+    if (movil) L.control?.zoom?.({ position: 'bottomright' })?.addTo(mapa);
     agregarMapaBase(L);
     capaMarcadores = L.layerGroup().addTo(mapa);
     capaRuta = L.layerGroup().addTo(mapa);
@@ -1661,6 +1666,17 @@ function inicializarMapa() {
   const recalcular = () => { if (mapa && mapaVisible()) mapa.invalidateSize(); };
   requestAnimationFrame(recalcular);
   setTimeout(recalcular, 450);
+}
+
+/** Opciones de popup: ancho acotado a la pantalla y márgenes para que el desplazamiento no lo deje bajo los controles. */
+function opcionesPopup() {
+  const ancho = globalThis.innerWidth || 1024;
+  return {
+    maxWidth: Math.min(260, Math.max(180, ancho - 120)),
+    autoPanPaddingTopLeft: [16, 64],
+    autoPanPaddingBottomRight: [64, 24],
+    keepInView: true,
+  };
 }
 
 /** Popup HTML (todo el texto de BD escapado). */
@@ -1690,7 +1706,7 @@ function renderMarcadores(lista) {
       iconAnchor: [17, 34],
     });
     const marcador = L.marker([u.lat, u.lng], { icon: icono, title: u.nombre, keyboard: true })
-      .bindPopup(htmlPopup(u))
+      .bindPopup(htmlPopup(u), opcionesPopup())
       .addTo(capaMarcadores);
     marcadoresPorClave.set(claveUbicacion(u), marcador);
   }
@@ -1719,7 +1735,7 @@ function renderMarcadores(lista) {
     }),
     title: `Origen: ${origenMapa.etiqueta}`,
     keyboard: true,
-  }).bindPopup(popup).addTo(mapa);
+  }).bindPopup(popup, opcionesPopup()).addTo(mapa);
 
   if (origenMapa.fuente === 'gps' && Number.isFinite(origenMapa.precisionM) && origenMapa.precisionM > 0) {
     circuloPrecisionOrigen = L.circle([origenMapa.lat, origenMapa.lng], {
