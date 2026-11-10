@@ -27,3 +27,5 @@ coverage/
 
 # Paquete local generado por scripts/empaquetar.mjs
 /dist/
+/dist-staging/
+/.wrangler/

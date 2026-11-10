@@ -19,6 +19,24 @@
       "workers_dev": true,
       "preview_urls": false,
       "assets": {
+        "directory": "./dist-staging",
+        "binding": "ASSETS",
+        "run_worker_first": true,
+        "not_found_handling": "404-page"
+      }
+    },
+    "piloto": {
+      // Producción PRIVADA en el dominio propio mientras no estén publicados el aviso de privacidad y los términos:
+      // paquete de producción (node scripts/empaquetar.mjs --entorno produccion) detrás de la misma puerta de acceso,
+      // con secretos propios (STAGING_CLAVE ≥ 20 y STAGING_FIRMA ≥ 32 en --env piloto, distintos de staging).
+      // Sin workers.dev ni vista previa: solo responde en autotechmx.com. Abrirlo al público será quitar la puerta.
+      "name": "autotech-piloto",
+      "main": "./despliegue/acceso-staging.js",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "autotechmx.com", "custom_domain": true }],
+      "vars": { "ACCESO_ENTORNO": "piloto" },
+      "assets": {
         "directory": "./dist",
         "binding": "ASSETS",
         "run_worker_first": true,

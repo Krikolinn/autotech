@@ -207,3 +207,16 @@ abierta con esas tablas. Ejecuta las pruebas offline con:
 ```sh
 node --test tests/e2e-staging.test.mjs tests/roles-prueba-staging.test.mjs
 ```
+
+## Carpetas por entorno y piloto privado en autotechmx.com
+- `node scripts/empaquetar.mjs --entorno produccion` escribe en `dist/`; `--entorno staging` en `dist-staging/`. El
+  empaquetador rechaza mezclar carpetas y `wrangler.jsonc` sirve cada entorno desde la suya, así que un deploy de
+  staging nunca sube el paquete de producción ni al revés.
+- El paquete de producción exige que `config-publica.js` apunte al proyecto de producción, acota `connect-src` a ese
+  host y se niega si algún archivo menciona el proyecto de staging.
+- `--env piloto` (`autotech-piloto`): paquete de producción detrás de la puerta de acceso, solo en `autotechmx.com`
+  (dominio personalizado, sin workers.dev ni vistas previas). Secretos propios: `npx wrangler@4 secret put
+  STAGING_CLAVE --env piloto` (≥ 20) y `STAGING_FIRMA` (≥ 32), distintos de staging. La página de acceso dice
+  «piloto privado». Abrirlo al público (quitar la puerta) solo con aviso de privacidad y términos publicados.
+- Antes de usarlo, en producción y con autorización: dominio en `ORIGENES_PERMITIDOS` de `asesor-ia`, *Site URL* y
+  *Redirect URLs* de Auth, y el origen en MapTiler (uso comercial requiere plan de pago).

@@ -52,3 +52,18 @@ test('wrangler: staging pasa todo por el Worker y sin URL de vista previa; produ
   const fuente = readFileSync(new URL('../despliegue/acceso-staging.js', import.meta.url), 'utf8');
   assert.doesNotMatch(fuente, /STAGING_CLAVE\s*[:=]\s*['"]/); // la clave nunca está en el código
 });
+
+test('wrangler: el piloto es privado, solo en el dominio propio y con la puerta de acceso', async () => {
+  const w = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+  const p = w.env.piloto;
+  assert.equal(p.main, './despliegue/acceso-staging.js');
+  assert.equal(p.assets.run_worker_first, true);
+  assert.equal(p.workers_dev, false);
+  assert.equal(p.preview_urls, false);
+  assert.deepEqual(p.routes, [{ pattern: 'autotechmx.com', custom_domain: true }]);
+  assert.equal(p.vars.ACCESO_ENTORNO, 'piloto');
+  const pagina = await puerta.fetch(new Request('https://autotechmx.com/'), { ...env, ACCESO_ENTORNO: 'piloto' });
+  assert.notEqual(pagina.status, 200);
+  const acceso = await puerta.fetch(new Request('https://autotechmx.com/__acceso'), { ...env, ACCESO_ENTORNO: 'piloto' });
+  assert.match(await acceso.text(), /AutoTech · piloto privado/);
+});

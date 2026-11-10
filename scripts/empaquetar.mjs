@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REF_PRODUCCION = 'uiizllxjrsstefjesmny';
+const REF_STAGING = 'xoucakowjzuqaybawgoy';
 /** La URL debe ser la de un proyecto de Supabase distinto de producción, y la clave anónima, de ese mismo proyecto. */
 export function validarStaging(variables) {
   const url = /^https:\/\/([a-z0-9]{20})\.supabase\.co$/.exec(variables.AUTOTECH_SUPABASE_URL);
@@ -58,8 +59,12 @@ function destino(nombre, url) {
   if (resuelto.startsWith('../') || path.isAbsolute(resuelto) || excluido(resuelto)) throw new Error(`Ruta excluida: ${nombre} → ${url}`);
   return resuelto;
 }
-export function empaquetar({ raiz = RAIZ, salida = 'dist', entorno, variables = process.env } = {}) {
-  if (!['produccion', 'staging'].includes(entorno)) throw new Error('Usa --entorno produccion|staging [--salida dist]');
+// Cada entorno tiene su carpeta (wrangler.jsonc apunta a ella): un deploy nunca sube el paquete del otro entorno.
+export const SALIDA_POR_ENTORNO = Object.freeze({ produccion: 'dist', staging: 'dist-staging' });
+export function empaquetar({ raiz = RAIZ, salida, entorno, variables = process.env } = {}) {
+  if (!['produccion', 'staging'].includes(entorno)) throw new Error('Usa --entorno produccion|staging [--salida dist|dist-staging]');
+  salida ??= SALIDA_POR_ENTORNO[entorno];
+  if (path.basename(path.resolve(raiz, salida)) !== SALIDA_POR_ENTORNO[entorno]) throw new Error(`El paquete de ${entorno} va en ${SALIDA_POR_ENTORNO[entorno]}/`);
   if (entorno === 'staging' && (!variables.AUTOTECH_SUPABASE_URL || !variables.AUTOTECH_SUPABASE_ANON_KEY)) throw new Error('Staging exige AUTOTECH_SUPABASE_URL y AUTOTECH_SUPABASE_ANON_KEY');
   if (entorno === 'staging') validarStaging(variables);
   const out = path.resolve(raiz, salida);
@@ -128,6 +133,17 @@ export function empaquetar({ raiz = RAIZ, salida = 'dist', entorno, variables = 
   try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {cwd:raiz, stdio:['ignore','pipe','ignore']}).toString().trim(); } catch {}
   const fecha = variables.SOURCE_DATE_EPOCH ? new Date(Number(variables.SOURCE_DATE_EPOCH)*1000) : new Date();
   archivos.set('version.json', Buffer.from(JSON.stringify({fechaConstruccion:fecha.toISOString(), commit, entorno}, null, 2)+'\n'));
+  if (entorno === 'produccion') {
+    // Producción solo habla con su proyecto: CSP acotada a su host y ninguna mención del proyecto de staging.
+    const host = /CONFIG_SUPABASE = Object\.freeze\(\{ url: 'https:\/\/([a-z0-9]{20})\.supabase\.co'/.exec(archivos.get('config-publica.js').toString())?.[1];
+    if (host !== REF_PRODUCCION) throw new Error('config-publica.js no apunta al proyecto de producción');
+    const cabeceras = archivos.get('_headers').toString();
+    if (!cabeceras.includes('https://*.supabase.co wss://*.supabase.co')) throw new Error('No se pudo acotar connect-src de producción');
+    archivos.set('_headers', Buffer.from(cabeceras.replace('https://*.supabase.co wss://*.supabase.co', `https://${host}.supabase.co wss://${host}.supabase.co`)));
+    for (const [nombre, datos] of archivos) {
+      if (datos.toString().includes(REF_STAGING)) throw new Error(`El paquete de producción menciona staging en ${nombre}`);
+    }
+  }
   if (entorno === 'staging') {
     // Staging solo habla con su propio proyecto: la CSP no admite otro Supabase y nada puede nombrar producción.
     const host = new URL(variables.AUTOTECH_SUPABASE_URL).host;

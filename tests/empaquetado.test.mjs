@@ -38,6 +38,9 @@ test('paquete alcanzable, imports resueltos, políticas y legales', t => {
   assert.doesNotMatch(leer(path.join(out,'privacidad.html')), /docs\/legal|privacidad-legal\.js/);
   assert.match(leer(path.join(out,'privacidad.html')), /Los documentos legales están en revisión/);
   for (const patron of [/Content-Security-Policy/, /nosniff/, /frame-ancestors 'none'/, /no-store/]) assert.match(leer(path.join(out,'_headers')), patron);
+  // Producción solo se conecta a su proyecto de Supabase.
+  assert.match(leer(path.join(out,'_headers')), /connect-src 'self' https:\/\/uiizllxjrsstefjesmny\.supabase\.co wss:\/\/uiizllxjrsstefjesmny\.supabase\.co /);
+  assert.doesNotMatch(leer(path.join(out,'_headers')), /\*\.supabase\.co/);
   const config = JSON.parse(leer(path.join(raiz,'wrangler.jsonc')).replace(/^\s*\/\/.*$/gm,''));
   // Producción: solo archivos estáticos. Staging: la puerta de acceso atiende todas las rutas primero.
   assert.equal('main' in config,false); assert.equal(config.env.staging.main,'./despliegue/acceso-staging.js');
@@ -69,24 +72,24 @@ test('staging rechaza producción, claves de otro proyecto o con privilegios', t
   assert.throws(intentar({AUTOTECH_SUPABASE_ANON_KEY:jwt({ref:'abcdefghijklmnopqrst', role:'service_role'})}),/anónima del mismo proyecto/);
   assert.throws(intentar({AUTOTECH_SUPABASE_ANON_KEY:'sb_secret_x'}),/anónima o publicable/);
   build(dir,{entorno:'staging',variables:{...variables,...STAGING}});
-  assert.match(leer(path.join(dir,'dist/version.json')),/"entorno": "staging"/);
+  assert.match(leer(path.join(dir,'dist-staging/version.json')),/"entorno": "staging"/);
 });
 test('staging exige variables y no modifica configuración fuente', t => {
   const dir = fixture(t), config = leer(path.join(dir,'config-publica.js'));
   assert.throws(() => build(dir,{entorno:'staging'}),/Staging exige/);
   build(dir,{entorno:'staging',variables:{...variables,...STAGING,AUTOTECH_SUPABASE_ANON_KEY:'sb_publishable_ejemplo',AUTOTECH_MAPTILER_KEY:'mapa-publico'}});
-  const generado = leer(path.join(dir,'dist/config-publica.js'));
+  const generado = leer(path.join(dir,'dist-staging/config-publica.js'));
   assert.match(generado,/https:\/\/abcdefghijklmnopqrst\.supabase\.co/);
   assert.match(generado,/sb_publishable_ejemplo/); assert.match(generado,/mapa-publico/);
   assert.match(generado,/entorno = 'staging'/);
   // Asesor IA apagado en staging salvo petición explícita; la CSP solo admite el Supabase de staging.
   assert.match(generado,/asesorIA: false/);
-  const cabeceras = leer(path.join(dir,'dist/_headers'));
+  const cabeceras = leer(path.join(dir,'dist-staging/_headers'));
   assert.match(cabeceras,/connect-src 'self' https:\/\/abcdefghijklmnopqrst\.supabase\.co wss:\/\/abcdefghijklmnopqrst\.supabase\.co /);
   assert.doesNotMatch(cabeceras,/\*\.supabase\.co/);
-  for (const n of listar(path.join(dir,'dist'))) assert.doesNotMatch(leer(path.join(dir,'dist',n)),/uiizllxjrsstefjesmny/,n);
+  for (const n of listar(path.join(dir,'dist-staging'))) assert.doesNotMatch(leer(path.join(dir,'dist-staging',n)),/uiizllxjrsstefjesmny/,n);
   build(dir,{entorno:'staging',variables:{...variables,...STAGING,AUTOTECH_ASESOR_IA:'activo'}});
-  assert.match(leer(path.join(dir,'dist/config-publica.js')),/asesorIA: true/);
+  assert.match(leer(path.join(dir,'dist-staging/config-publica.js')),/asesorIA: true/);
   assert.equal(leer(path.join(dir,'config-publica.js')),config);
 });
 test('rechaza secretos plantados, exclusiones e imports ausentes', t => {
@@ -104,4 +107,14 @@ test('un hash de versión con forma de RFC no es un falso positivo, pero un RFC 
   const { escanearSecretos } = await import('../scripts/empaquetar.mjs');
   assert.doesNotThrow(() => escanearSecretos('<script src="./app.js?v=abc123456def"></script>', 'index.html'));
   assert.throws(() => escanearSecretos('<p>RFC: ABCD123456XY1</p>', 'index.html'), /Posible secreto/);
+});
+
+test('cada entorno escribe solo en su carpeta', t => {
+  const dir = fixture(t);
+  assert.throws(() => build(dir,{salida:'dist-staging'}),/El paquete de produccion va en dist\//);
+  assert.throws(() => build(dir,{entorno:'staging',salida:'dist',variables:{...variables,...STAGING}}),/El paquete de staging va en dist-staging\//);
+  const config = JSON.parse(leer(path.join(raiz,'wrangler.jsonc')).replace(/^\s*\/\/.*$/gm,''));
+  assert.equal(config.assets.directory,'./dist');
+  assert.equal(config.env.staging.assets.directory,'./dist-staging');
+  assert.equal(config.env.piloto.assets.directory,'./dist');
 });

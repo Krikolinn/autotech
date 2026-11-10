@@ -45,13 +45,15 @@ const cabecerasPrivadas = {
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
-function paginaAcceso(error = false, estado = 200) {
+// El mismo Worker protege staging y el piloto privado en el dominio propio (variable ACCESO_ENTORNO=piloto).
+function paginaAcceso(error = false, estado = 200, entorno = 'staging') {
+  const piloto = entorno === 'piloto';
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AutoTech · Staging privado</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0d;color:#fafafa;font-family:system-ui,sans-serif}
+<title>AutoTech · ${piloto ? 'Piloto privado' : 'Staging privado'}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0d;color:#fafafa;font-family:system-ui,sans-serif}
 form{width:min(92vw,360px);background:#18181b;border:1px solid #3f3f46;border-radius:16px;padding:24px;display:grid;gap:12px}
 h1{font-size:1.2rem;margin:0}p{margin:0;color:#a1a1aa;font-size:.9rem}input{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #52525b;background:#27272a;color:#fafafa;font-size:16px}
 button{min-height:44px;border:0;border-radius:10px;background:#f97316;color:#18181b;font-weight:700;font-size:16px}.error{color:#fca5a5}</style></head>
-<body><form method="post" action="/__acceso"><h1>AutoTech · entorno de pruebas privado</h1><p>Acceso solo para el equipo autorizado.</p>
+<body><form method="post" action="/__acceso"><h1>AutoTech · ${piloto ? 'piloto privado' : 'entorno de pruebas privado'}</h1><p>Acceso solo para el equipo autorizado.</p>
 ${error ? '<p class="error" role="alert">Clave incorrecta.</p>' : ''}<label for="clave">Clave de acceso</label>
 <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus><button type="submit">Entrar</button></form></body></html>`;
   return new Response(html, { status: estado, headers: { 'Content-Type': 'text/html; charset=utf-8', ...cabecerasPrivadas } });
@@ -68,12 +70,12 @@ export default {
       return new Response('Se requiere HTTPS.', { status: 403, headers: cabecerasPrivadas });
     }
     if (url.pathname === '/__acceso') {
-      if (request.method !== 'POST') return paginaAcceso();
+      if (request.method !== 'POST') return paginaAcceso(false, 200, env.ACCESO_ENTORNO);
       const datos = await request.formData().catch(() => null);
       const clave = datos?.get('clave');
       if (typeof clave !== 'string' || !igualesEnTiempoConstante(clave, env.STAGING_CLAVE)) {
         await new Promise((r) => setTimeout(r, 750)); // Frena intentos automatizados sin estado.
-        return paginaAcceso(true, 401);
+        return paginaAcceso(true, 401, env.ACCESO_ENTORNO);
       }
       return new Response(null, { status: 303, headers: {
         Location: '/', ...cabecerasPrivadas,
