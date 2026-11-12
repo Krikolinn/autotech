@@ -3,7 +3,22 @@
 # Pide la conexión de staging y la service role de staging sin eco; la clave anónima es pública.
 set +x
 set -euo pipefail
-trap 'unset STAGING_DB_URL E2E_SERVICE_ROLE_KEY E2E_SUPABASE_URL E2E_SUPABASE_ANON_KEY BIN RAIZ' EXIT
+# Al salir (éxito, fallo o Ctrl+C): Delivery vuelve a quedar APAGADO en staging y se borran las credenciales.
+apagar_y_limpiar() {
+  local codigo=$?
+  if [[ -n "${STAGING_DB_URL:-}" && "$STAGING_DB_URL" == *xoucakowjzuqaybawgoy* && "$STAGING_DB_URL" != *uiizllxjrsstefjesmny* ]]; then
+    if "${BIN:-/usr/lib/postgresql/18/bin}/psql" "$STAGING_DB_URL" -X -qAt -v ON_ERROR_STOP=1 \
+        -c "UPDATE privado.ajustes_delivery SET habilitado=false" >/dev/null; then
+      echo 'Delivery APAGADO de nuevo en staging.'
+    else
+      echo 'AVISO: no se pudo apagar Delivery en staging; ejecútalo a mano.' >&2
+    fi
+  fi
+  unset STAGING_DB_URL E2E_SERVICE_ROLE_KEY E2E_SUPABASE_URL E2E_SUPABASE_ANON_KEY
+  exit "$codigo"
+}
+trap apagar_y_limpiar EXIT
+trap 'exit 130' INT TERM
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$RAIZ"
 BIN="${PG_BIN:-/usr/lib/postgresql/18/bin}"
