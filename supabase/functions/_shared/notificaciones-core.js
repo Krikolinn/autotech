@@ -2,6 +2,13 @@
 export const PIE_AVISO = 'Este aviso es informativo; la información vigente está en AutoTech.';
 export const AVISO_CORREO = 'Por ahora los avisos se ven dentro de AutoTech. Los avisos por correo se activarán cuando AutoTech configure su proveedor.';
 export const EVENTOS_NOTIFICACION = Object.freeze({
+  delivery_oferta: ['Nueva oferta de entrega', 'Nueva oferta de entrega. Consulta el panel de AutoTech.'],
+  delivery_asignada: ['Repartidor asignado', 'Repartidor asignado. Consulta el panel de AutoTech.'],
+  delivery_en_camino: ['Repartidor en camino', 'Repartidor en camino. Consulta el panel de AutoTech.'],
+  delivery_entregada: ['Entrega confirmada', 'Entrega confirmada. Consulta el panel de AutoTech.'],
+  delivery_cancelada: ['Entrega cancelada', 'Entrega cancelada. Consulta el panel de AutoTech.'],
+  delivery_documento_revisado: ['Revisión del repartidor', 'Revisión del repartidor. Consulta el panel de AutoTech.'],
+  delivery_liquidacion: ['Actualización de liquidación', 'Actualización de liquidación. Consulta el panel de AutoTech.'],
   pedido_nuevo: ['Nuevo pedido pendiente', 'Hay un pedido pendiente de respuesta.'],
   pedido_confirmado: ['Pedido confirmado', 'Tu pedido fue confirmado.'],
   pedido_rechazado: ['Pedido rechazado', 'Tu pedido fue rechazado. Consulta el detalle en AutoTech.'],
@@ -34,6 +41,7 @@ export function sanearError(texto) {
     .replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 200);
 }
 export function destinoNotificacion(n) {
+  if (n.evento.startsWith('delivery_') && (n.datos?.tipo === 'repartidor' || ['delivery_oferta', 'delivery_documento_revisado', 'delivery_liquidacion'].includes(n.evento))) return 'repartidor';
   if (n.evento === 'alta_comercial_cambio' || n.evento === 'invitacion_personal') return 'mi-negocio';
   if (!Object.hasOwn(n, 'tipo_negocio') && ['servicio_cancelado', 'servicio_vencido'].includes(n.evento)) return 'notificaciones';
   if (n.tipo_negocio === 'establecimiento' || ['auxilio_solicitud_nueva', 'oferta_aceptada', 'oferta_no_elegida'].includes(n.evento)) return 'prestador';

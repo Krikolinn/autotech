@@ -550,6 +550,7 @@ export async function cargarVentasComisionesERP() {
     if (ledger.error) throw ledger.error;
     if (bandeja.error) throw bandeja.error;
     lista.innerHTML = htmlVentasComisiones(ledger.data, bandeja.data);
+    if (currentRole === 'superadmin') { const { montarLiquidacionesInternas, montarRevisionRepartidores } = await import('./repartidor.js'); if (vigente()) { await montarLiquidacionesInternas(lista); if (vigente()) await montarRevisionRepartidores(lista); } }
   } catch (error) {
     if (!vigente()) return;
     lista.textContent = 'No se pudieron cargar las ventas y comisiones.';

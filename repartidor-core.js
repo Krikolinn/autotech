@@ -33,3 +33,19 @@ export function htmlResumenDelivery(entrada) {
       ? `<button type="button" class="at-btn" data-delivery-solicitar="${escapeHTML(entrada.sub_orden_id)}">Solicitar repartidor</button>` : ''}
     ${entrega?.estado === 'asignada' ? `<button type="button" class="at-btn" data-delivery-cancelar="${escapeHTML(entrega.id)}">Cancelar asignación</button>` : ''}`;
 }
+
+const TIPOS_DOCUMENTO = new Set(['identificacion', 'licencia', 'tarjeta_circulacion', 'seguro']);
+export function rutaDocumento(tipo, archivo, usuario, aleatorio) {
+  const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' }[archivo?.type];
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  if (!TIPOS_DOCUMENTO.has(tipo) || !extension || !Number.isFinite(archivo?.size) || archivo.size <= 0 || archivo.size > 5 * 1024 * 1024 || !uuid.test(usuario) || !uuid.test(aleatorio)) throw new Error('Selecciona un JPG, PNG o PDF de hasta 5 MB.');
+  return `${usuario}/${tipo}-${aleatorio}.${extension}`;
+}
+export function csvLiquidaciones(filas) {
+  const celda = v => {
+    const s = String(v ?? '');
+    return `"${(/^[\s]*[=+@-]/.test(s) ? "'" : '') + s.replaceAll('"', '""')}"`;
+  };
+  const columnas = ['id', 'repartidor', 'periodo_inicio', 'periodo_fin', 'total', 'estado', 'referencia_pago'];
+  return '\uFEFF' + [columnas, ...(filas ?? []).map(f => columnas.map(c => f[c]))].map(f => f.map(celda).join(',')).join('\r\n');
+}

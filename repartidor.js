@@ -2,7 +2,7 @@
 import { supabaseClient } from './app.js';
 import { currentUser } from './auth.js';
 import { conDisparador, solicitarTexto } from './dialogos.js';
-import { AVISO_DELIVERY, mensajeDelivery, segundosOferta, posicionAceptable, urlNavegacion, estadoPanel } from './repartidor-core.js';
+import { AVISO_DELIVERY, mensajeDelivery, segundosOferta, posicionAceptable, urlNavegacion, estadoPanel, rutaDocumento, csvLiquidaciones } from './repartidor-core.js';
 import { construirConfigTeselas } from './logistics-core.js';
 import { CONFIG_MAPAS } from './config-publica.js';
 
@@ -13,6 +13,7 @@ const el = (tipo, texto, clase = '') => {
 };
 let generacion = 0, panelDatos, reloj, sondeo, vigilancia = null, enviando = false, ultimoEnvio = 0, foco, mapa, marcador, seguimiento;
 let panel, contenido, aviso;
+let sonido = false, consultandoOferta = false, audioAvisos = null;
 const nodo = id => document.getElementById(id);
 async function rpc(nombre, parametros) {
   const { data, error } = await supabaseClient.rpc(nombre, parametros);
@@ -50,25 +51,42 @@ function detenerGPS() {
   vigilancia = null; ultimoEnvio = 0;
 }
 function limpiar() {
-  clearInterval(reloj); clearInterval(sondeo); clearInterval(seguimiento); detenerGPS();
+  clearInterval(reloj); clearInterval(sondeo); sondeo = null; clearInterval(seguimiento); detenerGPS();
   mapa?.remove(); mapa = null; marcador = null; panelDatos = null;
 }
 export function cerrarRepartidor() {
-  ++generacion; limpiar(); panel?.close(); contenido?.replaceChildren(); foco?.focus();
+  ++generacion; limpiar(); sonido = false; audioAvisos?.close(); audioAvisos = null; panel?.close(); contenido?.replaceChildren(); foco?.focus();
 }
 export async function abrirRepartidor() {
   if (!currentUser) return;
   ++generacion; limpiar(); foco = document.activeElement; panel.showModal();
+  const turno = generacion;
   await cargar();
-  sondeo = setInterval(() => { if (!document.hidden) actualizarOferta(); }, 15000);
+  if (turno !== generacion || !panel.open) return;
+  const permisos = await rpc('mis_permisos_internos');
+  if (turno !== generacion || !panel.open) return;
+  if (permisos?.superadmin || permisos?.permisos?.some(p => ['revisar_repartidores', 'supervisor_operaciones'].includes(p))) {
+    contenido.prepend(boton('Panel interno de Delivery', async () => {
+      clearInterval(sondeo); sondeo = null; detenerGPS(); panelDatos = null; contenido.replaceChildren();
+      if (permisos.superadmin || permisos.permisos?.includes('revisar_repartidores')) await montarRevisionRepartidores(contenido);
+      if (permisos.superadmin || permisos.permisos?.includes('supervisor_operaciones')) await montarLiquidacionesInternas(contenido);
+    }));
+  }
+  sondeo = setInterval(() => { if (!document.hidden && panel.open && panelDatos?.perfil?.disponible) actualizarOferta(); }, 15000);
 }
 async function actualizarOferta() {
+  if (consultandoOferta || !panel.open || !panelDatos?.perfil?.disponible) return;
+  consultandoOferta = true;
   const turno = generacion;
   try {
     const nuevo = await rpc('repartidor_mi_panel');
     if (turno !== generacion || !panel.open) return;
+    if (sonido && nuevo.oferta && nuevo.oferta.id !== panelDatos?.oferta?.id) {
+      if (audioAvisos) { const o = audioAvisos.createOscillator(); const g = audioAvisos.createGain(); g.gain.value = 0.05; o.connect(g); g.connect(audioAvisos.destination); o.start(); o.stop(audioAvisos.currentTime + 0.2); o.onended = () => { o.disconnect(); g.disconnect(); }; }
+    }
     if (JSON.stringify([nuevo.oferta, nuevo.entrega, nuevo.perfil, nuevo.habilitado]) !== JSON.stringify([panelDatos?.oferta, panelDatos?.entrega, panelDatos?.perfil, panelDatos?.habilitado])) await cargar();
   } catch (e) { if (turno === generacion) { detenerGPS(); aviso.textContent = mensajeDelivery(e); } }
+  finally { consultandoOferta = false; }
 }
 // dialogos.js monta su diálogo compartido en body. Libera el modal nativo mientras
 // pide el código para que ese diálogo reciba foco y eventos, y restaura al terminar.
@@ -95,6 +113,12 @@ async function cargar() {
   }
   contenido.append(el('p', `${datos.perfil.nombre_publico} · ${datos.perfil.estado}`));
   if (datos.perfil.motivo) contenido.append(el('p', datos.perfil.motivo));
+  contenido.append(boton(sonido ? 'Desactivar aviso sonoro' : 'Activar aviso sonoro', async () => {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!sonido && Audio) { audioAvisos ??= new Audio(); await audioAvisos.resume(); sonido = true; }
+    else sonido = false;
+    await cargar();
+  }));
   contenido.append(boton(datos.perfil.disponible ? 'Dejar de estar disponible' : 'Estar disponible', () => accion('repartidor_disponibilidad', { p_disponible: !datos.perfil.disponible })));
   const tipo = campo('Tipo de vehículo', ['moto', 'auto', 'bicicleta', 'camioneta']), placas = campo('Placas (opcional)'), descripcion = campo('Descripción');
   placas.input.maxLength = 20; descripcion.input.maxLength = 300;
@@ -104,7 +128,17 @@ async function cargar() {
     fila.append(boton(v.activo ? 'Desactivar vehículo' : 'Activar vehículo', () => accion('repartidor_guardar_vehiculo', { p_id: v.id, p_tipo: v.tipo, p_placas: v.placas, p_descripcion: v.descripcion, p_activo: !v.activo }))); contenido.append(fila);
   }
   const documento = campo('Tipo de documento', ['identificacion', 'licencia', 'tarjeta_circulacion', 'seguro']), vence = campo('Vence el (opcional)', null, 'date'), notas = campo('Notas (sin números de identidad)'); notas.input.maxLength = 500;
-  formulario('Documentos: solo metadatos, sin archivos', [documento, vence, notas], () => rpc('repartidor_registrar_documento', { p_tipo: documento.input.value, p_vence_en: vence.input.value || null, p_notas: notas.input.value || null }));
+  const archivo = campo('Archivo privado (JPG, PNG o PDF, máximo 5 MB)', null, 'file');
+  archivo.input.accept = 'image/jpeg,image/png,application/pdf'; archivo.input.required = true;
+  formulario('Documentos privados', [documento, vence, archivo], async () => {
+    const fichero = archivo.input.files[0];
+    const ruta = rutaDocumento(documento.input.value, fichero, currentUser.id, crypto.randomUUID());
+    const bucket = supabaseClient.storage.from('repartidor-documentos');
+    const { error } = await bucket.upload(ruta, fichero, { contentType: fichero.type, upsert: false });
+    if (error) throw error;
+    try { await rpc('repartidor_adjuntar_documento', { p_tipo: documento.input.value, p_ruta: ruta, p_vence_en: vence.input.value || null }); }
+    catch (e) { await bucket.remove([ruta]); throw e; }
+  });
   for (const d of datos.documentos) contenido.append(el('p', `${d.tipo}: ${d.estado} · ${d.vence_en || 'Sin vencimiento'} · ${d.notas || ''}`));
   const busqueda = campo('Buscar refaccionaria por nombre');
   const resultados = el('div');
@@ -135,6 +169,9 @@ async function cargar() {
   }
   if (datos.entrega) mostrarEntrega(datos);
   contenido.append(el('h3', `Ganancias registradas: $${datos.ganancias}`), el('p', 'Este registro no representa un pago ni una transferencia.'), el('h3', 'Historial (últimas 50 entregas)'));
+  contenido.append(el('h3', 'Liquidaciones'));
+  for (const l of datos.liquidaciones ?? []) contenido.append(el('p', `#${l.id} · ${l.periodo_inicio} a ${l.periodo_fin} · $${l.total} · ${l.estado}`));
+  contenido.append(boton('Exportar liquidaciones CSV', async () => descargarLiquidaciones(datos.liquidaciones ?? [])));
   for (const e of datos.historial) contenido.append(el('p', `Parte #${e.sub_orden_id} · ${e.estado} · $${e.pago_repartidor}`));
 }
 function mostrarEntrega(datos) {
@@ -184,6 +221,24 @@ export async function abrirVinculosNegocio(refaccionaria) {
   try {
     const filas = await rpc('negocio_repartidores', { p_refaccionaria_id: refaccionaria });
     if (turno !== generacion) return;
+    const modalidad = campo('Modalidad', ['envio_directo', 'auxilio_vial_express']);
+    const base = campo('Base', null, 'number'), km = campo('Por km', null, 'number'), minimo = campo('Mínimo', null, 'number'), porcentaje = campo('Porcentaje del repartidor', null, 'number'), desde = campo('Vigente desde', null, 'datetime-local');
+    for (const c of [base, km, minimo, porcentaje]) { c.input.required = true; c.input.min = '0'; c.input.step = '0.01'; }
+    porcentaje.input.max = '100'; desde.input.required = true;
+    formulario('Tarifas de entrega', [modalidad, base, km, minimo, porcentaje, desde], async () => {
+      await rpc('negocio_guardar_tarifa_delivery', { p_refaccionaria_id: refaccionaria, p_modalidad: modalidad.input.value, p_base: Number(base.input.value), p_por_km: Number(km.input.value), p_minimo: Number(minimo.input.value), p_porcentaje: Number(porcentaje.input.value), p_desde: new Date(desde.input.value).toISOString() });
+      await abrirVinculosNegocio(refaccionaria);
+    }, false);
+    const { data: tarifas, error: errorTarifas } = await supabaseClient.from('delivery_tarifas').select('*').eq('refaccionaria_id', refaccionaria).order('vigente_desde', { ascending: false });
+    if (errorTarifas) throw errorTarifas;
+    if (turno !== generacion) return;
+    for (const t of tarifas) {
+      contenido.append(el('p', `${t.modalidad} · base $${t.base} · $${t.por_km}/km · mínimo $${t.minimo} · ${t.porcentaje_repartidor}% · ${t.vigente_desde} · ${t.activa ? 'activa' : 'inactiva'}`));
+      contenido.append(boton(t.activa ? 'Desactivar tarifa' : 'Activar tarifa', async () => {
+        await rpc('negocio_guardar_tarifa_delivery', { p_refaccionaria_id: refaccionaria, p_id: t.id, p_modalidad: t.modalidad, p_base: t.base, p_por_km: t.por_km, p_minimo: t.minimo, p_porcentaje: t.porcentaje_repartidor, p_desde: t.vigente_desde, p_activa: !t.activa });
+        await abrirVinculosNegocio(refaccionaria);
+      }));
+    }
     aviso.textContent = filas.length ? '' : 'No hay solicitudes de vínculo.';
     for (const v of filas) {
       const fila = el('section', undefined, 'at-card'); fila.append(el('p', `${v.nombre_publico} · ${v.modalidad} · ${v.vinculo} · ${v.disponible ? 'disponible' : 'no disponible'}`));
@@ -223,7 +278,71 @@ function iniciar() {
   panel.addEventListener('cancel', e => { e.preventDefault(); e.stopPropagation(); cerrarRepartidor(); });
   window.addEventListener('autotech:sesion', cerrarRepartidor);
   window.addEventListener('pagehide', cerrarRepartidor);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && panel.open && sondeo && panelDatos?.perfil?.disponible) actualizarOferta(); });
 }
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+}
+
+export async function abrirDocumentoRepartidor(ruta) {
+  const { data, error } = await supabaseClient.storage.from('repartidor-documentos').createSignedUrl(ruta, 60);
+  if (error) throw error;
+  const enlace = document.createElement('a'); enlace.href = data.signedUrl; enlace.target = '_blank'; enlace.rel = 'noopener noreferrer'; enlace.click();
+}
+function descargarLiquidaciones(filas) {
+  const url = URL.createObjectURL(new Blob([csvLiquidaciones(filas)], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'liquidaciones-delivery.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export async function montarLiquidacionesInternas(destino) {
+  const bloque = el('section', undefined, 'at-card'); bloque.append(el('h3', 'Liquidaciones'));
+  const avisoLocal = el('p', 'Registra transferencias realizadas fuera de AutoTech.'); bloque.append(avisoLocal); destino.append(bloque);
+  const ejecutar = async tarea => { try { await tarea(); await recargar(); } catch (e) { avisoLocal.textContent = mensajeDelivery(e); } };
+  const inicio = campo('Periodo inicio', null, 'date'), fin = campo('Periodo fin (incluido)', null, 'date');
+  bloque.append(inicio.etiqueta, fin.etiqueta);
+  const generar = el('button', 'Generar borradores', 'at-btn'); generar.type = 'button'; generar.onclick = () => conDisparador(generar, () => ejecutar(() => rpc('interno_generar_liquidaciones', { p_inicio: inicio.input.value, p_fin: fin.input.value })), generar); bloque.append(generar);
+  const lista = el('div'); bloque.append(lista);
+  async function recargar() {
+    const filas = await rpc('interno_listar_liquidaciones');
+    if (!bloque.isConnected) return;
+    lista.replaceChildren();
+    const csv = el('button', 'Exportar CSV', 'at-btn'); csv.type = 'button'; csv.onclick = () => descargarLiquidaciones(filas); lista.append(csv);
+    for (const l of filas) {
+      const fila = el('div'); fila.append(el('p', `#${l.id} · ${l.repartidor} · ${l.periodo_inicio} a ${l.periodo_fin} · $${l.total} · ${l.estado}`));
+      const accionLocal = (texto, tarea) => { const b = el('button', texto, 'at-btn'); b.type = 'button'; b.onclick = () => conDisparador(b, () => ejecutar(tarea), b); fila.append(b); };
+      if (l.estado === 'borrador') accionLocal('Aprobar (otra persona)', () => rpc('interno_aprobar_liquidacion', { p_id: l.id }));
+      if (l.estado === 'aprobada') {
+        const referencia = campo('Referencia de transferencia externa'); referencia.input.maxLength = 200; fila.append(referencia.etiqueta);
+        accionLocal('Registrar transferencia realizada', () => rpc('interno_marcar_liquidacion_pagada', { p_id: l.id, p_referencia: referencia.input.value }));
+      }
+      if (['borrador', 'aprobada'].includes(l.estado)) accionLocal('Anular y liberar entregas', () => rpc('interno_anular_liquidacion', { p_id: l.id }));
+      lista.append(fila);
+    }
+  }
+  await recargar();
+}
+
+export async function montarRevisionRepartidores(destino) {
+  const bloque = el('section', undefined, 'at-card'); bloque.append(el('h3', 'Revisión de repartidores')); destino.append(bloque);
+  const estado = el('p'); bloque.append(estado); const lista = el('div'); bloque.append(lista);
+  async function recargar() {
+    const filas = await rpc('interno_listar_repartidores');
+    if (!bloque.isConnected) return;
+    lista.replaceChildren();
+    for (const r of filas) {
+      const fila = el('article'); fila.append(el('h4', `${r.nombre_publico} · ${r.estado}`));
+      const control = (texto, tarea) => { const b = el('button', texto, 'at-btn'); b.type = 'button'; b.onclick = () => conDisparador(b, async () => { try { await tarea(); await recargar(); } catch (e) { estado.textContent = mensajeDelivery(e); } }, b); fila.append(b); };
+      for (const v of r.vehiculos) fila.append(el('p', `${v.tipo} · ${v.activo ? 'activo' : 'inactivo'} · ${v.placas || ''}`));
+      for (const d of r.documentos) {
+        fila.append(el('p', `${d.tipo} · ${d.estado} · ${d.vence_en || 'Sin vencimiento'}`));
+        if (d.archivo_ruta) control('Abrir archivo privado (60 s)', () => abrirDocumentoRepartidor(d.archivo_ruta));
+        const notas = campo('Notas de revisión'); notas.input.maxLength = 500; fila.append(notas.etiqueta);
+        if (d.archivo_ruta) control('Aprobar documento', () => rpc('interno_revisar_documento_repartidor', { p_documento: d.id, p_decision: 'aprobado', p_notas: notas.input.value || null }));
+        control('Rechazar documento', () => rpc('interno_revisar_documento_repartidor', { p_documento: d.id, p_decision: 'rechazado', p_notas: notas.input.value || null }));
+      }
+      const motivo = campo('Motivo de revisión del repartidor'); motivo.input.maxLength = 500; fila.append(motivo.etiqueta);
+      for (const decision of ['aprobado', 'suspendido', 'rechazado']) control(`Repartidor: ${decision}`, () => rpc('interno_revisar_repartidor', { p_usuario: r.usuario_id, p_decision: decision, p_motivo: motivo.input.value || null }));
+      lista.append(fila);
+    }
+  }
+  await recargar();
 }

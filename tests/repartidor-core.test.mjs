@@ -41,16 +41,16 @@ class Elemento {
 const todos = n => [n, ...n.children.flatMap(todos)];
 function navegador(datos) {
   const nodos = Object.fromEntries(['repartidor-panel', 'repartidor-contenido', 'repartidor-estado', 'repartidor-abrir', 'repartidor-cerrar'].map(id => [id, new Elemento()]));
-  const eventos = {}, llamadas = [], detenidos = [];
+  const eventos = {}, llamadas = [], detenidos = [], intervalos = new Map(); let proximoIntervalo = 0;
   const contexto = { ...core, currentUser: { id: 'propio' }, console, Date, CONFIG_MAPAS: {}, construirConfigTeselas: () => ({}),
-    document: { readyState: 'complete', activeElement: new Elemento(), getElementById: id => nodos[id], createElement: tipo => new Elemento(tipo) },
-    window: { addEventListener: (n, f) => { eventos[n] = f; } }, setInterval: () => 1, clearInterval() {},
+    document: { addEventListener: (n, f) => { eventos[n] = f; }, readyState: 'complete', activeElement: new Elemento(), getElementById: id => nodos[id], createElement: tipo => new Elemento(tipo) },
+    window: { addEventListener: (n, f) => { eventos[n] = f; } }, setInterval: (f, ms) => { const id = ++proximoIntervalo; intervalos.set(id, { f, ms }); return id; }, clearInterval(id) { intervalos.delete(id); },
     navigator: { geolocation: { watchPosition(f) { contexto.enviar = f; return 7; }, clearWatch(n) { detenidos.push(n); } } },
     supabaseClient: { rpc: async (n, p) => { llamadas.push([n, p]); return { data: n === 'repartidor_mi_panel' ? datos : true }; } },
     conDisparador: async (k, f) => f(), solicitarTexto: async () => null, confirmar: async () => false };
   const fuente = leer('repartidor.js').replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
   runInNewContext(fuente + '\nglobalThis.api={abrirRepartidor,cerrarRepartidor};', contexto);
-  return { contexto, nodos, llamadas, detenidos, eventos, api: contexto.api };
+  return { contexto, nodos, llamadas, detenidos, eventos, intervalos, api: contexto.api };
 }
 test('UI sin navegador: registro con etiquetas, aviso apagado y texto seguro', async () => {
   const n = navegador({ habilitado: false, perfil: null }); await n.api.abrirRepartidor();
@@ -72,4 +72,30 @@ test('UI: GPS rechaza mala precisión, limita envíos y se limpia al cambiar ses
   assert.equal(n.llamadas.filter(([x]) => x === 'repartidor_reportar_ubicacion').length, 1);
   n.eventos['autotech:sesion'](); assert.deepEqual(n.detenidos, [7]);
   assert.doesNotMatch(leer('repartidor.js'), /localStorage|sessionStorage|innerHTML/);
+});
+
+test('archivos privados: nombre aleatorio, MIME, límite y rutas propias', () => {
+ const usuario = '00000000-0000-0000-0000-000000000001', uuid = '00000000-0000-0000-0000-000000000002';
+ const archivo = { name: '../../identidad secreta.pdf', type: 'application/pdf', size: 5242880 };
+ assert.equal(core.rutaDocumento('identificacion', archivo, usuario, uuid), `${usuario}/identificacion-${uuid}.pdf`);
+ for (const datos of [{...archivo, size: 5242881}, {...archivo, size: 0}, {...archivo, type: 'text/html'}]) assert.throws(() => core.rutaDocumento('identificacion', datos, usuario, uuid));
+ assert.throws(() => core.rutaDocumento('../seguro', archivo, usuario, uuid));
+ assert.throws(() => core.rutaDocumento('seguro', archivo, '../otro', uuid));
+});
+test('CSV contable limita columnas y neutraliza fórmulas y comillas', () => {
+ const csv = core.csvLiquidaciones([{ id: 1, repartidor: 'persona', referencia_pago: '=HYPERLINK("mal")', clabe: 'secreto' }]);
+ assert.ok(csv.startsWith('\uFEFF')); assert.match(csv, /'=/); assert.match(csv, /""mal""/); assert.doesNotMatch(csv, /clabe|secreto/);
+});
+
+test('ofertas: sondeo de 15 s, regreso a pestaña y limpieza sin intervalos acumulados', async () => {
+ const datos = { habilitado: true, perfil: { estado: 'aprobado', disponible: true, nombre_publico: 'Persona' }, vehiculos: [], documentos: [], vinculos: [], historial: [], ganancias: 0 };
+ const n = navegador(datos);
+ await n.api.abrirRepartidor(); await n.api.abrirRepartidor();
+ assert.equal(n.intervalos.size, 1);
+ const [timer] = [...n.intervalos.values()]; assert.equal(timer.ms, 15000);
+ let cuenta = n.llamadas.length; n.contexto.document.hidden = true; timer.f(); assert.equal(n.llamadas.length, cuenta);
+ n.contexto.document.hidden = false; n.eventos.visibilitychange(); await new Promise(setImmediate);
+ assert.equal(n.llamadas.length, cuenta + 1);
+ datos.perfil.disponible = false; cuenta = n.llamadas.length; timer.f(); assert.equal(n.llamadas.length, cuenta);
+ n.api.cerrarRepartidor(); assert.equal(n.intervalos.size, 0);
 });

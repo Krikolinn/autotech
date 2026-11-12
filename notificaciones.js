@@ -57,6 +57,7 @@ export function navegar(destino) {
     el('servicios-cliente')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     window.ServiciosModule?.actualizarMisSolicitudes();
   } else if (destino === 'prestador') el('servicios-panel')?.click();
+  else if (destino === 'repartidor') el('repartidor-abrir')?.click();
   else if (destino === 'mi-negocio') window.LogisticsModule?.abrirRegistroNegocio();
   else if (destino === 'pedidos') {
     el('account-modal')?.classList.remove('hidden'); window.ProfileModule?.switchProfileTab('pedidos'); window.AuthModule?.loadOrderHistory();
@@ -64,7 +65,7 @@ export function navegar(destino) {
 }
 function ruta() {
   const destino = new URLSearchParams(window.location.hash.slice(1)).get('avisos');
-  if (currentUser && ['pedidos', 'erp', 'prestador', 'mi-negocio', 'auxilio', 'notificaciones'].includes(destino)) navegar(destino);
+  if (currentUser && ['pedidos', 'erp', 'prestador', 'mi-negocio', 'auxilio', 'notificaciones', 'repartidor'].includes(destino)) navegar(destino);
 }
 function iniciar() {
   registrarCierreConEscape('notificaciones-modal', cerrar);
