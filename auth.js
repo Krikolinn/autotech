@@ -499,6 +499,25 @@ export async function abrirComprobante(pedidoId) {
       return;
     }
     contenedor.innerHTML = htmlComprobante(modeloComprobante({ pedido: pedido.data, subOrdenes: subOrdenes.data ?? [], items: items.data ?? [] }));
+    const usuarioDelivery = currentUser?.id;
+    const resumenes = await Promise.all((subOrdenes.data ?? []).map(async sub => {
+      const { data, error } = await supabaseClient.rpc('cliente_seguimiento_entrega', { p_sub_orden_id: sub.id });
+      return { sub, data, error };
+    }));
+    if (pedidoId !== pedidoComprobanteActual || usuarioDelivery !== currentUser?.id) return;
+    for (const { sub, data, error } of resumenes) {
+      if (!data || error) continue;
+      const bloque = document.createElement('section'); bloque.className = 'at-card';
+      const texto = document.createElement('p'); texto.textContent = `Parte #${sub.id} · Delivery: ${data.estado} · ${data.nombre_publico}`; bloque.append(texto);
+      if (data.estado === 'recogida') {
+        const boton = document.createElement('button'); boton.type = 'button'; boton.className = 'at-btn'; boton.style.minHeight = '44px'; boton.textContent = 'Ver repartidor en el mapa';
+        boton.addEventListener('click', async () => {
+          if (usuarioDelivery !== currentUser?.id) return;
+          const { mostrarSeguimientoCliente } = await import('./repartidor.js'); await mostrarSeguimientoCliente(sub.id);
+        }); bloque.append(boton);
+      }
+      contenedor.append(bloque);
+    }
   } catch (err) {
     if (pedidoId !== pedidoComprobanteActual) return;
     console.error('[Auth] No se pudo cargar el comprobante:', err);

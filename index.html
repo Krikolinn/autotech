@@ -881,6 +881,7 @@
         </div>
       </div>
 
+      <button type="button" id="repartidor-abrir" class="at-btn">Repartidor</button>
       <div id="erp-preparacion" aria-live="polite"></div>
 
       <!-- Tab Navigation -->
@@ -1519,6 +1520,7 @@
           </label>
           <button type="button" class="btn-secondary px-4 py-2 rounded-xl" onclick="window.ERPModule?.cargarBandejaPedidosERP()">Actualizar</button>
         </div>
+        <button type="button" id="delivery-negocio-vinculos" class="at-btn">Repartidores</button>
         <div id="erp-pedidos-lista" aria-live="polite"></div>
       </div>
 
@@ -1856,6 +1858,12 @@
   </section>
   <script type="module" src="app.js"></script>
   <script type="module" src="inicio-catalogo.js"></script>
+  <dialog id="repartidor-panel" class="at-delivery-panel" aria-labelledby="repartidor-titulo">
+    <header class="at-card-header"><h2 id="repartidor-titulo">AutoTech Delivery · Repartidor</h2><button type="button" id="repartidor-cerrar" class="at-btn" autofocus>Cerrar</button></header>
+    <p id="repartidor-estado" role="status" aria-live="polite"></p>
+    <div id="repartidor-contenido" class="at-form-grid"></div>
+  </dialog>
+  <script type="module" src="repartidor.js"></script>
   <script type="module" src="privacidad.js"></script>
   <div id="notificaciones-modal" role="dialog" aria-modal="true" aria-labelledby="notificaciones-titulo" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50">
     <section class="glass-card-strong rounded-2xl p-5 w-full max-w-lg max-h-[85vh] overflow-y-auto">

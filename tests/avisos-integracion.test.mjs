@@ -237,6 +237,8 @@ test('NOTIF integración: los cuatro cargadores reales aceptan snapshots sin otr
     document: { getElementById: el }, window: { addEventListener() {} },
     supabaseClient: { from: sinRed, rpc: sinRed }, leerAvisos: sinRed, rpcCompartida: sinRed,
     showToast: sinRed, ...logistica, direccionPedidoVisible, htmlBandejaPedidos,
+    // La decoración de Delivery (acciones por clic) se prueba aparte; aquí solo cuenta que la bandeja no consulte.
+    decorarDeliveryERP: () => {},
     requerirNegocioERP: () => 5, consultaPedidosERP: 0,
     usuarioNegocios: 'u1', negocioActivo: 5,
     noActivado: false, versionSesion: 0, consultaCliente: 0, consultaBandeja: 0,

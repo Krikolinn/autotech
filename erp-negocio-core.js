@@ -33,3 +33,6 @@ export function movimientoPorAjuste({ productoId, stockAnterior, stockNuevo, usu
     notas: 'Ajuste manual desde ERP',
   };
 }
+
+// Resumen y acción de Delivery con texto escapado de base de datos.
+export { htmlResumenDelivery } from './repartidor-core.js';

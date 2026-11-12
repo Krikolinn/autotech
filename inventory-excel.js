@@ -10,7 +10,7 @@ import { supabaseClient, showToast, getProductById } from './app.js';
 import { currentUser, currentRole } from './auth.js';
 import { escapeHTML, argumentoInline } from './logistics-core.js';
 import { normalizarFilasExcel, htmlInformeImportacion, csvInformeImportacion, esImportacionNoDisponible, AVISO_IMPORTACION_NO_DISPONIBLE } from './inventory-excel-core.js';
-import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste } from './erp-negocio-core.js';
+import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste, htmlResumenDelivery } from './erp-negocio-core.js';
 import { estadoDesdeConfig, configDesdeEstado, validarConfigHorario, htmlEditorHorario, fechaEnZona } from './erp-horario-core.js';
 import { htmlBandejaPedidos, htmlVentasComisiones, htmlListaPersonal, htmlAuditoria, correoValido } from './erp-administracion-core.js';
 
@@ -469,6 +469,36 @@ export async function guardarHorarioERP() {
   }
 }
 
+/** Resumen y acciones de AutoTech Delivery sobre la bandeja ya pintada. Un fallo aquí no oculta los pedidos. */
+function decorarDeliveryERP(lista, data, { usuarioId, negocioId, plataforma }) {
+  try {
+      const tarjetas = lista.querySelectorAll('article');
+      for (const [indice, entrada] of (data ?? []).entries()) {
+        const resumen = document.createElement('div'); resumen.className = 'at-card-body';
+        resumen.innerHTML = htmlResumenDelivery(entrada); tarjetas[indice]?.append(resumen);
+        // La entrega asignada la opera el repartidor; evita avances accidentales desde ERP.
+        if (['asignada', 'recogida'].includes(entrada.entrega?.estado)) tarjetas[indice]?.querySelector('.at-card-footer')?.replaceChildren();
+      }
+      lista.querySelectorAll('[data-delivery-solicitar], [data-delivery-cancelar]').forEach(b => b.addEventListener('click', () => conDisparador(b, async () => {
+        const solicitar = b.dataset.deliverySolicitar;
+        try {
+          if (!solicitar && !await confirmar({ titulo: 'Cancelar asignación', mensaje: 'Solo es posible antes de recoger.' })) return;
+          const { error } = await supabaseClient.rpc(solicitar ? 'negocio_solicitar_repartidor' : 'negocio_cancelar_entrega', solicitar ? { p_sub_orden_id: Number(solicitar) } : { p_entrega: Number(b.dataset.deliveryCancelar), p_motivo: 'Cancelada por el negocio' });
+          if (usuarioId !== currentUser?.id || negocioId !== (plataforma ? null : negocioActivo)) return;
+          if (error) throw error;
+          await cargarBandejaPedidosERP();
+        } catch (error) { if (usuarioId === currentUser?.id) showToast(error.message?.includes('delivery_deshabilitado') ? 'AutoTech Delivery aún no está activo' : error.message, 'error'); }
+      }, b)));
+      const vinculos = document.getElementById('delivery-negocio-vinculos');
+      if (vinculos) vinculos.onclick = async () => {
+        if (!negocioId || usuarioId !== currentUser?.id) return;
+        const { abrirVinculosNegocio } = await import('./repartidor.js'); await abrirVinculosNegocio(negocioId);
+      };
+  } catch (error) {
+    console.warn('[ERP] No se pudo mostrar el estado de las entregas', error);
+  }
+}
+
 export async function cargarBandejaPedidosERP(datosAvisos) {
   const lista = document.getElementById('erp-pedidos-lista');
   if (!lista) return;
@@ -489,6 +519,7 @@ export async function cargarBandejaPedidosERP(datosAvisos) {
     if (consulta !== consultaPedidosERP || usuarioId !== currentUser?.id || rol !== currentRole) return;
     if (error) throw error;
     lista.innerHTML = htmlBandejaPedidos(data, { mostrarNegocio: plataforma });
+    decorarDeliveryERP(lista, data, { usuarioId, negocioId, plataforma });
   } catch (error) {
     if (consulta !== consultaPedidosERP || usuarioId !== currentUser?.id || rol !== currentRole) return;
     lista.textContent = 'No se pudieron cargar los pedidos.';
