@@ -3,15 +3,26 @@
 # Pide la conexión de staging y la service role de staging sin eco; la clave anónima es pública.
 set +x
 set -euo pipefail
-# Al salir (éxito, fallo o Ctrl+C): Delivery vuelve a quedar APAGADO en staging y se borran las credenciales.
+# Al salir (éxito, fallo o Ctrl+C): limpieza idempotente de identidades E2E con verificación de invariantes,
+# Delivery APAGADO en staging y credenciales borradas de la memoria del proceso.
 apagar_y_limpiar() {
   local codigo=$?
   if [[ -n "${STAGING_DB_URL:-}" && "$STAGING_DB_URL" == *xoucakowjzuqaybawgoy* && "$STAGING_DB_URL" != *uiizllxjrsstefjesmny* ]]; then
+    local raiz; raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    if "${BIN:-/usr/lib/postgresql/18/bin}/psql" "$STAGING_DB_URL" -X -qAt -v ON_ERROR_STOP=1 \
+        -f "$raiz/supabase/staging/e2e_limpieza.sql"; then
+      echo 'Limpieza E2E verificada en staging.'
+    else
+      echo 'AVISO: la limpieza E2E no verificó sus invariantes; revisa el mensaje anterior.' >&2
+      [[ $codigo -eq 0 ]] && codigo=1
+    fi
+    # Respaldo independiente por si la limpieza falló antes de apagar.
     if "${BIN:-/usr/lib/postgresql/18/bin}/psql" "$STAGING_DB_URL" -X -qAt -v ON_ERROR_STOP=1 \
         -c "UPDATE privado.ajustes_delivery SET habilitado=false" >/dev/null; then
       echo 'Delivery APAGADO de nuevo en staging.'
     else
       echo 'AVISO: no se pudo apagar Delivery en staging; ejecútalo a mano.' >&2
+      [[ $codigo -eq 0 ]] && codigo=1
     fi
   fi
   unset STAGING_DB_URL E2E_SERVICE_ROLE_KEY E2E_SUPABASE_URL E2E_SUPABASE_ANON_KEY

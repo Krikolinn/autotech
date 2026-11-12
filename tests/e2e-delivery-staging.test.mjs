@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ejecutar } from '../scripts/e2e-delivery-staging.mjs';
 const env = { E2E_SUPABASE_ANON_KEY: 'sb_publishable_secreto', E2E_SERVICE_ROLE_KEY: 'sb_secret_servicio' };
-function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false, falloPreparacion = false, falloLimpieza = false, senal } = {}) {
+function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false, falloPreparacion = false, falloLimpieza = false, senal, pagoV1 = false, aceptaDoble = false, errorAsignacion = false } = {}) {
   const llamadas = []; let aprobado = false, activo = existente, asignada = false, terminada = false, ubicacion = false;
   let recogida = false, disponible = false, liquidacion;
   let vehiculos = existente ? [{ tipo: 'moto', activo: true }] : [];
@@ -17,16 +17,16 @@ function simular({ permitir, error = false, existente = false, doble = false, st
     llamadas.at(-1).metodo = opts.method;
     const path = new URL(url).pathname;
     if (opts.headers.apikey === env.E2E_SERVICE_ROLE_KEY) {
-      if (falloLimpieza && opts.method === 'PATCH') return res({}, 500);
-      if (path === '/rest/v1/delivery_tarifas') return res([]);
       if (path === '/rest/v1/refaccionarias') return res([1, 2].map(id => ({ id, nombre_comercial: 'DEMO · Negocio Staging' })));
       if (path === '/auth/v1/admin/users') { const r = b.email.split('-')[2]; return res({ id: r }); }
       if (falloPreparacion && path === '/rest/v1/profiles' && opts.method === 'POST') throw Error('secreto');
-      assert.ok(['/rest/v1/profiles', '/rest/v1/personal_refaccionaria', '/rest/v1/operadores_internos', '/rest/v1/repartidores', '/rest/v1/auditoria_administrativa'].includes(path) || path.startsWith('/auth/v1/admin/users/'));
+      // service_role ya no toca tablas de Delivery ni revierte roles: solo prepara identidades y las bloquea en Auth.
+      assert.ok(['/rest/v1/profiles', '/rest/v1/personal_refaccionaria', '/rest/v1/auditoria_administrativa'].includes(path) && opts.method === 'POST' || path.startsWith('/auth/v1/admin/users/') && opts.method === 'PUT');
       return res(null);
     }
     if (senal && ruta === 'admin_otorgar_permiso_interno') senal.emit('SIGINT');
     if (error) return res({ code: 'token-secreto', message: 'password-secreto 654321 25.686614 -100.316113 8100000000' }, 403);
+    if (ruta === 'logout') { assert.equal(opts.headers.apikey, env.E2E_SUPABASE_ANON_KEY); assert.match(url, /scope=global$/); return res(null, 204); }
     if (ruta === 'token') { const r = b.email.split('-')[2]; return res({ access_token: `token-${r}`, user: { id: r } }); }
     if (new URL(url).pathname.startsWith('/storage/v1/')) {
       llamadas.at(-1).storage = new URL(url).pathname;
@@ -60,10 +60,10 @@ function simular({ permitir, error = false, existente = false, doble = false, st
       assert.equal(b.p_referencia, 'E2E-SIN-PAGO'); liquidacion.estado = 'pagada'; liquidacion.referencia_pago = b.p_referencia; return res(null);
     }
     if (ruta === 'delivery_liquidaciones') return res([]);
-    const prohibido = (ruta.startsWith('interno_') && rol === 'tienda') || (['negocio_resolver_vinculo_repartidor', 'negocio_solicitar_repartidor', 'cliente_seguimiento_entrega'].includes(ruta) && rol === 'tienda2');
+    const prohibido = (ruta.startsWith('interno_') && rol === 'tienda') || (['negocio_resolver_vinculo_repartidor', 'negocio_solicitar_repartidor', 'cliente_seguimiento_entrega'].includes(ruta) && rol === 'tienda2') || (ruta === 'negocio_solicitar_repartidor' && rol === 'cliente');
     if (prohibido) return ruta === permitir ? res({}) : res({ code: '42501' }, 403);
     if (ruta === 'repartidor_mi_panel') return res({ liquidaciones: liquidacion ? [liquidacion] : [], historial: terminada ? [{ id: 6, ganancia_registrada_en: 'ahora' }] : [], perfil: { disponible, usuario_id: 'repartidor', estado: aprobado ? 'aprobado' : 'pendiente' }, vehiculos, documentos,
-      vinculos: activo ? [{ refaccionaria_id: 1, estado: 'activa' }] : [], oferta: { id: 5, sub_orden_id: 9, repartidor: 'repartidor' }, ganancias: terminada ? 10 : 0 });
+      vinculos: activo ? [{ refaccionaria_id: 1, estado: 'activa' }] : [], oferta: asignada ? null : { id: 5, sub_orden_id: 9, repartidor: 'repartidor', tarifa_id: 11, pago_repartidor: 41.25 }, ganancias: terminada ? 10 : 0 });
     if (ruta === 'repartidor_guardar_vehiculo') vehiculos = [{ tipo: 'moto', activo: true }];
     if (ruta === 'repartidor_disponibilidad') disponible = b.p_disponible;
     if (ruta === 'repartidor_confirmar_recogida') recogida = true;
@@ -75,9 +75,12 @@ function simular({ permitir, error = false, existente = false, doble = false, st
       return res({ resumen: { total: 100 } });
     }
     if (ruta === 'checkout_crear_pedido') { assert.equal(b.p_solicitud.total_esperado, 100); assert.match(b.p_solicitud.clave_idempotencia, /^[\da-f-]{36}$/); return res({ pedido_id: 8 }); }
-    if (ruta === 'negocio_bandeja_pedidos') return res([{ pedido_id: 8, sub_orden_id: 9, refaccionaria_id: 1, modalidad_entrega: 'envio_directo', items: [{ producto_id: 1, cantidad: 1 }], entrega: asignada ? { id: 6 } : null, costo_envio: 40, estado_sub_orden: terminada ? 'Entregada' : recogida ? 'En ruta' : 'Confirmada' }]);
-    if (ruta === 'repartidor_aceptar_oferta') { asignada = true; return res(6); }
-    if (['entregas', 'ofertas_entrega', 'repartidores'].includes(ruta)) return res(rol === 'repartidor' ? [{ id: 6, pago_repartidor: 30, usuario_id: 'repartidor', repartidor: 'repartidor' }] : []);
+    if (ruta === 'negocio_guardar_tarifa_delivery') { assert.deepEqual([b.p_base, b.p_por_km, b.p_minimo, b.p_porcentaje], [40, 5, 40, 75]); return res(11); }
+    if (errorAsignacion && ruta === 'negocio_solicitar_repartidor') return res({ code: 'P0001', message: 'secreto 8100000000' }, 400);
+    // Distancia 3 km: max(40, 40 + 5 × 3) × 75 % = 41.25; con la regla de v1 (costo_envio × 75 %) serían 60.
+    if (ruta === 'negocio_bandeja_pedidos') return res([{ pedido_id: 8, sub_orden_id: 9, refaccionaria_id: 1, modalidad_entrega: 'envio_directo', items: [{ producto_id: 1, cantidad: 1 }], entrega: asignada ? { id: 6 } : null, costo_envio: 80, distancia_km: 3, estado_sub_orden: terminada ? 'Entregada' : recogida ? 'En ruta' : 'Confirmada' }]);
+    if (ruta === 'repartidor_aceptar_oferta') { if (asignada && !aceptaDoble) return res({ code: '22023' }, 400); asignada = true; return res(6); }
+    if (['entregas', 'ofertas_entrega', 'repartidores'].includes(ruta)) return res(rol === 'repartidor' ? [{ id: ruta === 'ofertas_entrega' ? 5 : 6, estado: asignada ? 'aceptada' : 'ofrecida', pago_repartidor: pagoV1 ? 60 : 41.25, tarifa_id: 11, usuario_id: 'repartidor', repartidor: 'repartidor' }] : []);
     if (ruta === 'cliente_seguimiento_entrega') return res({ estado: 'recogida', ultima_lat: ubicacion ? 25.686614 : null, ultima_lng: ubicacion ? -100.316113 : null, ultima_en: 'ahora' });
     if (ruta === 'repartidor_reportar_ubicacion') { if (b.p_precision_m === 5000) return res({ code: '22023' }, 400); ubicacion = true; return res(true); }
     if (ruta === 'cliente_codigo_entrega') { assert.equal(b.p_regenerar, false); return res('654321'); }
@@ -89,8 +92,10 @@ function simular({ permitir, error = false, existente = false, doble = false, st
 }
 async function correr(opts) {
   const mock = simular(opts), salida = [];
-  const codigo = await ejecutar({ env, fetch: mock.fetch, salida: s => salida.push(s), comprobarInterruptor: async () => true, ...(opts?.senal ? { señales: opts.senal } : {}) });
-  return { codigo, texto: salida.join('\n'), llamadas: mock.llamadas };
+  let limpiezasBD = 0;
+  const limpiarBD = async () => { limpiezasBD++; if (opts?.falloLimpieza) throw Error('secreto'); return true; };
+  const codigo = await ejecutar({ env, fetch: mock.fetch, salida: s => salida.push(s), comprobarInterruptor: async () => true, limpiarBD, ...(opts?.senal ? { señales: opts.senal } : {}) });
+  return { codigo, texto: salida.join('\n'), llamadas: mock.llamadas, limpiezasBD };
 }
 test('rechaza producción y claves inválidas sin fetch', async () => {
   for (const extra of [{ E2E_SUPABASE_URL: 'https://uiizllxjrsstefjesmny.supabase.co' }, { E2E_SUPABASE_ANON_KEY: 'invalida' }, ...['anon', 'service_role'].flatMap(role => ['otro', 'xoucakowjzuqaybawgoy'].filter(ref => role !== 'service_role' || ref !== 'xoucakowjzuqaybawgoy').map(ref => ({ E2E_SERVICE_ROLE_KEY: `e30.${Buffer.from(JSON.stringify({ ref, role })).toString('base64url')}.firma` })))]) {
@@ -114,7 +119,7 @@ test('cada RPC que exige 42501 falla ante un 200 y detiene dependencias', async 
   for (const [permitir, paso] of [['admin_otorgar_permiso_interno', 1], ['interno_revisar_documento_repartidor', 3], ['interno_revisar_repartidor', 3], ['negocio_resolver_vinculo_repartidor', 4], ['negocio_solicitar_repartidor', 6], ['cliente_seguimiento_entrega', 7], ['interno_aprobar_liquidacion', 9], ['interno_listar_liquidaciones', 9]]) {
     const r = await correr({ permitir }); assert.equal(r.codigo, 1); assert.match(r.texto, new RegExp(`FALLA ${paso}:`));
     assert.ok(!r.texto.includes(`PASA ${paso + 1}:`));
-    assert.ok(r.llamadas.some(c => c.ruta === 'repartidores' && c.b.disponible === false));
+    assert.equal(r.limpiezasBD, 1);
   }
 });
 
@@ -138,13 +143,11 @@ function comprobarLimpieza(r) {
     const rol = c.b.email.split('-')[2];
     assert.ok(r.llamadas.some(x => x.ruta === rol && x.metodo === 'PUT' && x.b.ban_duration === '876000h'));
   }
-  assert.equal(r.llamadas.filter(c => c.ruta === 'profiles' && c.metodo === 'PATCH' && c.b.rol === 'cliente').length, creados.length);
-  if (creados.length === 6) {
-    assert.ok(r.llamadas.some(c => c.ruta === 'operadores_internos' && c.b.revocado_en));
-    assert.equal(r.llamadas.filter(c => c.ruta === 'personal_refaccionaria' && c.b.activo === false).length, 2);
-    assert.ok(r.llamadas.some(c => c.ruta === 'repartidores' && c.b.estado === 'suspendido' && c.b.disponible === false));
-  }
-  assert.ok(r.llamadas.some(c => c.ruta === 'auditoria_administrativa' && c.b.accion === 'e2e_limpieza' && c.b.actor_id === null));
+  // Toda sesión abierta se cierra globalmente antes del bloqueo; la limpieza SQL corre una vez, aun sin identidades.
+  const sesiones = r.llamadas.filter(c => c.ruta === 'token').length;
+  assert.equal(r.llamadas.filter(c => c.ruta === 'logout').length, sesiones);
+  assert.equal(r.limpiezasBD, 1);
+  assert.ok(!r.llamadas.some(c => c.metodo === 'PATCH'));
 }
 test('credenciales de servicio quedan fuera de verificaciones y salida', async () => {
   const r = await correr({});
@@ -166,20 +169,41 @@ test('finally limpia errores de verificación, preparación parcial y SIGINT', a
 });
 test('fallos de limpieza se informan y no impiden bloquear las cuentas restantes', async () => {
   const r = await correr({ falloLimpieza: true });
-  assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA limpieza/); assert.doesNotMatch(r.texto, /LIMPIEZA OK/);
+  assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA limpieza: base de datos/); assert.doesNotMatch(r.texto, /LIMPIEZA OK|secreto/);
   assert.equal(r.llamadas.filter(c => c.metodo === 'PUT').length, 6);
+  assert.equal(r.llamadas.filter(c => c.ruta === 'logout').length, 6);
 });
-test('preflight no crea identidades si falta migración o interruptor', async () => {
-  for (const migracion of [false, true]) {
-    const llamadas = [];
-    const codigo = await ejecutar({ env, fetch: async (url) => { llamadas.push(url); return { ok: migracion, json: async () => [] }; }, comprobarInterruptor: async () => false, salida() {} });
-    assert.equal(codigo, 2); assert.ok(llamadas.every(u => !u.includes('/auth/')));
+test('paso 6: el pago se valida con la tarifa del negocio, no con la regla de v1', async () => {
+  const bien = await correr({});
+  assert.equal(bien.codigo, 0);
+  const r = await correr({ pagoV1: true });
+  assert.equal(r.codigo, 1);
+  assert.match(r.texto, /FALLA 6: asignación — pago_repartidor según la tarifa del negocio/);
+  assert.ok(!r.texto.includes('PASA 6:')); comprobarLimpieza(r);
+});
+test('paso 6: una aceptación duplicada exitosa hace fallar la verificación', async () => {
+  const r = await correr({ aceptaDoble: true });
+  assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA 6: asignación — aceptación duplicada rechazada/);
+});
+test('diagnóstico: denegaciones esperadas no se imprimen y el error inesperado se identifica sin datos', async () => {
+  const ok = await correr({});
+  assert.doesNotMatch(ok.texto, /HTTP \d{3}/);
+  const r = await correr({ errorAsignacion: true });
+  assert.equal(r.codigo, 1);
+  assert.match(r.texto, /FALLA 6: asignación — respuesta no exitosa\n  última respuesta no exitosa: tienda rpc\/negocio_solicitar_repartidor HTTP 400 código P0001/);
+  assert.doesNotMatch(r.texto, /secreto|8100000000/);
+});
+test('preflight no crea identidades si falta migración o interruptor, sin leer Delivery por REST', async () => {
+  for (const comprobar of [async () => false, async () => { throw Error('sin psql'); }]) {
+    const llamadas = []; let limpiezas = 0;
+    const codigo = await ejecutar({ env, fetch: async (url) => { llamadas.push(url); return { ok: true, json: async () => [] }; }, comprobarInterruptor: comprobar, limpiarBD: async () => { limpiezas++; return true; }, salida() {} });
+    assert.equal(codigo, 2); assert.equal(llamadas.length, 0); assert.equal(limpiezas, 0);
   }
 });
 
 test('negocios ajenos abortan antes de crear usuarios', async () => {
   let creaciones = 0;
-  const codigo = await ejecutar({ env, comprobarInterruptor: async () => true, salida() {}, fetch: async (url) => {
+  const codigo = await ejecutar({ env, comprobarInterruptor: async () => true, limpiarBD: async () => true, salida() {}, fetch: async (url) => {
     if (url.includes('/auth/')) creaciones++;
     return { ok: true, json: async () => [{ id: 1, nombre_comercial: 'Negocio real' }, { id: 2, nombre_comercial: 'DEMO · Dos Staging' }] };
   } });

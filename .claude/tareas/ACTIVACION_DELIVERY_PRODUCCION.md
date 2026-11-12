@@ -6,7 +6,10 @@ nadie puede ofrecer, aceptar, recoger ni entregar hasta un cambio posterior, tam
 ## Migraciones, en orden
 1. `supabase/migrations/20261123_delivery.sql` — reversión `supabase/operaciones/reversion_delivery_20261123.sql`
 2. `supabase/migrations/20261124_delivery_comercial.sql` — reversión `supabase/operaciones/reversion_delivery_comercial_20261124.sql`
-Revertir en orden inverso (primero 20261124).
+3. `supabase/migrations/20261125_delivery_correcciones.sql` — reversión `supabase/operaciones/reversion_delivery_correcciones_20261125.sql`
+   (cuentas baneadas/eliminadas/bloqueadas dejan de ser aptas; service_role sin privilegios en tablas de Delivery;
+   valida la matriz de privilegios y se revierte sola si no se cumple; idempotente).
+Revertir en orden inverso (primero 20261125, luego 20261124).
 
 ## Estado de producción verificado (solo lectura, 2026-11-12)
 0 sub-órdenes con repartidor, 0 sub-órdenes `Confirmada`/`En ruta`, sin tablas de Delivery, 0 buckets,
@@ -24,9 +27,9 @@ Revertir en orden inverso (primero 20261124).
 
 ## Procedimiento (el mismo de las activaciones anteriores)
 1. Respaldo de esquema y datos afectados en `respaldos/` (600, fuera de Git).
-2. Cargar ambos archivos en `privado.migraciones_pendientes` y comprobar md5 contra el repositorio.
-3. Ensayo: aplicar ambos dentro de un bloque que termina en `RAISE EXCEPTION 'ENSAYO_OK'` (no deja cambios).
-4. Aplicar 20261123 y luego 20261124 con `apply_migration` desde el texto almacenado.
+2. Cargar los tres archivos en `privado.migraciones_pendientes` y comprobar md5 contra el repositorio.
+3. Ensayo: aplicar los tres dentro de un bloque que termina en `RAISE EXCEPTION 'ENSAYO_OK'` (no deja cambios).
+4. Aplicar 20261123, 20261124 y 20261125 con `apply_migration` desde el texto almacenado.
 5. Verificar: `habilitado=false`, bucket privado, políticas, `negocio_bandeja_pedidos` con `entrega`, huella de
    funciones igual a la cadena local, Security Advisors sin hallazgos nuevos de Delivery.
 6. Borrar la tabla de preparación. Registrar el resultado aquí.
@@ -34,3 +37,12 @@ Revertir en orden inverso (primero 20261124).
 ## Antes de encender Delivery (decisiones del dueño)
 Contrato y aviso de privacidad de repartidores (ubicación en vivo), tarifa/porcentaje del repartidor, periodicidad
 de liquidación, quién revisa documentos (cuenta interna con `revisar_repartidores`), y el interruptor.
+
+## Validación previa en staging (E2E v2)
+1. Aplicar 20261125 en staging: `bash scripts/aplicar-migracion-staging.sh supabase/migrations/20261125_delivery_correcciones.sql`.
+2. `bash scripts/e2e-delivery-staging.sh`. Al salir, siempre ejecuta `supabase/staging/e2e_limpieza.sql` (idempotente,
+   solo cuentas `autotech-e2e-*@example.com`, se niega sin los negocios `DEMO · % Staging`) y apaga Delivery.
+3. Recuperación manual tras un corte: repetir solo el paso de limpieza
+   `psql "$STAGING_DB_URL" -X -qAt -v ON_ERROR_STOP=1 -f supabase/staging/e2e_limpieza.sql`; un error
+   `LIMPIEZA INCOMPLETA {...}` indica qué invariante sigue sin cumplirse (solo conteos).
+Una E2E correcta en staging no autoriza producción.

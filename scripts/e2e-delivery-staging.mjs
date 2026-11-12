@@ -1,19 +1,28 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REF = 'xoucakowjzuqaybawgoy';
 const ROLES = ['cliente', 'tienda', 'tienda2', 'repartidor', 'admin', 'operador'];
-const exigir = (valor) => { if (!valor) throw new Error('comprobación'); };
-
-export async function ejecutar({ env = process.env, fetch = globalThis.fetch, salida = console.log, comprobarInterruptor = async () => {
+const LIMPIEZA_SQL = fileURLToPath(new URL('../supabase/staging/e2e_limpieza.sql', import.meta.url));
+// El motivo es siempre un texto fijo del script: nunca datos del servidor, de la sesión ni personales.
+class Comprobacion extends Error {}
+const exigir = (valor, motivo = 'comprobación') => { if (!valor) throw new Comprobacion(motivo); };
+const psqlStaging = (env, args) => {
   exigir(env.STAGING_DB_URL?.includes(REF) && !env.STAGING_DB_URL.includes('uiizllxjrsstefjesmny'));
-  const { stdout } = await promisify(execFile)(`${env.PG_BIN || '/usr/lib/postgresql/18/bin'}/psql`,
-    ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-c', 'SELECT habilitado FROM privado.ajustes_delivery'],
-    { env: { ...process.env, PGDATABASE: env.STAGING_DB_URL } });
-  return stdout.trim() === 't';
-}, señales = process } = {}) {
+  return promisify(execFile)(`${env.PG_BIN || '/usr/lib/postgresql/18/bin'}/psql`,
+    ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-d', env.STAGING_DB_URL, ...args], { env: process.env });
+};
+
+// Preflight por psql: no requiere privilegios de service_role sobre tablas de Delivery.
+const comprobarEntorno = async env => (await psqlStaging(env, ['-c',
+  "SELECT to_regclass('public.delivery_tarifas') IS NOT NULL AND habilitado FROM privado.ajustes_delivery"])).stdout.trim() === 't';
+// Limpieza privilegiada, acotada a identidades E2E, idempotente y con verificación de invariantes.
+const limpiarStaging = async env => { await psqlStaging(env, ['-f', LIMPIEZA_SQL]); return true; };
+
+export async function ejecutar({ env = process.env, fetch = globalThis.fetch, salida = console.log,
+  comprobarInterruptor = () => comprobarEntorno(env), limpiarBD = () => limpiarStaging(env), señales = process } = {}) {
   let url;
   try {
     url = new URL(env.E2E_SUPABASE_URL || `https://${REF}.supabase.co`);
@@ -47,44 +56,67 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
         'Content-Type': 'application/json', 'Accept-Profile': 'public', 'Content-Profile': 'public',
         Prefer: 'resolution=merge-duplicates,return=representation' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    exigir(res.ok); return res.json().catch(() => null);
+    if (!res.ok) {
+      const datos = await res.json().catch(() => ({}));
+      const codigo = typeof datos?.code === 'string' &&
+        /^[A-Za-z0-9_]{3,32}$/.test(datos.code)
+        ? datos.code : 'sin-codigo';
+      const recurso = ruta.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ':id');
+      salida(`ADMIN ${method} ${recurso} HTTP ${res.status} codigo ${codigo}`);
+      throw new Error('Fallo en solicitud administrativa');
+    }
+    return res.json().catch(() => null);
   }
   const auditoria = accion => servicio('/rest/v1/auditoria_administrativa', 'POST', {
     accion, actor_id: null, detalle: { origen: 'e2e automatizada ejecutada por el dueño',
       identidades: Object.values(identidades).map(x => x.id) } });
+  // Capas: 1) revoca refresh tokens; 2) impide nuevos inicios de sesión; 3) SQL que quita roles, membresías,
+  // permisos y disponibilidad, desactiva la cuenta (PostgREST rechaza JWT aún vigentes) y verifica invariantes.
+  // Cada capa se intenta aunque falle la anterior; la SQL también cubre identidades de ejecuciones previas.
   async function limpiar() {
     const intentar = async (nombre, fn) => { try { await fn(); } catch { limpiezaOK = false; salida(`FALLA limpieza: ${nombre}`); } };
     for (const [rol, { id }] of Object.entries(identidades)) {
-      if (rol === 'operador') await intentar('permisos', () => servicio(`/rest/v1/operadores_internos?usuario_id=eq.${id}`, 'PATCH', { revocado_en: new Date().toISOString() }));
-      await intentar('perfil', () => servicio(`/rest/v1/profiles?id=eq.${id}`, 'PATCH', { rol: 'cliente' }));
-      if (['tienda', 'tienda2'].includes(rol)) await intentar('membresía', () => servicio(`/rest/v1/personal_refaccionaria?usuario_id=eq.${id}`, 'PATCH', { activo: false }));
-      if (rol === 'repartidor') await intentar('repartidor', () => servicio(`/rest/v1/repartidores?usuario_id=eq.${id}`, 'PATCH', { disponible: false, estado: 'suspendido' }));
-      await intentar('bloqueo', () => servicio(`/auth/v1/admin/users/${id}`, 'PUT', { ban_duration: '876000h' }));
+      if (sesiones[rol]?.access_token) await intentar(`cerrar sesiones ${rol}`, async () => {
+        const res = await fetch(`${url.origin}/auth/v1/logout?scope=global`, { method: 'POST', signal: AbortSignal.timeout(30000),
+          headers: { apikey: env.E2E_SUPABASE_ANON_KEY, Authorization: `Bearer ${sesiones[rol].access_token}` } });
+        exigir(res.ok || res.status === 401 || res.status === 403);
+      });
+      await intentar(`bloqueo ${rol}`, () => servicio(`/auth/v1/admin/users/${id}`, 'PUT', { ban_duration: '876000h' }));
     }
-    if (Object.keys(identidades).length) await intentar('auditoría', () => auditoria('e2e_limpieza'));
+    await intentar('base de datos (supabase/staging/e2e_limpieza.sql)', async () => exigir(await limpiarBD()));
     if (limpiezaOK) salida('LIMPIEZA OK');
   }
+  let fasePreflight = 'Delivery v2 aplicado e interruptor activo';
   try {
-    await servicio('/rest/v1/delivery_tarifas?select=*&limit=0');
     exigir(await comprobarInterruptor());
+    fasePreflight = 'consulta REST de refaccionarias';
     const negocios = await servicio('/rest/v1/refaccionarias?id=in.(1,2)&select=id,nombre_comercial');
+    fasePreflight = 'validación de negocios';
     exigir(Array.isArray(negocios) && negocios.length === 2 && [1, 2].every(id => negocios.some(n => Number(n.id) === id && /^DEMO · .* Staging$/.test(n.nombre_comercial))));
-  } catch { salida('FALLA preflight: requiere Delivery v2, interruptor activo y negocios DEMO de staging'); salida('0/10 verificaciones OK'); return 2; }
+  } catch { salida('FALLA preflight en: ' + fasePreflight); salida('0/10 verificaciones OK'); return 2; }
   señales.on('SIGINT', interrumpir);
+  let faseE2E = 'inicio';
   try {
     for (const rol of ROLES) {
       exigir(!interrumpido);
       const email = `autotech-e2e-${rol}-${randomUUID()}@example.com`, password = randomBytes(32).toString('base64url');
+      faseE2E = `crear usuario ${rol}`;
       const creado = await servicio('/auth/v1/admin/users', 'POST', { email, password, email_confirm: true });
       exigir(creado?.id); identidades[rol] = { id: creado.id, email, password };
       exigir(!interrumpido);
-      await servicio('/rest/v1/profiles?on_conflict=id', 'POST', { id: creado.id, rol: rol === 'admin' ? 'superadmin' : ['tienda', 'tienda2'].includes(rol) ? 'empleado' : 'cliente' });
+      faseE2E = `crear perfil ${rol}`;
+      await servicio('/rest/v1/profiles?on_conflict=id', 'POST', { id: creado.id, email, rol: rol === 'admin' ? 'superadmin' : ['tienda', 'tienda2'].includes(rol) ? 'empleado' : 'cliente' });
+      faseE2E = `vincular negocio ${rol}`;
       if (['tienda', 'tienda2'].includes(rol)) await servicio('/rest/v1/personal_refaccionaria', 'POST', {
         usuario_id: creado.id, refaccionaria_id: rol === 'tienda' ? 1 : 2, rol_negocio: 'admin', activo: true, creado_por: null });
     }
+    faseE2E = 'auditoria de preparacion';
     await auditoria('e2e_preparacion');
     // Nunca se serializan respuestas, excepciones ni mensajes del servidor en la salida.
+    // Las denegaciones esperadas no se imprimen; ante un fallo se informa la última respuesta no exitosa.
+    let ultimoError = null;
     async function pedir(rol, ruta, metodo = 'GET', cuerpo, login = false, storage = false, binario = false) {
+      const operacion = `${rol} ${login ? 'login' : storage ? 'storage' : ruta.startsWith('rpc/') ? ruta : 'select ' + ruta.split('?')[0]}`;
       try {
         exigir(!interrumpido);
         const res = await fetch(`${url.origin}${login ? '/auth/v1/' : storage ? '/storage/v1/' : '/rest/v1/'}${ruta}`, {
@@ -95,18 +127,18 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
         });
         const data = await res.json().catch(() => null);
         if (!res.ok) {
-          // Solo códigos SQLSTATE/PostgREST conocidos; nunca código arbitrario del servidor.
-          const code = /^(42501|22023|PGRST\d{3})$/.test(data?.code) ? data.code : 'HTTP';
-          salida(`HTTP ${res.status} código ${code}`);
+          // Solo códigos SQLSTATE/PostgREST conocidos; nunca código arbitrario ni mensaje del servidor.
+          const code = /^(42501|22023|P0001|23505|23503|40001|40P01|PGRST\d{3})$/.test(data?.code) ? data.code : 'HTTP';
+          ultimoError = `${storage ? `${rol} storage` : operacion} HTTP ${res.status} código ${code}`;
           return { ok: false, status: res.status, code };
         }
         return { ok: true, status: res.status, data };
-      } catch { return { ok: false, status: 0 }; }
+      } catch { ultimoError = `${storage ? `${rol} storage` : operacion} sin respuesta`; return { ok: false, status: 0 }; }
     }
     const rpc = (rol, nombre, cuerpo = {}) => pedir(rol, `rpc/${nombre}`, 'POST', cuerpo);
-    const dato = r => { exigir(r.ok); return r.data; };
-    const filas = r => { const d = dato(r); exigir(Array.isArray(d)); return d; };
-    const denegado = r => exigir(!r.ok && r.code === '42501');
+    const dato = r => { exigir(r.ok, 'respuesta no exitosa'); return r.data; };
+    const filas = r => { const d = dato(r); exigir(Array.isArray(d), 'se esperaba una lista'); return d; };
+    const denegado = r => exigir(!r.ok && r.code === '42501', 'se esperaba denegación 42501');
     const panel = async () => dato(await rpc('repartidor', 'repartidor_mi_panel'));
     const bandeja = async () => filas(await rpc('tienda', 'negocio_bandeja_pedidos', { p_refaccionaria_id: 1, p_limite: 200 }));
     const sinTelefono = d => {
@@ -127,7 +159,7 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
       salida('FALLA sesiones distintas'); salida('0/10 verificaciones OK'); return 1;
     }
     const usuario = sesiones.repartidor.user.id;
-    let documentos, sub, entrega, ok = 0;
+    let documentos, sub, entrega, tarifa, ok = 0;
     const rechazadoStorage = r => exigir(!r.ok && [400, 403, 404].includes(r.status));
     const objeto = (rol, ruta, metodo = 'GET', cuerpo, binario = false) => pedir(rol, `object/${ruta}`, metodo, cuerpo, false, true, binario);
     // PDF de una página con tabla xref y offsets calculados en memoria.
@@ -189,7 +221,9 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
         denegado(await rpc('tienda2', 'negocio_resolver_vinculo_repartidor', args));
         if (!(await panel()).vinculos.some(v => Number(v.refaccionaria_id) === 1 && v.estado === 'activa')) dato(await rpc('tienda', 'negocio_resolver_vinculo_repartidor', args));
         exigir((await panel()).vinculos.some(v => Number(v.refaccionaria_id) === 1 && v.estado === 'activa'));
-        dato(await rpc('tienda', 'negocio_guardar_tarifa_delivery', { p_refaccionaria_id: 1, p_modalidad: 'envio_directo', p_base: 40, p_por_km: 5, p_minimo: 40, p_porcentaje: 75 }));
+        tarifa = { base: 40, por_km: 5, minimo: 40, porcentaje: 75 };
+        tarifa.id = dato(await rpc('tienda', 'negocio_guardar_tarifa_delivery', { p_refaccionaria_id: 1, p_modalidad: 'envio_directo', p_base: tarifa.base, p_por_km: tarifa.por_km, p_minimo: tarifa.minimo, p_porcentaje: tarifa.porcentaje }));
+        exigir(Number.isInteger(Number(tarifa.id)) && Number(tarifa.id) > 0, 'tarifa del negocio sin id');
         dato(await rpc('repartidor', 'repartidor_disponibilidad', { p_disponible: true }));
       }],
       ['pedido real', async () => {
@@ -207,20 +241,35 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
       }],
       ['asignación', async () => {
         denegado(await rpc('tienda2', 'negocio_solicitar_repartidor', { p_sub_orden_id: sub }));
+        denegado(await rpc('cliente', 'negocio_solicitar_repartidor', { p_sub_orden_id: sub }));
+        dato(await rpc('tienda', 'negocio_solicitar_repartidor', { p_sub_orden_id: sub }));
+        // Idempotente: repetir la solicitud no crea una segunda oferta.
         dato(await rpc('tienda', 'negocio_solicitar_repartidor', { p_sub_orden_id: sub }));
         const oferta = (await panel()).oferta;
-        exigir(oferta?.id && Number(oferta.sub_orden_id) === Number(sub) && oferta.repartidor === usuario);
-        entrega = dato(await rpc('repartidor', 'repartidor_aceptar_oferta', { p_oferta: oferta.id })); exigir(entrega);
-        exigir(Number((await bandeja()).find(s => Number(s.sub_orden_id) === Number(sub))?.entrega?.id) === Number(entrega));
+        exigir(oferta?.id && Number(oferta.sub_orden_id) === Number(sub) && oferta.repartidor === usuario, 'oferta visible solo para el repartidor');
+        exigir(Number(oferta.tarifa_id) === Number(tarifa.id), 'oferta con la tarifa del negocio');
+        const ofertas = filas(await pedir('repartidor', `ofertas_entrega?sub_orden_id=eq.${sub}&select=id,estado`));
+        exigir(ofertas.filter(o => o.estado === 'ofrecida').length === 1, 'una sola oferta vigente');
+        entrega = dato(await rpc('repartidor', 'repartidor_aceptar_oferta', { p_oferta: oferta.id })); exigir(entrega, 'aceptación sin entrega');
+        // Aceptación duplicada: la oferta ya no está vigente y no se crea otra entrega.
+        exigir(!(await rpc('repartidor', 'repartidor_aceptar_oferta', { p_oferta: oferta.id })).ok, 'aceptación duplicada rechazada');
         const s = (await bandeja()).find(s => Number(s.sub_orden_id) === Number(sub));
-        const e = filas(await pedir('repartidor', `entregas?id=eq.${entrega}&select=*`)).find(e => Number(e.id) === Number(entrega));
-        exigir(Number.isFinite(Number(s.costo_envio)) && Number(s.costo_envio) > 0 && Number(e?.pago_repartidor) === Math.round(Number(s.costo_envio) * 75) / 100);
+        exigir(Number(s?.entrega?.id) === Number(entrega), 'entrega visible en la bandeja del negocio');
+        const e = filas(await pedir('repartidor', `entregas?sub_orden_id=eq.${sub}&select=*`));
+        exigir(e.length === 1 && Number(e[0].id) === Number(entrega), 'una sola entrega por sub-orden');
+        // Regla de v2: con tarifa vigente, pago = max(mínimo, base + por_km × distancia_km) × porcentaje, redondeado a centavos.
+        const km = Number(s.distancia_km ?? 0);
+        exigir(Number.isFinite(km) && km >= 0, 'distancia de la sub-orden');
+        const esperado = Math.round(Math.max(tarifa.minimo, tarifa.base + tarifa.por_km * km) * tarifa.porcentaje) / 100;
+        exigir(Math.abs(Number(e[0].pago_repartidor) - esperado) < 0.005, 'pago_repartidor según la tarifa del negocio');
+        exigir(Number(e[0].pago_repartidor) === Number(oferta.pago_repartidor), 'pago de la entrega igual al de la oferta');
+        exigir(Number(e[0].tarifa_id) === Number(tarifa.id), 'entrega con la tarifa del negocio');
 
         for (const tabla of ['entregas', 'ofertas_entrega', 'repartidores']) {
-          for (const rol of ['tienda2', 'cliente', 'tienda']) exigir(filas(await pedir(rol, `${tabla}?select=*`)).length === 0);
+          for (const rol of ['tienda2', 'cliente', 'tienda']) exigir(filas(await pedir(rol, `${tabla}?select=*`)).length === 0, 'RLS: otros actores no leen tablas de Delivery');
           const propias = filas(await pedir('repartidor', `${tabla}?select=*`));
-          exigir(propias.length > 0 && propias.every(r => (tabla === 'repartidores' ? r.usuario_id : r.repartidor) === usuario));
-          if (tabla === 'entregas') exigir(propias.some(r => Number(r.id) === Number(entrega)));
+          exigir(propias.length > 0 && propias.every(r => (tabla === 'repartidores' ? r.usuario_id : r.repartidor) === usuario), 'RLS: el repartidor solo ve lo propio');
+          if (tabla === 'entregas') exigir(propias.some(r => Number(r.id) === Number(entrega)), 'RLS: el repartidor ve su entrega');
         }
       }],
       ['recogida y seguimiento', async () => {
@@ -267,12 +316,17 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
       }],
     ];
     for (const [i, [titulo, fn]] of pasos.entries()) {
-      try { exigir(!interrumpido); await fn(); exigir(!interrumpido); ok++; salida(`PASA ${i + 1}: ${titulo}`); }
-      catch { salida(`FALLA ${i + 1}: ${titulo}`); break; }
+      ultimoError = null;
+      try { exigir(!interrumpido, 'interrumpido'); await fn(); exigir(!interrumpido, 'interrumpido'); ok++; salida(`PASA ${i + 1}: ${titulo}`); }
+      catch (error) {
+        salida(`FALLA ${i + 1}: ${titulo} — ${error instanceof Comprobacion ? error.message : 'error interno del script'}`);
+        if (ultimoError) salida(`  última respuesta no exitosa: ${ultimoError}`);
+        break;
+      }
     }
     salida(`${ok}/10 verificaciones OK`);
     return ok === 10 && !interrumpido ? 0 : 1;
-  } catch { salida('FALLA preparación o ejecución'); salida('0/10 verificaciones OK'); return 1; }
+  } catch { salida(`FALLA preparación o ejecución en: ${faseE2E}`); salida('0/10 verificaciones OK'); return 1; }
   finally {
     await limpiar();
     señales.removeListener('SIGINT', interrumpir);
