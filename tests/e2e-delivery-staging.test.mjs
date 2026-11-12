@@ -1,12 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ejecutar } from '../scripts/e2e-delivery-staging.mjs';
-const env = { E2E_SUPABASE_ANON_KEY: 'sb_publishable_secreto' };
-for (const rol of ['cliente', 'tienda', 'tienda2', 'repartidor', 'admin', 'operador']) {
-  env[`E2E_${rol.toUpperCase()}_EMAIL`] = `${rol}@secreto.test`;
-  env[`E2E_${rol.toUpperCase()}_PASSWORD`] = 'password-secreto';
-}
-function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false } = {}) {
+const env = { E2E_SUPABASE_ANON_KEY: 'sb_publishable_secreto', E2E_SERVICE_ROLE_KEY: 'sb_secret_servicio' };
+function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false, falloPreparacion = false, falloLimpieza = false, senal } = {}) {
   const llamadas = []; let aprobado = false, activo = existente, asignada = false, terminada = false, ubicacion = false;
   let recogida = false, disponible = false, liquidacion;
   let vehiculos = existente ? [{ tipo: 'moto', activo: true }] : [];
@@ -16,8 +12,22 @@ function simular({ permitir, error = false, existente = false, doble = false, st
     const rol = opts.headers.Authorization?.replace('Bearer token-', '');
     llamadas.push({ ruta, rol, b });
     const res = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
+    llamadas.at(-1).auth = opts.headers.Authorization;
+    llamadas.at(-1).apikey = opts.headers.apikey;
+    llamadas.at(-1).metodo = opts.method;
+    const path = new URL(url).pathname;
+    if (opts.headers.apikey === env.E2E_SERVICE_ROLE_KEY) {
+      if (falloLimpieza && opts.method === 'PATCH') return res({}, 500);
+      if (path === '/rest/v1/delivery_tarifas') return res([]);
+      if (path === '/rest/v1/refaccionarias') return res([1, 2].map(id => ({ id, nombre_comercial: 'DEMO · Negocio Staging' })));
+      if (path === '/auth/v1/admin/users') { const r = b.email.split('-')[2]; return res({ id: r }); }
+      if (falloPreparacion && path === '/rest/v1/profiles' && opts.method === 'POST') throw Error('secreto');
+      assert.ok(['/rest/v1/profiles', '/rest/v1/personal_refaccionaria', '/rest/v1/operadores_internos', '/rest/v1/repartidores', '/rest/v1/auditoria_administrativa'].includes(path) || path.startsWith('/auth/v1/admin/users/'));
+      return res(null);
+    }
+    if (senal && ruta === 'admin_otorgar_permiso_interno') senal.emit('SIGINT');
     if (error) return res({ code: 'token-secreto', message: 'password-secreto 654321 25.686614 -100.316113 8100000000' }, 403);
-    if (ruta === 'token') { const r = b.email.split('@')[0]; return res({ access_token: `token-${r}`, user: { id: r } }); }
+    if (ruta === 'token') { const r = b.email.split('-')[2]; return res({ access_token: `token-${r}`, user: { id: r } }); }
     if (new URL(url).pathname.startsWith('/storage/v1/')) {
       llamadas.at(-1).storage = new URL(url).pathname;
       const path = new URL(url).pathname;
@@ -79,11 +89,11 @@ function simular({ permitir, error = false, existente = false, doble = false, st
 }
 async function correr(opts) {
   const mock = simular(opts), salida = [];
-  const codigo = await ejecutar({ env, fetch: mock.fetch, salida: s => salida.push(s) });
+  const codigo = await ejecutar({ env, fetch: mock.fetch, salida: s => salida.push(s), comprobarInterruptor: async () => true, ...(opts?.senal ? { señales: opts.senal } : {}) });
   return { codigo, texto: salida.join('\n'), llamadas: mock.llamadas };
 }
 test('rechaza producción y claves inválidas sin fetch', async () => {
-  for (const extra of [{ E2E_SUPABASE_URL: 'https://uiizllxjrsstefjesmny.supabase.co' }, { E2E_SUPABASE_ANON_KEY: 'invalida' }]) {
+  for (const extra of [{ E2E_SUPABASE_URL: 'https://uiizllxjrsstefjesmny.supabase.co' }, { E2E_SUPABASE_ANON_KEY: 'invalida' }, ...['anon', 'service_role'].flatMap(role => ['otro', 'xoucakowjzuqaybawgoy'].filter(ref => role !== 'service_role' || ref !== 'xoucakowjzuqaybawgoy').map(ref => ({ E2E_SERVICE_ROLE_KEY: `e30.${Buffer.from(JSON.stringify({ ref, role })).toString('base64url')}.firma` })))]) {
     let llamadas = 0;
     assert.equal(await ejecutar({ env: { ...env, ...extra }, fetch: async () => { llamadas++; }, salida() {} }), 2);
     assert.equal(llamadas, 0);
@@ -92,7 +102,7 @@ test('rechaza producción y claves inválidas sin fetch', async () => {
 test('flujo completo, reutilización y salida sin datos sensibles aun ante errores', async () => {
   for (const opts of [{}, { existente: true }, { error: true }, { errorStorage: true }]) {
     const r = await correr(opts); assert.equal(r.codigo, opts.error || opts.errorStorage ? 1 : 0);
-    for (const secreto of [...Object.values(env), '654321', '000000', '25.686614', '-100.316113', '8100000000', 'token-cliente', 'token-tienda', 'token-repartidor', 'token-admin', 'token-operador', 'ruta-secreta', 'repartidor-documentos/', '/storage/v1/']) assert.ok(!r.texto.includes(secreto));
+    for (const secreto of [...Object.values(env), ...r.llamadas.flatMap(c => [c.b.email, c.b.password, c.b.p_ruta].filter(Boolean)), '654321', '000000', '25.686614', '-100.316113', '8100000000', 'token-cliente', 'token-tienda', 'token-repartidor', 'token-admin', 'token-operador', 'ruta-secreta', 'repartidor-documentos/', '/storage/v1/']) assert.ok(!r.texto.includes(secreto));
     if (!opts.error && !opts.errorStorage) {
       assert.match(r.texto, /10\/10 verificaciones OK/);
       assert.ok(r.llamadas.some(c => c.ruta === 'repartidor_disponibilidad' && c.b.p_disponible === false));
@@ -104,7 +114,7 @@ test('cada RPC que exige 42501 falla ante un 200 y detiene dependencias', async 
   for (const [permitir, paso] of [['admin_otorgar_permiso_interno', 1], ['interno_revisar_documento_repartidor', 3], ['interno_revisar_repartidor', 3], ['negocio_resolver_vinculo_repartidor', 4], ['negocio_solicitar_repartidor', 6], ['cliente_seguimiento_entrega', 7], ['interno_aprobar_liquidacion', 9], ['interno_listar_liquidaciones', 9]]) {
     const r = await correr({ permitir }); assert.equal(r.codigo, 1); assert.match(r.texto, new RegExp(`FALLA ${paso}:`));
     assert.ok(!r.texto.includes(`PASA ${paso + 1}:`));
-    assert.ok(r.llamadas.some(c => c.ruta === 'repartidor_disponibilidad' && c.b.p_disponible === false));
+    assert.ok(r.llamadas.some(c => c.ruta === 'repartidores' && c.b.disponible === false));
   }
 });
 
@@ -120,4 +130,58 @@ test('Storage debe rechazar accesos indebidos y permisos deben ser exactamente d
     assert.equal(r.codigo, 1); assert.match(r.texto, new RegExp(`FALLA ${paso}:`));
     assert.ok(!r.llamadas.some(c => c.ruta === 'checkout_crear_pedido'));
   }
+});
+
+function comprobarLimpieza(r) {
+  const creados = r.llamadas.filter(c => c.ruta === 'users' && c.metodo === 'POST');
+  for (const c of creados) {
+    const rol = c.b.email.split('-')[2];
+    assert.ok(r.llamadas.some(x => x.ruta === rol && x.metodo === 'PUT' && x.b.ban_duration === '876000h'));
+  }
+  assert.equal(r.llamadas.filter(c => c.ruta === 'profiles' && c.metodo === 'PATCH' && c.b.rol === 'cliente').length, creados.length);
+  if (creados.length === 6) {
+    assert.ok(r.llamadas.some(c => c.ruta === 'operadores_internos' && c.b.revocado_en));
+    assert.equal(r.llamadas.filter(c => c.ruta === 'personal_refaccionaria' && c.b.activo === false).length, 2);
+    assert.ok(r.llamadas.some(c => c.ruta === 'repartidores' && c.b.estado === 'suspendido' && c.b.disponible === false));
+  }
+  assert.ok(r.llamadas.some(c => c.ruta === 'auditoria_administrativa' && c.b.accion === 'e2e_limpieza' && c.b.actor_id === null));
+}
+test('credenciales de servicio quedan fuera de verificaciones y salida', async () => {
+  const r = await correr({});
+  assert.equal(r.codigo, 0); comprobarLimpieza(r);
+  for (const c of r.llamadas) {
+    if (c.ruta === 'token' || c.storage || c.ruta.startsWith('interno_') || c.ruta.startsWith('checkout_') || c.ruta === 'admin_otorgar_permiso_interno') {
+      assert.equal(c.apikey, env.E2E_SUPABASE_ANON_KEY);
+      assert.ok(!c.auth?.includes(env.E2E_SERVICE_ROLE_KEY));
+    }
+    for (const campo of ['password', 'email', 'p_codigo', 'p_ruta']) if (c.b[campo]) assert.ok(!r.texto.includes(c.b[campo]));
+  }
+});
+test('finally limpia errores de verificación, preparación parcial y SIGINT', async () => {
+  const { EventEmitter } = await import('node:events');
+  for (const opts of [{ errorStorage: true }, { falloPreparacion: true }, { senal: new EventEmitter() }]) {
+    const r = await correr(opts); assert.notEqual(r.codigo, 0); comprobarLimpieza(r); assert.match(r.texto, /LIMPIEZA OK/);
+    if (opts.senal) { assert.equal(r.codigo, 130); assert.equal(opts.senal.listenerCount('SIGINT'), 0); }
+  }
+});
+test('fallos de limpieza se informan y no impiden bloquear las cuentas restantes', async () => {
+  const r = await correr({ falloLimpieza: true });
+  assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA limpieza/); assert.doesNotMatch(r.texto, /LIMPIEZA OK/);
+  assert.equal(r.llamadas.filter(c => c.metodo === 'PUT').length, 6);
+});
+test('preflight no crea identidades si falta migración o interruptor', async () => {
+  for (const migracion of [false, true]) {
+    const llamadas = [];
+    const codigo = await ejecutar({ env, fetch: async (url) => { llamadas.push(url); return { ok: migracion, json: async () => [] }; }, comprobarInterruptor: async () => false, salida() {} });
+    assert.equal(codigo, 2); assert.ok(llamadas.every(u => !u.includes('/auth/')));
+  }
+});
+
+test('negocios ajenos abortan antes de crear usuarios', async () => {
+  let creaciones = 0;
+  const codigo = await ejecutar({ env, comprobarInterruptor: async () => true, salida() {}, fetch: async (url) => {
+    if (url.includes('/auth/')) creaciones++;
+    return { ok: true, json: async () => [{ id: 1, nombre_comercial: 'Negocio real' }, { id: 2, nombre_comercial: 'DEMO · Dos Staging' }] };
+  } });
+  assert.equal(codigo, 2); assert.equal(creaciones, 0);
 });
