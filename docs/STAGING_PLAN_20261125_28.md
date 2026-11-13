@@ -1,0 +1,47 @@
+# Plan de validación en staging: migraciones 20261125–20261128
+
+Nada se ejecuta sin autorización explícita del dueño. Producción no se toca. Delivery permanece apagado salvo durante
+la E2E (el trap lo apaga al salir).
+
+## 1. Matriz de dependencias
+| Migración | Requiere | Objetos que reemplaza | Superficie afectada | Reversión |
+|---|---|---|---|---|
+| 20261125 correcciones | 20261123, 20261124 | `privado.delivery_apto`; revoca privilegios de service_role en Delivery | Solo Delivery | `reversion_delivery_correcciones_20261125.sql` |
+| 20261126 economía | 20261125 (comprueba su respaldo) | Triggers nuevos en `ofertas_entrega` y `entregas` | Solo Delivery (despacho y aceptación) | `reversion_economia_delivery_20261126.sql` (se niega con subsidios comprometidos) |
+| 20261127 seguridad | 20261126 | **`public.verificar_cuenta_activa` (pre-request de TODA la API REST)**, políticas de `storage.objects` del bucket de documentos | **Transversal**: cada petición autenticada a PostgREST | `reversion_seguridad_documentos_sesiones_20261127.sql` |
+| 20261128 legal | 20261127 | CHECK de `documentos_legales` y `aceptaciones_documentos`; `privado.exportar_datos` (renombrada y envuelta) | Privacidad/ARCO | `reversion_legal_delivery_20261128.sql` (se niega si hay aceptaciones de repartidores) |
+
+## 2. Riesgos específicos de 20261127
+- Toda petición con JWT de usuario consulta `auth.users`, `cuentas_estado` y `auth.sessions` (búsquedas por clave primaria).
+- Un token sin claim `session_id` sigue funcionando (compatibilidad).
+- Un token con `session_id` de una sesión borrada o vencida recibe 42501 `sesion_revocada`. Comportamiento esperado: al
+  cerrar sesión «en todos los dispositivos», los access tokens dejan de servir de inmediato.
+- Un baneo en Auth con fecha futura rechaza el token aunque no exista fila en `cuentas_estado`.
+
+## 3. Secuencia propuesta (cada paso se detiene ante un fallo)
+1. **Preflight de solo lectura:** migraciones aplicadas, Delivery apagado, negocios DEMO y conteo de sesiones activas.
+2. **Respaldo** a `respaldos/` (esquema y datos de las tablas afectadas, definiciones de las funciones reemplazadas,
+   políticas de `storage.objects`). Crear un respaldo **no** prueba la restauración.
+3. `bash scripts/staging-delivery-20261125.sh`: limpieza E2E + 20261125 + verificación.
+4. Aplicar 20261126 y verificar: triggers presentes, cero parámetros y cero subsidios.
+5. Aplicar 20261127 y correr de inmediato la **regresión transversal** (§4). Si cualquier punto falla, revertir 20261127
+   antes de continuar.
+6. Desplegar la Edge Function `documento-repartidor` (requiere autorización aparte).
+7. Aplicar 20261128 y verificar con `mis_datos_personales` de una cuenta de prueba.
+8. `bash scripts/e2e-delivery-staging.sh`: 10/10, limpieza verificada y Delivery apagado.
+
+## 4. Regresión transversal tras 20261127 (toda la API, no solo Delivery)
+| Prueba | Cómo | Esperado |
+|---|---|---|
+| Catálogo anónimo | Abrir staging sin sesión | Productos visibles |
+| Cliente con sesión | Login, carrito, cotizar y crear pedido | OK |
+| Negocio | Bandeja de pedidos, cambio de estado | OK |
+| Prestador | Solicitudes de servicio | OK |
+| Admin | ERP, comisiones, ARCO | OK |
+| E2E general | `node scripts/e2e-staging.mjs` (5 verificaciones) | 5/5 |
+| Cerrar sesión global | Logout global y reuso del access token anterior | 42501 `sesion_revocada` |
+| Service role | Edge Functions de notificaciones (si están desplegadas) | Sin cambios |
+
+## 5. Reversión
+En orden inverso: 20261128 → 20261127 → 20261126 → 20261125. 20261127 se puede revertir sola si falla la regresión
+transversal: restaura la función de pre-request y las políticas previas desde `privado.seguridad_respaldo`.
