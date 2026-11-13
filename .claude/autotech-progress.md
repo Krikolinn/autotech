@@ -384,3 +384,8 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - Fase 4: `da0cd3d` — borradores legales 12–18 con fuentes oficiales (LFT DOF 24-12-2024 en vigor 22-06-2025; Reglas
   IMSS DOF 24-06-2025 vigentes); 20261128 claves legales de repartidores y ARCO con Delivery. Suite 985/985 + 3/3.
 - Pendiente 🔐: runbook staging (20261125→20261128) + despliegue de la función + E2E 10/10. ⚖️: dictamen laboral/fiscal.
+- Fase 5 (Codex implementa, Claude revisa y prueba): `4138341`+`8b0b029` (20261129 actividad/ingresos/cierres/
+  impugnaciones), `238f431` (20261130 incidentes/conducta), `7f09d62` (20261201 reembolsos/ledger/privacidad).
+- Fase 6 (Claude): 20261202 salud/límites; compuertas de reversión exacta y restauración real local; CI. 1024/1024.
+- Fase 7: READINESS_AUTOTECH.md — no listo para producción (7 bloqueos críticos externos).
+- Lección: commit solo en un paso separado tras ver la suite en verde (4138341 entró con una prueba roja).
