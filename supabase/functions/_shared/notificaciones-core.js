@@ -9,6 +9,7 @@ export const EVENTOS_NOTIFICACION = Object.freeze({
   delivery_cancelada: ['Entrega cancelada', 'Entrega cancelada. Consulta el panel de AutoTech.'],
   delivery_documento_revisado: ['Revisión del repartidor', 'Revisión del repartidor. Consulta el panel de AutoTech.'],
   delivery_liquidacion: ['Actualización de liquidación', 'Actualización de liquidación. Consulta el panel de AutoTech.'],
+  delivery_incidente: ['Actualización de incidente', 'Hay una actualización de tu incidente. Una persona de AutoTech atenderá el caso. Consulta el panel de AutoTech.'],
   delivery_impugnacion: ['Actualización de impugnación', 'Actualización de impugnación. Consulta el panel de AutoTech.'],
   pedido_nuevo: ['Nuevo pedido pendiente', 'Hay un pedido pendiente de respuesta.'],
   pedido_confirmado: ['Pedido confirmado', 'Tu pedido fue confirmado.'],
