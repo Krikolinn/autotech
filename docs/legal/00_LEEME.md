@@ -34,3 +34,12 @@ Documentos relacionados: `docs/PRIVACIDAD_CONTACTO_SERVICIO.md`, `docs/CONTACTO_
 - Las comisiones solo se **registran contablemente** (devengo); no hay tasas definidas ni cobro.
 - El teléfono privado del cliente solo puede compartirse en servicios DEMO.
 - No hay dominio público ni versión publicada.
+
+## Delivery y trabajo en plataformas (2026-11-13)
+Agregados para revisión: `12_REPARTIDORES_MARCO_LABORAL.md`, `13_ACUERDO_REPARTIDORES.md`,
+`14_POLITICA_GESTION_ALGORITMICA.md`, `15_POLITICA_ENTREGAS_INCIDENTES.md`, `16_CONSERVACION_ELIMINACION_DATOS.md`,
+`17_MATRIZ_OBLIGACIONES_FISCALES_LABORALES.md`, `18_PROCEDIMIENTO_ARCO.md`. Todos son borradores. Las versiones se
+publican y aceptan con la infraestructura de 20261122; las claves de repartidores existen desde 20261128.
+**Pendiente de actualizar para Delivery:** `03`/`04` (aviso de privacidad: ubicación y documentos de repartidores),
+`05` (términos: entrega a domicilio), `06` (acuerdo de refaccionarias: tarifas, subsidios y vínculos con repartidores),
+`10` (matriz de datos personales: tablas de Delivery).
