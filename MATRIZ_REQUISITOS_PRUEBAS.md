@@ -32,15 +32,29 @@ Estado: ✅ implementado y probado localmente · 🌐 verificado además en stag
 | E-8 | Costos no cuantificados impiden afirmar rentabilidad | `costos_no_cuantificados`, `rentabilidad_confirmada` | `economia-delivery` «positivo sin cuantificar…» | ✅ |
 | E-9 | Simulación administrativa igual a la oferta real | `admin_simular_economia_envio` | `economia-delivery` «simulación coincide…» | ✅ (RPC; panel visual ⬜) |
 
-## Fase 3 — Auth y Storage
+## Fase 3 — Auth, Storage y sesiones
 
-| Req | Requisito | Estado |
-|---|---|---|
-| S-01 | Bucket de documentos privado con políticas por carpeta y revisor | ✅ (`delivery-comercial` «Storage…») |
-| S-02 | URL firmadas de 60 s para revisores | ✅ (E2E paso 2) |
-| S-03 | Storage condicionado al estado de cuenta | ⬜ |
-| S-04 | Política de JWT y sesiones simultáneas documentada y configurada | ⬜ 🔐 |
-| S-05 | Bitácora de accesos a documentos sensibles | ⬜ |
+| Req | Requisito | Implementación | Prueba | Estado |
+|---|---|---|---|---|
+| S-01 | Bucket privado; el repartidor solo accede a su carpeta | 20261124 + 20261127 | `seguridad-documentos` «Storage: dueño sí…» | ✅ |
+| S-02 | Sin URL firmadas reutilizables: el revisor no lee ni firma con su JWT; recibe el archivo por función con `no-store` | 20261127 + `documento-repartidor` + `repartidor.js` | `seguridad-documentos`; `documentos-core` (6); E2E paso 2 | ✅ local (función sin desplegar 🔐) |
+| S-03 | JWT previo a una suspensión rechazado en REST, RPC y Storage | `sesion_vigente` en el pre-request y en la política `delivery_documentos_sesion` | `seguridad-documentos` «JWT previo…» (falla sin la política); E2E paso 10 | ✅ |
+| S-04 | Revocación de sesión y refresh tokens; sesión vencida o baneo en Auth | `privado.bloquear_acceso` + `auth.sessions` | `seguridad-documentos` «sesiones…» | ✅ |
+| S-05 | Acceso administrativo por solicitud, con motivo, tope de 60/h y bitácora inmutable sin contenido | `interno_autorizar_documento`, `delivery_documentos_accesos` | `seguridad-documentos` «acceso administrativo…» | ✅ |
+| S-06 | Revisor suspendido o con sesión revocada no obtiene documentos | ídem | `seguridad-documentos` «revisor suspendido…» | ✅ |
+| S-07 | Cargas: tipos, 5 MB, ruta propia, cupo de 20, sin reemplazo, `cacheControl` 0 | bucket + políticas + `repartidor.js` | `seguridad-documentos` «cupo…»; `delivery-comercial` «Storage…» | ✅ |
+| S-08 | Suspensión y reactivación solo por superadmin, con motivo y auditadas; no revierte la desactivación del titular | `admin_suspender_cuenta`, `admin_reactivar_cuenta` | `seguridad-documentos` «reactivación…» | ✅ |
+| S-09 | Realtime sin exposición de Delivery | Sin tablas en `supabase_realtime` (staging, solo lectura) | Consulta del 2026-11-13 | 🌐 |
 
-## Fases 4–7
+## Fase 4 — Legal
+
+| Req | Requisito | Implementación | Prueba | Estado |
+|---|---|---|---|---|
+| L-01 | Documentos de repartidores versionables y aceptables con trazabilidad | 20261128 (claves y contexto) sobre 20261122 | `legal-delivery` «documentos legales…» | ✅ (contenido en borrador ⚖️) |
+| L-02 | El acceso ARCO incluye datos de Delivery sin rutas ni identidad de revisores | `privado.exportar_datos_delivery` | `legal-delivery` «ARCO acceso…» | ✅ |
+| L-03 | Paquete documental 12–18 | `docs/legal/12…18` | Revisión profesional | ⚖️ |
+| L-04 | Anonimización de datos de Delivery | — | — | ⬜ (requiere plazos) |
+| L-05 | Exigir aceptación vigente antes de operar como repartidor | — | — | ⬜ (al publicar versiones vigentes) |
+
+## Fases 5–7
 Se agregan filas al iniciar cada fase. Documentos legales existentes: `docs/legal/00–11` (borradores).

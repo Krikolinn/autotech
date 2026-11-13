@@ -25,15 +25,18 @@ Leyenda: 🔴 bloquea lanzamiento · 🟠 bloquea escalar · 🟡 mejora · 📋
 
 | ID | Riesgo | Evidencia | Mitigación propuesta |
 |---|---|---|---|
-| R-01 | Ventana de token vigente tras suspender: Storage (carpeta propia), Realtime y `/auth/v1/user` no pasan por `verificar_cuenta_activa` | Pre-request de PostgREST confirmado en staging; Storage usa sus políticas | Fase 3: duración de JWT verificada, políticas de Storage con estado de cuenta |
+| R-01 | ~~Ventana de token vigente tras suspender~~ **Cerrado en local (20261127)**: REST, RPC y Storage exigen sesión vigente; GoTrue rechaza sesiones borradas; Realtime no publica tablas. Falta aplicarlo en staging y producción 🔐 | `seguridad-documentos.test` | Runbook de staging |
 | R-02 | Duración del JWT y política de sesiones no verificadas (no legibles por SQL) | Configuración de Auth en el panel | Fase 3: leer/fijar en el panel con autorización |
-| R-03 | Sin registro de accesos a documentos sensibles de repartidores | `delivery_documentos_leer` solo autoriza, no registra | Fase 3: bitácora de URL firmadas vía RPC |
+| R-03 | ~~Sin registro de accesos a documentos~~ **Cerrado en local (20261127)**; la Edge Function `documento-repartidor` necesita despliegue 🔐 | — | Despliegue autorizado |
 | R-04 | Sin CI: las 954 pruebas solo corren en la máquina del dueño; corrida completa sensible a espacio en `/tmp` | No existe `.github/workflows` | Fase 6: pipeline con Postgres efímero |
 | R-05 | Respaldos: plan gratuito de Supabase sin PITR; restauración nunca probada en producción | `docs/PRESUPUESTO.md` | Fase 6: RPO/RTO medidos con restauración en staging |
 | R-06 | Trigger `zz_perfil_aceptacion_invitacion` falla con `service_role` en actualizaciones `cliente→cliente` (42501 sobre `auth.users`) | Reproducido en local; staging idéntico al repo | Corregir orden de condiciones (latente: ninguna Edge Function escribe `profiles`) |
 | R-07 | Retención de datos sin plazos (GPS de entregas, ubicaciones de repartidores) | `CHECKLIST` PR-4; `entregas.ultima_lat/lng` | Fase 4: política de conservación + purga programada |
 | R-08 | Correo real no configurado (Resend, SPF/DKIM/DMARC) | `docs/PILOTO_PENDIENTES.md` §1 | Dueño + autorización |
 | R-09 | Precio con IVA: falta confirmar que la base guarda precios netos; IVA fijo 16 % (¿zona fronteriza?) | `CHECKLIST` TC-2, TC-6 | Contador |
+
+| R-14 | Laboral (ADR-004): falta registro de tiempo efectivo e ingreso neto mensual, canal de impugnación y protocolo contra acoso | `docs/legal/12` §4 | Fase 5 tras el dictamen |
+| R-15 | La anonimización ARCO no cubre Delivery | `docs/legal/18` | Al definir plazos de conservación |
 
 ## Riesgos 🟡
 - R-10 Panel de cobertura del prestador limitado (`docs/PILOTO_PENDIENTES.md` §2).

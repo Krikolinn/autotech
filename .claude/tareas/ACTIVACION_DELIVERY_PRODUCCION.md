@@ -11,7 +11,12 @@ nadie puede ofrecer, aceptar, recoger ni entregar hasta un cambio posterior, tam
    valida la matriz de privilegios y se revierte sola si no se cumple; idempotente).
 4. `supabase/migrations/20261126_economia_delivery.sql` — reversión `supabase/operaciones/reversion_economia_delivery_20261126.sql`
    (motor económico: bloquea margen negativo sin subsidio; no carga tasas).
-Revertir en orden inverso (primero 20261126, luego 20261125, luego 20261124).
+5. `supabase/migrations/20261127_seguridad_documentos_sesiones.sql`. Reversión: `supabase/operaciones/reversion_seguridad_documentos_sesiones_20261127.sql`.
+   - Sesión vigente en el pre-request y en Storage.
+   - Afecta a **todas** las peticiones REST: probar primero en staging.
+   - Requiere desplegar la Edge Function `documento-repartidor` para que los revisores vean documentos.
+6. `supabase/migrations/20261128_legal_delivery.sql`. Reversión: `supabase/operaciones/reversion_legal_delivery_20261128.sql`.
+Revertir en orden inverso (primero 20261128 y terminar con 20261124).
 
 ## Estado de producción verificado (solo lectura, 2026-11-12)
 0 sub-órdenes con repartidor, 0 sub-órdenes `Confirmada`/`En ruta`, sin tablas de Delivery, 0 buckets,
