@@ -379,3 +379,8 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - Fase 2: `92e52c7` — Codex implementó 20261126 (motor económico); Claude corrigió RLS (helper público), guardas de
   dependencia y reversión; 14/14 pruebas Postgres locales. Sin tasas cargadas (ADR-N01/N02 pendientes del dueño).
 - Siguiente: Fase 3 (Storage con estado de cuenta, bitácora de documentos, política JWT), Fase 4 (investigación legal).
+- Fase 3 (Claude, sin Codex por ser código de seguridad interdependiente): `d73e41e` — 20261127 sesión vigente en
+  pre-request y Storage, documentos vía Edge Function `documento-repartidor` (sin desplegar), bitácora y suspensión.
+- Fase 4: `da0cd3d` — borradores legales 12–18 con fuentes oficiales (LFT DOF 24-12-2024 en vigor 22-06-2025; Reglas
+  IMSS DOF 24-06-2025 vigentes); 20261128 claves legales de repartidores y ARCO con Delivery. Suite 985/985 + 3/3.
+- Pendiente 🔐: runbook staging (20261125→20261128) + despliegue de la función + E2E 10/10. ⚖️: dictamen laboral/fiscal.
