@@ -43,7 +43,8 @@ test('NOTIF-3 clasificación y errores sin datos sensibles', () => {
   assert.equal(compararConstante('abc', 'abc'), true); assert.equal(compararConstante('abc', 'abcd'), false);
 });
 test('NOTIF-3 Svix válida, alterada, vencida, futura, múltiples firmas y entrada malformada', async () => {
-  const base = { id: 'evt-local', timestamp, firma: firma(), cuerpo, secreto };
+  // Reloj fijo: sin `ahora`, una suspensión o salto de reloj > 300 s entre cargar el archivo y esta prueba la hacía fallar.
+  const base = { id: 'evt-local', timestamp, firma: firma(), cuerpo, secreto, ahora: Number(timestamp) * 1000 };
   assert.equal(await verificarFirmaWebhook(base), true);
   for (const cambio of [{ cuerpo: cuerpo + ' ' }, { id: 'otro' }, { firma: 'v1,invalida' }, { secreto: 'whsec_?' }, { secreto: '' }, { timestamp: 'NaN' }, { ahora: Number(timestamp) * 1000 + 301000 }, { ahora: Number(timestamp) * 1000 - 301000 }]) assert.equal(await verificarFirmaWebhook({ ...base, ...cambio }), false);
   assert.equal(await verificarFirmaWebhook({ ...base, firma: `v1,invalida v2,otra ${firma()} v1,tambienincorrecta` }), true);

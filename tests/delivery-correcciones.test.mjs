@@ -182,7 +182,12 @@ prueba('limpieza E2E: idempotente, acotada, auditada, revoca acceso efectivo y c
  assert.equal(conteo('auth.users',"email NOT LIKE 'autotech-e2e-%' AND banned_until IS NOT NULL"),'0');
  assert.equal(sql(`SELECT rol FROM public.profiles WHERE id='${ids.admin}';`),'superadmin');
  // Un JWT aún vigente de la identidad temporal ya no opera: verificar_cuenta_activa lo rechaza en el servidor.
+ // pgrst.db_pre_request ejecuta esta misma función antes de CADA petición REST/RPC del JWT (tablas incluidas).
+ for(const u of ['e2eRep','e2eAdmin','e2eTienda','e2eOp']) falla('SELECT public.verificar_cuenta_activa();',u,/cuenta_desactivada/);
+ for(const u of ['cliente','negocio','admin','r2']) sql('SELECT public.verificar_cuenta_activa();',u);
+ // Además, las RPC de Delivery la invocan por sí mismas (delivery_usuario), aunque no pasen por PostgREST.
  falla('SELECT public.repartidor_mi_panel();','e2eRep',/cuenta_desactivada/);
+ falla('SELECT public.delivery_puede_leer_documentos();','e2eOp',/cuenta_desactivada/);
  falla("SELECT public.admin_otorgar_permiso_interno('"+ids.r2+"','disputas');",'e2eAdmin');
  assert.equal(sql(`SELECT (detalle->>'origen')||':'||(actor_id IS NULL)||':'||jsonb_array_length(detalle->'identidades') FROM public.auditoria_administrativa WHERE accion='e2e_limpieza';`),'e2e automatizada ejecutada por el dueño:true:4');
  // Historia intacta: nada se borra; solo se agrega la fila de auditoría de limpieza.
@@ -221,4 +226,12 @@ prueba('reversión de 20261125 restaura delivery_apto y se puede volver a aplica
  assert.equal(sql("SELECT pg_get_functiondef('privado.delivery_apto(uuid)'::regprocedure);"),previa.trimEnd());
  assert.equal(sql("SELECT to_regclass('privado.delivery_correcciones_respaldo') IS NULL;"),'t');
  sql(leer('supabase/migrations/20261125_delivery_correcciones.sql'));
+});
+prueba('ejecución incompleta: al vencer la reserva, el job de vencimientos libera la sub-orden y cancela la entrega',()=>{
+ registrar('r1'); ofrecer(); const e=aceptar();
+ sql("UPDATE public.sub_ordenes_envio SET expira_en=now()-interval '1 minute' WHERE id=100; UPDATE public.reservas_stock SET expira_en=now()-interval '1 minute' WHERE sub_orden_id=100;");
+ sql('SELECT public.liberar_reservas_vencidas();');
+ assert.equal(sql('SELECT estado FROM public.sub_ordenes_envio WHERE id=100;'),'Expirada');
+ assert.equal(sql(`SELECT estado FROM public.entregas WHERE id=${e};`),'cancelada');
+ assert.equal(conteo('public.reservas_stock',"sub_orden_id=100 AND estado='activa'"),'0');
 });
