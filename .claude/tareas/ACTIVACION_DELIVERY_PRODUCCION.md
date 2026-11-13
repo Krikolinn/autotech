@@ -16,7 +16,11 @@ nadie puede ofrecer, aceptar, recoger ni entregar hasta un cambio posterior, tam
    - Afecta a **todas** las peticiones REST: probar primero en staging.
    - Requiere desplegar la Edge Function `documento-repartidor` para que los revisores vean documentos.
 6. `supabase/migrations/20261128_legal_delivery.sql`. Reversión: `supabase/operaciones/reversion_legal_delivery_20261128.sql`.
-Revertir en orden inverso (primero 20261128 y terminar con 20261124).
+7. `20261129_operaciones_repartidores.sql`, `20261130_incidentes_conducta.sql`, `20261201_reembolsos_privacidad.sql` y
+   `20261202_salud_operativa.sql`, cada una con su reversión en `supabase/operaciones/`.
+   - 20261130 reemplaza `negocio_solicitar_repartidor` y `admin_reactivar_cuenta`.
+   - 20261201 envuelve `privado.anonimizar_cuenta`.
+Revertir en orden inverso, de 20261202 a 20261124. `tests/cadena-reversion.test.mjs` lo prueba en local.
 
 ## Estado de producción verificado (solo lectura, 2026-11-12)
 0 sub-órdenes con repartidor, 0 sub-órdenes `Confirmada`/`En ruta`, sin tablas de Delivery, 0 buckets,

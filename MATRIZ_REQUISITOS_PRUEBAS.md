@@ -56,5 +56,27 @@ Estado: ✅ implementado y probado localmente · 🌐 verificado además en stag
 | L-04 | Anonimización de datos de Delivery | — | — | ⬜ (requiere plazos) |
 | L-05 | Exigir aceptación vigente antes de operar como repartidor | — | — | ⬜ (al publicar versiones vigentes) |
 
-## Fases 5–7
-Se agregan filas al iniciar cada fase. Documentos legales existentes: `docs/legal/00–11` (borradores).
+## Fase 5 — Operaciones comerciales
+
+| Req | Requisito | Implementación | Prueba | Estado |
+|---|---|---|---|---|
+| O-01 | Eventos de actividad con hora del servidor e idempotencia; conectado ≠ disponible ≠ trabajado; desconexión inesperada, duplicados y medianoche | 20261129 | `operaciones-repartidores` (tiempos, actividad) | ✅ |
+| O-02 | Ingresos brutos, ajustes con doble control, deducciones no cuantificadas explícitas; cierre mensual versionado, reproducible y exportable | 20261129 | `operaciones-repartidores` (ingresos, cierres) | ✅ |
+| O-03 | Impugnaciones con revisor distinto del decisor; resolver no reactiva ni paga; canal externo para cuentas suspendidas | 20261129 | `operaciones-repartidores` (impugnación) | ✅ |
+| O-04 | Incidentes con estados, plazos, escalamiento, apelación y evidencias privadas; accidente/emergencia con ruta humana | 20261130 | `incidentes-conducta` (1–6) | ✅ |
+| O-05 | Bloqueo crítico impide reactivar la cuenta | 20261130 (`admin_reactivar_cuenta`) | `incidentes-conducta` (fraude) | ✅ |
+| O-06 | Conducta: confidencialidad del denunciante, permiso explícito, lecturas auditadas, restricciones de asignación | 20261130 | `incidentes-conducta` (conducta, restricciones) | ✅ |
+| O-07 | Reembolsos con doble aprobación, ledger balanceado e inmutable, confirmación solo externa, conciliación por otra persona | 20261201 + `pagos-core.js` | `reembolsos-privacidad`, `pagos-core` | ✅ (proveedor 🔌) |
+| O-08 | Anonimización de Delivery que conserva importes; purga solo con plazo definido | 20261201 | `reembolsos-privacidad` (purga, anonimización) | ✅ (plazos ⚖️) |
+
+## Fase 6 — Infraestructura
+
+| Req | Requisito | Prueba | Estado |
+|---|---|---|---|
+| I-01 | La cadena 20261123–20261202 se revierte al esquema exacto previo y se reaplica | `cadena-reversion` | ✅ |
+| I-02 | Restauración real en un clúster aislado (esquema, privilegios, conteos, RLS) | `restauracion` | ✅ local |
+| I-03 | Compuerta de secretos y de service_role en el frontend; CI | `escanear-secretos`, `scripts/verificar.sh` | ✅ |
+| I-04 | Salud operativa, incidentes técnicos y límites de abuso | `salud-operativa` | ✅ |
+
+## Fase 7
+Ver `READINESS_AUTOTECH.md`. Documentos legales existentes: `docs/legal/00–11` (borradores).

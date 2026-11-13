@@ -45,3 +45,8 @@ la E2E (el trap lo apaga al salir).
 ## 5. Reversión
 En orden inverso: 20261128 → 20261127 → 20261126 → 20261125. 20261127 se puede revertir sola si falla la regresión
 transversal: restaura la función de pre-request y las políticas previas desde `privado.seguridad_respaldo`.
+
+## 6. Extensión 20261129–20261202 (Fase 5–6)
+Se aplican después de 20261128, en orden, tras la E2E 10/10. Antes de cada una: `tests/cadena-reversion.test.mjs` en
+verde localmente. Después de 20261130, repetir la E2E de Delivery: reemplaza `negocio_solicitar_repartidor` (agrega
+restricciones de asignación). Después de 20261202, comprobar `admin_salud_operativa()` con una cuenta supervisora.
