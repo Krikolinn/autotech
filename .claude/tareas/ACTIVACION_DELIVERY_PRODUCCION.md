@@ -9,7 +9,9 @@ nadie puede ofrecer, aceptar, recoger ni entregar hasta un cambio posterior, tam
 3. `supabase/migrations/20261125_delivery_correcciones.sql` — reversión `supabase/operaciones/reversion_delivery_correcciones_20261125.sql`
    (cuentas baneadas/eliminadas/bloqueadas dejan de ser aptas; service_role sin privilegios en tablas de Delivery;
    valida la matriz de privilegios y se revierte sola si no se cumple; idempotente).
-Revertir en orden inverso (primero 20261125, luego 20261124).
+4. `supabase/migrations/20261126_economia_delivery.sql` — reversión `supabase/operaciones/reversion_economia_delivery_20261126.sql`
+   (motor económico: bloquea margen negativo sin subsidio; no carga tasas).
+Revertir en orden inverso (primero 20261126, luego 20261125, luego 20261124).
 
 ## Estado de producción verificado (solo lectura, 2026-11-12)
 0 sub-órdenes con repartidor, 0 sub-órdenes `Confirmada`/`En ruta`, sin tablas de Delivery, 0 buckets,

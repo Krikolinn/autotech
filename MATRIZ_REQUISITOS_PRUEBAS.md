@@ -22,14 +22,15 @@ Estado: ✅ implementado y probado localmente · 🌐 verificado además en stag
 
 | Req | Invariante | Implementación | Prueba | Estado |
 |---|---|---|---|---|
-| E-1 | Sin margen negativo involuntario al despachar | Fase 2 | `economia.test` | 🔶 |
-| E-2 | Remuneración aceptada nunca se reduce | Fase 2 | `economia.test` | 🔶 |
-| E-3 | Ofertas con versión, vigencia e idempotencia | `ofertas_entrega.expira_en` + Fase 2 | `economia.test` | 🔶 |
-| E-4 | Decimal exacto | `numeric`/centavos (ADR-T04) | `economia.test` | 🔶 |
-| E-5 | Parámetros configurables, auditados y con vigencia | Fase 2 | `economia.test` | 🔶 |
-| E-6 | Subsidio solo con autorización y presupuesto | Fase 2 | `economia.test` | 🔶 |
-| E-7 | Copia inmutable de condiciones económicas | Fase 2 | `economia.test` | 🔶 |
-| E-8 | Costos no cuantificados impiden afirmar rentabilidad | Fase 2 | `economia.test` | 🔶 |
+| E-1 | Sin margen negativo involuntario al despachar | Trigger `economia_oferta` (20261126) | `economia-delivery` «pago 300 sin subsidio bloquea…», «distancia extrema…» | ✅ |
+| E-2 | Remuneración aceptada nunca se reduce | Trigger `economia_entrega_antes` | `economia-delivery` «inmutabilidad incluso para UPDATE como superusuario» | ✅ |
+| E-3 | Ofertas con versión, vigencia e idempotencia | `expira_en` + `version_calculo` en condiciones | `economia-delivery` (bloqueo de toda la solicitud); `delivery-correcciones` «asignación…» | ✅ |
+| E-4 | Decimal exacto | `numeric` en `economia_envio` | `economia-delivery` «numeric exacto…» (23.00) | ✅ |
+| E-5 | Parámetros configurables, auditados, con vigencia y solo inserción | `economia_parametros` | `economia-delivery` «versiones vigentes», «inmutabilidad…» | ✅ |
+| E-6 | Subsidio solo con autorización y presupuesto; concurrencia | `delivery_subsidios` + consumos con bloqueo | `economia-delivery` «reserva exacta…», «dos aceptaciones concurrentes…», «autorización…» | ✅ |
+| E-7 | Copia inmutable de condiciones económicas | `condiciones_economicas` en oferta y entrega | `economia-delivery` «reserva exacta…, copia…» | ✅ |
+| E-8 | Costos no cuantificados impiden afirmar rentabilidad | `costos_no_cuantificados`, `rentabilidad_confirmada` | `economia-delivery` «positivo sin cuantificar…» | ✅ |
+| E-9 | Simulación administrativa igual a la oferta real | `admin_simular_economia_envio` | `economia-delivery` «simulación coincide…» | ✅ (RPC; panel visual ⬜) |
 
 ## Fase 3 — Auth y Storage
 
