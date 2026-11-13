@@ -371,3 +371,11 @@ Objetivo: auditar, endurecer y terminar AutoTech (ver AUDITORIA_AUTOTECH.md, ARQ
 - E2E STAGING 5/5 (2026-11-10, ec45732): pedido DEMO #2 solo en refaccionaria 1; tienda2 no lo lee ni modifica;
   prestador acotado; comprobante y total del cliente ($1,265.56); reservas = stock_reservado. Testing de staging
   CERRADO. Siguiente: preparativos del piloto comercial (dominio, legal, notificaciones, infraestructura, cobros).
+
+## 2026-11-13 · Programa de preparación comercial (Fases 1–2)
+- Fase 1 (Claude): `ed16ff4`, `6a16753`. Causas del paso 6 y de la limpieza confirmadas con datos de staging (solo lectura).
+  Runbook `scripts/staging-delivery-20261125.sh` ensayado en local. Pendiente 🔐: runbook + E2E 10/10 en staging.
+- Documentos de cierre: `c2a515b` (PLAN_CIERRE, ADR, MATRIZ, RIESGOS).
+- Fase 2: `92e52c7` — Codex implementó 20261126 (motor económico); Claude corrigió RLS (helper público), guardas de
+  dependencia y reversión; 14/14 pruebas Postgres locales. Sin tasas cargadas (ADR-N01/N02 pendientes del dueño).
+- Siguiente: Fase 3 (Storage con estado de cuenta, bitácora de documentos, política JWT), Fase 4 (investigación legal).
