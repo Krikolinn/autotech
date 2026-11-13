@@ -9,6 +9,7 @@ export const EVENTOS_NOTIFICACION = Object.freeze({
   delivery_cancelada: ['Entrega cancelada', 'Entrega cancelada. Consulta el panel de AutoTech.'],
   delivery_documento_revisado: ['Revisión del repartidor', 'Revisión del repartidor. Consulta el panel de AutoTech.'],
   delivery_liquidacion: ['Actualización de liquidación', 'Actualización de liquidación. Consulta el panel de AutoTech.'],
+  delivery_impugnacion: ['Actualización de impugnación', 'Actualización de impugnación. Consulta el panel de AutoTech.'],
   pedido_nuevo: ['Nuevo pedido pendiente', 'Hay un pedido pendiente de respuesta.'],
   pedido_confirmado: ['Pedido confirmado', 'Tu pedido fue confirmado.'],
   pedido_rechazado: ['Pedido rechazado', 'Tu pedido fue rechazado. Consulta el detalle en AutoTech.'],
@@ -41,7 +42,7 @@ export function sanearError(texto) {
     .replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 200);
 }
 export function destinoNotificacion(n) {
-  if (n.evento.startsWith('delivery_') && (n.datos?.tipo === 'repartidor' || ['delivery_oferta', 'delivery_documento_revisado', 'delivery_liquidacion'].includes(n.evento))) return 'repartidor';
+  if (n.evento.startsWith('delivery_') && (n.datos?.tipo === 'repartidor' || ['delivery_oferta', 'delivery_documento_revisado', 'delivery_liquidacion', 'delivery_impugnacion'].includes(n.evento))) return 'repartidor';
   if (n.evento === 'alta_comercial_cambio' || n.evento === 'invitacion_personal') return 'mi-negocio';
   if (!Object.hasOwn(n, 'tipo_negocio') && ['servicio_cancelado', 'servicio_vencido'].includes(n.evento)) return 'notificaciones';
   if (n.tipo_negocio === 'establecimiento' || ['auxilio_solicitud_nueva', 'oferta_aceptada', 'oferta_no_elegida'].includes(n.evento)) return 'prestador';
