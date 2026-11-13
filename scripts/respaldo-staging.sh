@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Respaldo recuperable de AutoTech STAGING antes de migrar. Solo lectura sobre staging.
+# 1) pg_dump completo (formato custom) en respaldos/ con permisos 600, fuera de Git; nunca sobrescribe.
+# 2) Verificación: lo restaura en un Postgres efímero LOCAL y guarda el conteo de filas por tabla (.conteos.json).
+# Uso: bash scripts/respaldo-staging.sh   (pide la conexión sin eco; no la guarda ni la imprime)
+set +x
+set -euo pipefail
+trap 'unset STAGING_DB_URL' EXIT
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$RAIZ"
+BIN="${PG_BIN:-/usr/lib/postgresql/18/bin}"
+printf 'STAGING_DB_URL: ' >&2
+IFS= read -rs STAGING_DB_URL
+printf '\n' >&2
+case "$STAGING_DB_URL" in
+  *uiizllxjrsstefjesmny*) echo 'ALTO: conexión de producción.' >&2; exit 2 ;;
+  *xoucakowjzuqaybawgoy*) ;;
+  *) echo 'ALTO: la conexión no identifica staging.' >&2; exit 2 ;;
+esac
+[ "$("$BIN/psql" "$STAGING_DB_URL" -X -qAt -c "SELECT count(*) FROM public.refaccionarias WHERE id IN (1,2) AND nombre_comercial LIKE 'DEMO · % Staging'")" = 2 ] \
+  || { echo 'ALTO: la base no tiene los negocios DEMO de staging.' >&2; exit 2; }
+umask 077
+SELLO="$(date -u +%Y%m%dT%H%M%SZ)"
+DESTINO="respaldos/staging_pre_20261125_${SELLO}.dump"
+[ -e "$DESTINO" ] && { echo 'ALTO: ya existe un respaldo con ese sello.' >&2; exit 1; }
+echo "== 1. pg_dump completo de staging"
+"$BIN/pg_dump" "$STAGING_DB_URL" -Fc --no-owner -f "$DESTINO"
+"$BIN/pg_restore" --list "$DESTINO" > /dev/null
+echo "Respaldo: $DESTINO ($(stat -c %s "$DESTINO") bytes, sha256 $(sha256sum "$DESTINO" | cut -c1-16)…)"
+echo "== 2. Restauración de verificación en Postgres local efímero"
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/autotech-pg-pruebas"
+TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/autotech-pg-pruebas" node scripts/verificar-respaldo.mjs "$DESTINO" > "${DESTINO%.dump}.conteos.json"
+node -e "const r=require('./${DESTINO%.dump}.conteos.json');console.log('Tablas restauradas:',r.tablas,'· errores de pg_restore (objetos de plataforma):',r.errores_restauracion)"
+echo "Listo. Comparte la salida; los conteos se cotejan con staging en modo lectura."
