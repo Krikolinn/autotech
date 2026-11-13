@@ -1,5 +1,5 @@
 // AutoTech Delivery. Datos personales solo en memoria y texto de BD mediante textContent.
-import { supabaseClient } from './app.js';
+import { supabaseClient, SUPABASE_URL, SUPABASE_ANON_KEY } from './app.js';
 import { currentUser } from './auth.js';
 import { conDisparador, solicitarTexto } from './dialogos.js';
 import { AVISO_DELIVERY, mensajeDelivery, segundosOferta, posicionAceptable, urlNavegacion, estadoPanel, rutaDocumento, csvLiquidaciones } from './repartidor-core.js';
@@ -134,7 +134,7 @@ async function cargar() {
     const fichero = archivo.input.files[0];
     const ruta = rutaDocumento(documento.input.value, fichero, currentUser.id, crypto.randomUUID());
     const bucket = supabaseClient.storage.from('repartidor-documentos');
-    const { error } = await bucket.upload(ruta, fichero, { contentType: fichero.type, upsert: false });
+    const { error } = await bucket.upload(ruta, fichero, { contentType: fichero.type, upsert: false, cacheControl: '0' });
     if (error) throw error;
     try { await rpc('repartidor_adjuntar_documento', { p_tipo: documento.input.value, p_ruta: ruta, p_vence_en: vence.input.value || null }); }
     catch (e) { await bucket.remove([ruta]); throw e; }
@@ -284,10 +284,18 @@ if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 }
 
-export async function abrirDocumentoRepartidor(ruta) {
-  const { data, error } = await supabaseClient.storage.from('repartidor-documentos').createSignedUrl(ruta, 60);
-  if (error) throw error;
-  const enlace = document.createElement('a'); enlace.href = data.signedUrl; enlace.target = '_blank'; enlace.rel = 'noopener noreferrer'; enlace.click();
+// Sin URL firmadas: cada apertura se autoriza y audita en el servidor con la sesión vigente del revisor; el archivo
+// llega con no-store y solo vive como blob local, que se revoca al minuto.
+export async function abrirDocumentoRepartidor(documentoId, motivo = 'revision_documental') {
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  if (!session?.access_token) throw new Error('Inicia sesión de nuevo.');
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/documento-repartidor`, { method: 'POST', cache: 'no-store',
+    headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documento_id: documentoId, motivo }) });
+  if (!res.ok) throw new Error(res.status === 403 ? 'No tienes acceso a este documento o tu sesión fue revocada.' : 'El documento no está disponible.');
+  const url = URL.createObjectURL(await res.blob());
+  const enlace = document.createElement('a'); enlace.href = url; enlace.target = '_blank'; enlace.rel = 'noopener noreferrer'; enlace.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 function descargarLiquidaciones(filas) {
   const url = URL.createObjectURL(new Blob([csvLiquidaciones(filas)], { type: 'text/csv;charset=utf-8' }));
@@ -334,7 +342,7 @@ export async function montarRevisionRepartidores(destino) {
       for (const v of r.vehiculos) fila.append(el('p', `${v.tipo} · ${v.activo ? 'activo' : 'inactivo'} · ${v.placas || ''}`));
       for (const d of r.documentos) {
         fila.append(el('p', `${d.tipo} · ${d.estado} · ${d.vence_en || 'Sin vencimiento'}`));
-        if (d.archivo_ruta) control('Abrir archivo privado (60 s)', () => abrirDocumentoRepartidor(d.archivo_ruta));
+        if (d.archivo_ruta) control('Abrir archivo privado (acceso registrado)', () => abrirDocumentoRepartidor(d.id));
         const notas = campo('Notas de revisión'); notas.input.maxLength = 500; fila.append(notas.etiqueta);
         if (d.archivo_ruta) control('Aprobar documento', () => rpc('interno_revisar_documento_repartidor', { p_documento: d.id, p_decision: 'aprobado', p_notas: notas.input.value || null }));
         control('Rechazar documento', () => rpc('interno_revisar_documento_repartidor', { p_documento: d.id, p_decision: 'rechazado', p_notas: notas.input.value || null }));

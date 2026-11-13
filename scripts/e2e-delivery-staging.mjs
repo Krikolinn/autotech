@@ -136,6 +136,18 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
       } catch { ultimoError = `${storage ? `${rol} storage` : operacion} sin respuesta`; return { ok: false, status: 0 }; }
     }
     const rpc = (rol, nombre, cuerpo = {}) => pedir(rol, `rpc/${nombre}`, 'POST', cuerpo);
+    // Edge Function de documentos: devuelve solo estado y tamaño; el contenido nunca se imprime.
+    async function documento(rol, documentoId) {
+      try {
+        exigir(!interrumpido);
+        const res = await fetch(`${url.origin}/functions/v1/documento-repartidor`, { method: 'POST', signal: AbortSignal.timeout(30000),
+          headers: { apikey: env.E2E_SUPABASE_ANON_KEY, Authorization: `Bearer ${sesiones[rol].access_token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ documento_id: documentoId, motivo: 'revision_documental' }) });
+        if (!res.ok) { ultimoError = `${rol} documento-repartidor HTTP ${res.status}`; return { ok: false, status: res.status }; }
+        const bytes = (await res.arrayBuffer()).byteLength;
+        return { ok: true, status: res.status, bytes, noStore: /no-store/.test(res.headers.get('cache-control') ?? '') };
+      } catch { ultimoError = `${rol} documento-repartidor sin respuesta`; return { ok: false, status: 0 }; }
+    }
     const dato = r => { exigir(r.ok, 'respuesta no exitosa'); return r.data; };
     const filas = r => { const d = dato(r); exigir(Array.isArray(d), 'se esperaba una lista'); return d; };
     const denegado = r => exigir(!r.ok && r.code === '42501', 'se esperaba denegación 42501');
@@ -193,15 +205,22 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
           const ruta = `${usuario}/${tipo}-${randomUUID()}.pdf`;
           dato(await objeto('repartidor', `repartidor-documentos/${ruta}`, 'POST', archivo, true));
           dato(await rpc('repartidor', 'repartidor_adjuntar_documento', { p_tipo: tipo, p_ruta: ruta, p_vence_en: vence.toISOString().slice(0, 10) }));
-          rechazadoStorage(await objeto('tienda2', `authenticated/repartidor-documentos/${ruta}`));
-          rechazadoStorage(await objeto('tienda2', `sign/repartidor-documentos/${ruta}`, 'POST', { expiresIn: 60 }));
-          const firma = dato(await objeto('operador', `sign/repartidor-documentos/${ruta}`, 'POST', { expiresIn: 60 }));
-          exigir(typeof firma?.signedURL === 'string' && firma.signedURL.length > 0);
+          // Nadie más lee ni firma URL reutilizables con su JWT, ni siquiera el revisor autorizado.
+          for (const rol of ['tienda2', 'operador']) {
+            rechazadoStorage(await objeto(rol, `authenticated/repartidor-documentos/${ruta}`));
+            rechazadoStorage(await objeto(rol, `sign/repartidor-documentos/${ruta}`, 'POST', { expiresIn: 60 }));
+          }
         }
         rechazadoStorage(await objeto('repartidor', `repartidor-documentos/${sesiones.cliente.user.id}/identificacion-${randomUUID()}.pdf`, 'POST', archivo, true));
         rechazadoStorage(await objeto('repartidor', `repartidor-documentos/${usuario}/identificacion-${randomUUID()}.exe`, 'POST', archivo, true));
         p = await panel(); documentos = ['identificacion', 'licencia'].map(t => p.documentos.find(d => d.tipo === t));
         exigir(documentos.every(d => d?.id));
+        // El revisor obtiene el archivo por la función auditada; otro negocio no.
+        const visto = await documento('operador', documentos[0].id);
+        exigir(visto.ok && visto.bytes === archivo.length && visto.noStore, 'revisor recibe el documento con no-store');
+        exigir(!(await documento('tienda2', documentos[0].id)).ok, 'otro negocio no obtiene documentos');
+        const accesos = filas(await pedir('operador', `delivery_documentos_accesos?documento_id=eq.${documentos[0].id}&select=actor,motivo`));
+        exigir(accesos.some(a => a.actor === sesiones.operador.user.id && a.motivo === 'revision_documental'), 'acceso del revisor auditado');
         exigir(p.vehiculos.some(v => v.tipo === 'moto' && v.activo));
       }],
       ['revisión', async () => {
@@ -310,9 +329,16 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
         denegado(await rpc('tienda', 'interno_listar_liquidaciones'));
         exigir(filas(await pedir('tienda', 'delivery_liquidaciones?select=*')).length === 0);
       }],
-      ['limpieza segura', async () => {
+      ['limpieza segura y suspensión efectiva', async () => {
         dato(await rpc('repartidor', 'repartidor_disponibilidad', { p_disponible: false }));
         exigir((await panel()).perfil.disponible === false);
+        // Criterio de la Fase 3: tras suspender, el access token previo ya no sirve en RPC, tablas ni Storage.
+        dato(await rpc('admin', 'admin_suspender_cuenta', { p_usuario: usuario, p_motivo: 'E2E: verificación de suspensión' }));
+        denegado(await rpc('repartidor', 'repartidor_mi_panel'));
+        exigir(!(await pedir('repartidor', 'entregas?select=id')).ok, 'tabla rechazada con token previo');
+        rechazadoStorage(await objeto('repartidor', `authenticated/repartidor-documentos/${documentos[0].archivo_ruta}`));
+        rechazadoStorage(await objeto('repartidor', `repartidor-documentos/${usuario}/identificacion-${randomUUID()}.pdf`, 'POST', archivo, true));
+        exigir((await documento('operador', documentos[0].id)).ok, 'el revisor conserva el acceso auditado');
       }],
     ];
     for (const [i, [titulo, fn]] of pasos.entries()) {

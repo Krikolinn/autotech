@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ejecutar } from '../scripts/e2e-delivery-staging.mjs';
 const env = { E2E_SUPABASE_ANON_KEY: 'sb_publishable_secreto', E2E_SERVICE_ROLE_KEY: 'sb_secret_servicio' };
-function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false, falloPreparacion = false, falloLimpieza = false, senal, pagoV1 = false, aceptaDoble = false, errorAsignacion = false } = {}) {
+function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false, falloPreparacion = false, falloLimpieza = false, senal, pagoV1 = false, aceptaDoble = false, errorAsignacion = false, revisorLeeStorage = false, documentoAjeno = false, suspensionIneficaz = false } = {}) {
   const llamadas = []; let aprobado = false, activo = existente, asignada = false, terminada = false, ubicacion = false;
-  let recogida = false, disponible = false, liquidacion;
+  let recogida = false, disponible = false, liquidacion, suspendido = false;
+  let documentoTam = 0;
   let vehiculos = existente ? [{ tipo: 'moto', activo: true }] : [];
   let documentos = existente ? ['identificacion', 'licencia'].map((tipo, i) => ({ id: i + 1, tipo, vence_en: '2099-01-01' })) : [];
   const fetch = async (url, opts) => {
@@ -27,6 +28,16 @@ function simular({ permitir, error = false, existente = false, doble = false, st
     if (senal && ruta === 'admin_otorgar_permiso_interno') senal.emit('SIGINT');
     if (error) return res({ code: 'token-secreto', message: 'password-secreto 654321 25.686614 -100.316113 8100000000' }, 403);
     if (ruta === 'logout') { assert.equal(opts.headers.apikey, env.E2E_SUPABASE_ANON_KEY); assert.match(url, /scope=global$/); return res(null, 204); }
+    if (new URL(url).pathname === '/functions/v1/documento-repartidor') {
+      llamadas.at(-1).funcion = true;
+      assert.equal(opts.headers.apikey, env.E2E_SUPABASE_ANON_KEY); assert.equal(b.motivo, 'revision_documental');
+      if (rol !== 'operador' && !(documentoAjeno && rol === 'tienda2')) return res({ error: 'Acceso denegado' }, 403);
+      const cuerpo = Buffer.from('%PDF-1.4 contenido-secreto'.padEnd(documentoTam, ' '));
+      return { ok: true, status: 200, headers: new Headers({ 'cache-control': 'no-store, private, max-age=0' }), arrayBuffer: async () => cuerpo.buffer.slice(cuerpo.byteOffset, cuerpo.byteOffset + cuerpo.length) };
+    }
+    if (ruta === 'delivery_documentos_accesos') return res(rol === 'operador' ? [{ actor: 'operador', motivo: 'revision_documental' }] : []);
+    if (ruta === 'admin_suspender_cuenta') { assert.equal(rol, 'admin'); assert.equal(b.p_usuario, 'repartidor'); suspendido = !suspensionIneficaz; return res(null); }
+    if (suspendido && rol === 'repartidor') return res({ code: '42501' }, 403);
     if (ruta === 'token') { const r = b.email.split('-')[2]; return res({ access_token: `token-${r}`, user: { id: r } }); }
     if (new URL(url).pathname.startsWith('/storage/v1/')) {
       llamadas.at(-1).storage = new URL(url).pathname;
@@ -36,9 +47,11 @@ function simular({ permitir, error = false, existente = false, doble = false, st
       assert.match(path, /^\/storage\/v1\/object\/(?:sign\/|authenticated\/)?repartidor-documentos\//);
       if (errorStorage) return res({ message: `${path} token-secreto 654321 25.686614 -100.316113` }, 403);
       if (storage200) return res({ signedURL: '/ruta-secreta' });
-      const denegada = rol === 'tienda2' || path.includes('/cliente/') || path.endsWith('.exe');
+      if (suspendido && rol === 'repartidor') return res({ code: '42501' }, 403);
+      const denegada = (rol === 'tienda2' || (rol === 'operador' && !revisorLeeStorage)) || path.includes('/cliente/') || path.endsWith('.exe');
       if (opts.method === 'POST' && opts.headers['Content-Type'] === 'application/pdf') {
         assert.ok(Buffer.isBuffer(opts.body) && opts.body.length < 2048);
+        if (!documentoTam) documentoTam = opts.body.length;
         assert.match(opts.body.toString(), /^%PDF-1.4/); assert.match(opts.body.toString(), /startxref/);
       }
       return denegada ? res({ code: '42501' }, 403) : res(path.includes('/sign/') ? { signedURL: '/ruta-secreta?token=token-secreto' } : {});
@@ -208,4 +221,19 @@ test('negocios ajenos abortan antes de crear usuarios', async () => {
     return { ok: true, json: async () => [{ id: 1, nombre_comercial: 'Negocio real' }, { id: 2, nombre_comercial: 'DEMO · Dos Staging' }] };
   } });
   assert.equal(codigo, 2); assert.equal(creaciones, 0);
+});
+
+test('fase 3: el revisor no lee Storage con su JWT y usa la función auditada; otro negocio no obtiene documentos', async () => {
+  const ok = await correr({});
+  assert.equal(ok.codigo, 0);
+  assert.ok(ok.llamadas.some(c => c.funcion && c.rol === 'operador'));
+  assert.ok(ok.llamadas.some(c => c.storage?.includes('/sign/') && c.rol === 'operador'));
+  assert.doesNotMatch(ok.texto, /contenido-secreto/);
+  for (const [opts, paso] of [[{ revisorLeeStorage: true }, 2], [{ documentoAjeno: true }, 2]]) {
+    const r = await correr(opts); assert.equal(r.codigo, 1); assert.match(r.texto, new RegExp(`FALLA ${paso}:`));
+  }
+});
+test('fase 3: una suspensión que no invalida el token previo hace fallar la verificación 10', async () => {
+  const r = await correr({ suspensionIneficaz: true });
+  assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA 10: limpieza segura y suspensión efectiva/);
 });

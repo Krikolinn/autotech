@@ -41,6 +41,7 @@ ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS banned_until timestamptz,
  ADD COLUMN IF NOT EXISTS encrypted_password varchar,
  ADD COLUMN IF NOT EXISTS phone text;
 CREATE TABLE IF NOT EXISTS auth.sessions(id uuid PRIMARY KEY,user_id uuid NOT NULL REFERENCES auth.users(id));
+ALTER TABLE auth.sessions ADD COLUMN IF NOT EXISTS not_after timestamptz;
 CREATE TABLE IF NOT EXISTS auth.refresh_tokens(id bigserial PRIMARY KEY,user_id varchar,session_id uuid,revoked boolean);
 CREATE TABLE IF NOT EXISTS auth.identities(id uuid PRIMARY KEY,user_id uuid NOT NULL REFERENCES auth.users(id),identity_data jsonb,provider text);
 CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
