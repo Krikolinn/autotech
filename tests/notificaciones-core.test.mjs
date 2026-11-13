@@ -10,7 +10,7 @@ const cuerpo = '{"type":"email.delivered","data":{"email_id":"mensaje-local"}}';
 const firma = (texto = cuerpo, ts = timestamp) => 'v1,' + createHmac('sha256', Buffer.from(secreto.slice(6), 'base64')).update(`evt-local.${ts}.${texto}`).digest('base64');
 
 test('NOTIF-3 plantillas: todos los eventos, español, mínimo necesario y pie honesto', () => {
-  assert.equal(Object.keys(EVENTOS_NOTIFICACION).length, 27);
+  assert.equal(Object.keys(EVENTOS_NOTIFICACION).length, 28);
   for (const evento of Object.keys(EVENTOS_NOTIFICACION)) {
     const datos = { pedido: 15, solicitud: 22, token: 'token-super-secreto', latitud: 25.68212, longitud: -100.52131, correo: 'tercero@example.test', rfc: 'XAXX010101000', clabe: '012345678901234567', motivo: 'token=privado correo@prueba.test', descripcion: 'secreto' };
     const p = crearPlantilla(evento, datos, 'https://app.example.test/?token=no-copiar#secreto');
