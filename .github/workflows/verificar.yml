@@ -1,0 +1,25 @@
+# Compuerta de calidad y seguridad. Sin secretos: no despliega ni toca Supabase. Despliegues y migraciones remotas
+# siguen siendo manuales y autorizados (docs/RUNBOOKS.md).
+name: verificar
+on:
+  pull_request:
+  push:
+    branches: [main, auditoria-endurecimiento]
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: PostgreSQL (binarios para clústeres efímeros)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql
+          echo "AUTOTECH_PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)" >> "$GITHUB_ENV"
+      - name: Compuerta
+        run: bash scripts/verificar.sh
