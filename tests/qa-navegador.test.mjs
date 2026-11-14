@@ -41,7 +41,13 @@ test('[qa-navegador] los recorridos editables no tocan credenciales ni el descif
   assert.deepEqual(Object.keys(RECORRIDOS).sort(), ['cliente', 'prestador', 'tienda'], 'sin recorrido de operador hasta una concesión legítima');
   const ejecutor = leer('scripts/qa-navegador/ejecutor.mjs');
   // La página que recibe el recorrido se construye sin la cuenta.
-  assert.match(ejecutor, /RECORRIDOS\[papel\]\(crearPagina\(nav, \{ carpeta, papel, registrar \}\)\)/);
+  assert.match(ejecutor, /recorridos\[papel\]\(crearPagina\(nav, \{ carpeta, papel, registrar \}\)\)/);
+  // Recorridos del video: tampoco tocan credenciales; la grabación empieza después del inicio de sesión.
+  const video = leer('scripts/qa-navegador/recorridos-video.mjs');
+  assert.doesNotMatch(video, /^\s*import\s|\bimport\(|\brequire\(/m);
+  assert.doesNotMatch(video, /systemd-creds|contrasena|password|\.cred\b|login-pass|signInWithPassword|service_role|process\.env/i);
+  assert.ok(ejecutor.indexOf('const grabacion = process.env.QA_GRABAR') > ejecutor.indexOf("registrar('inicio de sesión', 'PASA'"), 'graba solo con la sesión ya iniciada');
+  assert.match(ejecutor, /'cuenta demo'/, 'la grabación enmascara el correo temporal');
   // La contraseña solo viaja por CDP al campo del formulario y a la lista de secretos que se tachan.
   const usos = ejecutor.split('\n').filter((l) => /\.contrasena\b/.test(l));
   assert.equal(usos.length, 2);

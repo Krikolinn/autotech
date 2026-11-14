@@ -105,6 +105,31 @@ async function iniciarSesion(nav, frontend, cuenta) {
   return { ok: false, diagnostico };
 }
 
+/** Graba cuadros JPEG con su marca de tiempo (CDP screencast). Antes enmascara cualquier correo temporal visible. */
+async function iniciarGrabacion(nav, destino) {
+  mkdirSync(destino, { recursive: true, mode: 0o700 });
+  await nav.cmd('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
+  await nav.cmd('Runtime.evaluate', { expression: `(()=>{ const re=/autotech-e2e-[a-z0-9]+-[0-9a-f-]{36}(@example\\.com)?/i, rg=new RegExp(re.source,'gi');
+    const pasar=()=>{ const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT); let n; while((n=w.nextNode())) if(re.test(n.nodeValue)) n.nodeValue=n.nodeValue.replace(rg,'cuenta demo');
+      document.querySelectorAll('[title]').forEach(e=>{ if(re.test(e.title)) e.title=''; }); };
+    pasar(); setInterval(pasar, 50); return true; })()` });
+  await dormir(300);
+  const cuadros = [];
+  const oyente = (m) => {
+    if (m.method !== 'Page.screencastFrame') return;
+    const archivo = `c_${String(cuadros.length).padStart(5, '0')}.jpg`;
+    writeFileSync(path.join(destino, archivo), Buffer.from(m.params.data, 'base64'));
+    cuadros.push({ archivo, t: m.params.metadata.timestamp });
+    nav.cmd('Page.screencastFrameAck', { sessionId: m.params.sessionId });
+  };
+  nav.oyentes.push(oyente);
+  await nav.cmd('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: 1600, maxHeight: 900 });
+  return { detener: async () => {
+    await nav.cmd('Page.stopScreencast'); nav.oyentes.splice(nav.oyentes.indexOf(oyente), 1);
+    writeFileSync(path.join(destino, 'cuadros.json'), JSON.stringify(cuadros));
+  } };
+}
+
 async function cerrarSesion(nav) {
   const pag = crearPagina(nav, { carpeta: os.tmpdir(), papel: 'x', registrar: () => {} });
   try { await pag.evaluar(`await window.AuthModule.logout(); return true;`); } catch { /* se borra el almacenamiento de todas formas */ }
@@ -123,9 +148,13 @@ export async function ejecutar({ papeles, frontend = process.env.QA_FRONTEND, sa
   const sello = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const carpeta = path.join(RAIZ, 'reportes', 'qa-navegador', sello); mkdirSync(carpeta, { recursive: true, mode: 0o700 });
   const resultados = []; let violaciones = 0;
+  // QA_RECORRIDOS=video usa los recorridos pausados para el video demostrativo; QA_GRABAR=<carpeta> graba cuadros
+  // (solo después del inicio de sesión, con el correo temporal enmascarado).
+  const recorridos = process.env.QA_RECORRIDOS === 'video' ? (await import('./recorridos-video.mjs')).RECORRIDOS_VIDEO : RECORRIDOS;
+  let toma = 0;
   for (const papel of papeles) {
     const cuenta = cuentas.find((c) => c.papel === papel);
-    if (!cuenta || !RECORRIDOS[papel]) { resultados.push({ papel, paso: 'preparación', estado: 'NO VERIFICABLE', detalle: 'sin cuenta o sin recorrido' }); continue; }
+    if (!cuenta || !recorridos[papel]) { resultados.push({ papel, paso: 'preparación', estado: 'NO VERIFICABLE', detalle: 'sin cuenta o sin recorrido' }); continue; }
     const nav = await abrirNavegador();
     const hosts = new Set();
     nav.oyentes.push((m) => {
@@ -139,7 +168,8 @@ export async function ejecutar({ papeles, frontend = process.env.QA_FRONTEND, sa
       const sesion = await iniciarSesion(nav, frontend, cuenta);
       if (!sesion.ok) { registrar('inicio de sesión', 'FALLA', `la app no confirmó la sesión: ${sesion.diagnostico}`); continue; }
       registrar('inicio de sesión', 'PASA', 'formulario normal de Supabase Auth (staging)');
-      await RECORRIDOS[papel](crearPagina(nav, { carpeta, papel, registrar }));
+      const grabacion = process.env.QA_GRABAR ? await iniciarGrabacion(nav, path.join(process.env.QA_GRABAR, `${String(++toma).padStart(2, '0')}_${papel}`)) : null;
+      try { await recorridos[papel](crearPagina(nav, { carpeta, papel, registrar })); } finally { await grabacion?.detener(); }
     } catch (e) { registrar('recorrido', 'FALLA', `error del ejecutor: ${String(e.message).slice(0, 160)}`); }
     finally {
       const limpio = await cerrarSesion(nav).catch(() => false);
