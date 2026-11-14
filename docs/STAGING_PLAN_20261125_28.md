@@ -103,3 +103,39 @@ restricciones de asignación). Después de 20261202, comprobar `admin_salud_oper
   - nuevas solo las 7 RPC en «definer ejecutable por authenticated», por diseño, con autorización interna;
   - nada para anon;
   - sin hallazgos nuevos de RLS.
+
+### 2026-11-14 · Compuerta 20261127 + Edge Function (autorizada) — APLICADA; pendiente E2E con credenciales
+- **Preflight:**
+  - respaldo `sha256 -c` OK; 20261125 y 20261126 instaladas; Delivery apagado;
+  - md5 de la migración `622954640ca3`, de la reversión `4e687826065d` y de la función `d2c987bdbc6f` + `c12b4b3800ba`;
+  - vía de recuperación: SQL como `postgres` (sin PostgREST, no le aplica el pre-request) y la reversión versionada;
+  - sesiones: 9 (3 reales válidas, 6 E2E de cuentas desactivadas y baneadas).
+- **Ensayo** (archivo íntegro + simulación PostgREST con rol `authenticated` y claims `sub`/`session_id`):
+  - 3 sesiones reales aceptadas; 6 E2E rechazadas (`cuenta_desactivada`);
+  - sesión inexistente rechazada (`sesion_revocada`); anon permitido;
+  - sin residuos.
+- **Aplicada** como `20261114005211_seguridad_documentos_sesiones_20261127`.
+- **Verificación:**
+  - 6 funciones del dueño `postgres`, todas definer con `search_path` vacío (`sesion_vigente` y `verificar_cuenta_activa`
+    para anon, authenticated y service_role; las demás solo para authenticated);
+  - 9 políticas en `storage.objects` (nuevas `delivery_documentos_sesion` R y `delivery_documentos_cupo` R);
+  - bitácora con RLS, sin escritura de authenticated ni acceso anon;
+  - respaldo de la función y de 2 políticas previas;
+  - pre-request intacto; Auth 13/9/33; Storage 2; Delivery apagado.
+- **Regresión anónima REST/Auth/Storage** (catálogo, refaccionarias, documentos legales, denegaciones de `entregas`,
+  `repartidor_mi_panel` y Storage, salud de Auth y JWT basura): **idéntica a la línea base (8/8)**.
+- **Simulación por rol (revertida):**
+  - reales: pre-request OK y lectura del perfil propio (3/3);
+  - E2E rechazadas (6/6);
+  - nadie lee el bucket con su JWT, incluido el dueño desactivado;
+  - `interno_autorizar_documento` 42501 sin permiso (9/9); bitácora invisible.
+- **Edge Function `documento-repartidor`:**
+  - versión 1, `verify_jwt=true`; el código desplegado es idéntico al del repositorio;
+  - sin Authorization 401; JWT inválido 401; token anon 403 `Acceso denegado` con `no-store`;
+  - motivo o id inválido 400; GET 405;
+  - CORS solo para orígenes permitidos; origen ajeno 403.
+- **Pendiente:**
+  - E2E general (5/5) y E2E de Delivery 10/10 con credenciales: revisor autorizado, revisor suspendido, acceso cruzado,
+    token revocado tras logout global y bitácora;
+  - configurar el secreto `ORIGENES_PERMITIDOS` de la función en staging con el origen del sitio de staging
+    (workers.dev) para usarla desde el navegador; la E2E (sin cabecera Origin) no lo necesita.
