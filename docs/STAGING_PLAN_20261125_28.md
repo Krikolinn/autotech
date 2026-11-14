@@ -139,3 +139,51 @@ restricciones de asignación). Después de 20261202, comprobar `admin_salud_oper
     token revocado tras logout global y bitácora;
   - configurar el secreto `ORIGENES_PERMITIDOS` de la función en staging con el origen del sitio de staging
     (workers.dev) para usarla desde el navegador; la E2E (sin cabecera Origin) no lo necesita.
+
+### 2026-11-14 · Primera ejecución del orquestador — NO APROBADA (defecto real de producto)
+- Marketplace 5/5 y Delivery 10/10; verificación final de lectura 8/8 en 0; Delivery apagado.
+- Falló la limpieza por Auth del repartidor tras `admin_suspender_cuenta`: logout y baneo HTTP 500.
+- Causa (logs de Auth): `privado.bloquear_acceso` (20261122) escribía `banned_until='infinity'`, que Auth no puede leer
+  («Scan error … banned_until … into type *time.Time»). Afecta suspensión, desactivación y anonimización.
+- Corrección local: `20261203_bloqueo_compatible_auth.sql` + reversión exacta; prueba `tests/bloqueo-auth.test.mjs`.
+
+### 2026-11-14 · Compuerta 20261203 (autorizada, solo staging) — APLICADA; E2E APROBADA
+- **Estado previo:** 4 migraciones (20261123, 20261125–20261127); 1 cuenta con `'infinity'`, la del repartidor E2E;
+  **0 cuentas reales afectadas**; 5 cuentas no E2E sin baneo (huella `13a0bc3e…`); Delivery apagado.
+- **Orden de historial:** adelantar 20261203 a 20261128–20261202 da el mismo esquema que el orden canónico, y la
+  reversión en orden inverso de staging vuelve exacta (prueba nueva en `tests/cadena-reversion.test.mjs`). Sin conflicto.
+- **Respaldo nuevo** `respaldos/staging_pre_20261203_20261114T042428Z.dump` (1 542 386 bytes, sha256 `24afd5cf7ebef877…`,
+  `.sha256` verificado); restaurado en local: 88 tablas, conteos idénticos a staging tabla por tabla; 1 error conocido
+  (índice `pg_trgm`). El respaldo previo intacto. Veredicto APTO.
+  - Defecto corregido al respaldar: las variables libpq de staging pasaban al Postgres local de verificación
+    (`PGSSLMODE=require`); la verificación corre ahora en un subshell sin ellas.
+- **Ensayo** (archivo íntegro, COMMIT sustituido): `ENSAYO_OK {"infinito":0,"funciones_infinito":0,
+  "funciones_corregidas":2,"e2e_reparadas_finitas":18}`; sin residuos.
+- **Aplicada** como `20261114043215_bloqueo_compatible_auth_20261203`.
+- **Verificación:**
+  - 0 cuentas y 0 funciones con `'infinity'`; 18/18 cuentas E2E con baneo finito ~100 años y desactivadas;
+  - `bloquear_acceso` y `anonimizar_cuenta`: definer, `search_path=""`, ACL `postgres=X/postgres`, dueño `postgres`
+    (sin cambios; solo el cuerpo);
+  - cuentas no E2E: misma huella, ninguna baneada;
+  - Security Advisors: 193 hallazgos antes y después, 0 nuevos, 0 resueltos.
+- **E2E única** (`reportes/staging_e2e_20261114T043336Z.md`, 600, sin patrones sensibles): **APROBADA**.
+  - Marketplace 5/5 y Delivery 10/10, limpieza Auth y SQL completas en ambas;
+  - verificación final 8/8 en 0; Auth lista todas las cuentas sin HTTP 500 (nueva comprobación del orquestador);
+  - logs de Auth de la ventana: 0 respuestas 500 (2 logout 403 `session_not_found` esperados: sesiones ya revocadas);
+  - 28 identidades E2E bloqueadas con baneo finito; 0 repartidores disponibles; Delivery apagado.
+
+## 8. Siguiente bloque 20261128–20261202 (preparado, NO aplicado; requiere autorización)
+- **Orden:** 20261128 → 20261129 → 20261130 → 20261201 → 20261202, uno por compuerta; cada archivo exige el anterior
+  (`RAISE` si falta) y es transaccional. 20261203 ya está instalada: 20261201 renombra `anonimizar_cuenta` a
+  `anonimizar_cuenta_base` conservando el cuerpo corregido (probado en orden de staging).
+- **Huellas md5 (archivo · reversión):** 20261128 `e752709750f6`·`2cbc227188cb`; 20261129 `4acf2783fdbb`·`4e7eb792f364`;
+  20261130 `84a90f1e0615`·`ed5423393091`; 20261201 `80ec14c42d13`·`afcdff94aa75`; 20261202 `eb365ac5aaf7`·`24b56ff811f6`.
+- **Por compuerta:** respaldo nuevo (`bash scripts/staging-orquestador.sh respaldo pre_<fecha>`), ensayo con COMMIT
+  sustituido, aplicación versionada, verificación de funciones/RLS/privilegios/advisors y huella de cuentas reales.
+- **Cuidados conocidos:**
+  - 20261128 solo registra documentos legales como borradores; no publica versiones ni inventa textos;
+  - 20261201 es registro contable: ninguna instrucción transfiere dinero; el adaptador de pagos sigue apagado;
+  - 20261202 agrega límites de uso por triggers: revisar que las E2E no los alcancen;
+  - la reversión de 20261202 se niega si hay incidentes técnicos registrados.
+- **Al final del bloque:** una sola ejecución del orquestador (Marketplace 5/5, Delivery 10/10, limpieza completa,
+  Auth legible, Delivery apagado).

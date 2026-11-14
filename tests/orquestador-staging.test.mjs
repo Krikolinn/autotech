@@ -41,7 +41,7 @@ if [[ "$args" == *e2e_limpieza.sql* || "$args" == *"habilitado=false"* ]]; then 
 echo f
 `);
   chmodSync(path.join(bin, 'psql'), 0o755);
-  return { tmp, env: { ...process.env, XDG_CONFIG_HOME: tmp, PG_BIN: bin, STAGING_DB_URL: '', E2E_SERVICE_ROLE_KEY: '' } };
+  return { tmp, env: { ...process.env, XDG_CONFIG_HOME: tmp, PG_BIN: bin, STAGING_DB_URL: '', E2E_SERVICE_ROLE_KEY: '', E2E_SUPABASE_URL: 'http://127.0.0.1:9' } };
 }
 const informes = antes => readdirSync(path.join(RAIZ, 'reportes')).filter(f => !antes.includes(f));
 
@@ -57,6 +57,7 @@ test('orquestador: preflight fallido detiene Delivery, verifica al final y no fi
     assert.equal(r.status, 1);
     assert.match(informe, /FALLA preflight/); assert.match(informe, /Omitida: la E2E Marketplace falló/);
     assert.match(informe, /Verificación final/); assert.match(informe, /\*\*Veredicto: NO APROBADA\*\*/); assert.match(informe, /Delivery apagado: si/);
+    assert.match(informe, /Auth legible: no \(sin respuesta\)/);
     for (const x of ['ClaveDePrueba123', SR_FALSA, 'postgresql://']) { assert.ok(!informe.includes(x), x); assert.ok(!salida.includes(x), x); }
     // La contraseña nunca viaja como argumento de psql (visible en ps): solo por entorno de libpq.
     const registro = readFileSync(path.join(tmp, 'bin', 'registro'), 'utf8');
@@ -102,4 +103,16 @@ test('pg-entorno: contraseñas con comillas, @ y $ se exportan exactas sin pasar
   const r = spawnSync('bash', ['-c', 'source scripts/pg-entorno.sh; pg_entorno_desde_url; printf "%s|%s|%s|%s|%s|%s" "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$PGPASSWORD" "$PGSSLMODE"'],
     { cwd: RAIZ, env: { ...process.env, STAGING_DB_URL: url }, encoding: 'utf8' });
   assert.equal(r.stdout, `aws-0.pooler.supabase.com|6543|postgres|postgres.xoucakowjzuqaybawgoy|${clave}|require`);
+});
+
+test('orquestador respaldo: etiqueta inválida se detiene antes de conectar y sin generar informe E2E', { skip: hayCreds ? false : 'sin systemd-creds' }, () => {
+  const { tmp, env } = preparar();
+  const antes = readdirSync(path.join(RAIZ, 'reportes'));
+  try {
+    const r = spawnSync('bash', ['scripts/staging-orquestador.sh', 'respaldo', '../fuera'], { cwd: RAIZ, env, encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 2); assert.match(r.stdout + r.stderr, /etiqueta de respaldo inválida/);
+    assert.ok(!existsSync(path.join(tmp, 'bin', 'registro')), 'no debió invocar psql');
+    assert.deepEqual(informes(antes), []);
+    assert.ok(!(r.stdout + r.stderr).includes('ClaveDePrueba123'));
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 });

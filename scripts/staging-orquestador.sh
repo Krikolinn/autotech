@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Orquestador de E2E de AutoTech en STAGING: marketplace → Delivery, sin intervención y sin exponer credenciales.
 #   bash scripts/staging-orquestador.sh
+#   bash scripts/staging-orquestador.sh respaldo <etiqueta>   # solo respaldo verificado (respaldo-staging.sh), sin E2E
 # - Credenciales: se descifran en memoria desde systemd-creds (configuración única: credenciales-staging.sh guardar).
 #   Llegan a los procesos por entorno, nunca por argumentos, y nunca se escriben sin cifrar.
 # - Solo staging: cada pieza vuelve a validar el proyecto; producción se rechaza.
@@ -36,6 +37,10 @@ case "$STAGING_DB_URL" in
 esac
 export STAGING_DB_URL E2E_SERVICE_ROLE_KEY E2E_SIN_MIGRAR=1
 pg_entorno_desde_url || { echo 'ALTO: credencial de conexión inválida.' >&2; exit 2; }
+if [[ "${1:-}" == respaldo ]]; then
+  RESPALDO_ETIQUETA="${2:-}" bash scripts/respaldo-staging.sh < /dev/null 2>&1 | node scripts/sanear-salida.mjs
+  exit "${PIPESTATUS[0]}"
+fi
 psql_lectura() { "$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY; $1; COMMIT;" 2>&1 | node scripts/sanear-salida.mjs; }
 
 escribir "# Ejecución E2E de staging · $SELLO"
@@ -78,7 +83,13 @@ escribir "## Verificación final (solo lectura)"; escribir "\`$VERIF\`"
 # Solo la línea JSON cuenta: avisos de psql u otras líneas no deben alterar ni falsear el veredicto.
 LIMPIO=$(VERIF="$VERIF" node -e 'try { const j = process.env.VERIF.split("\n").filter(l => l.startsWith("{")); if (j.length !== 1) throw 0;
   const v = JSON.parse(j[0]); console.log(Object.keys(v).length === 8 && Object.values(v).every(n => Number(n) === 0) ? "si" : "no"); } catch { console.log("no"); }')
-if [[ "${CODIGO['E2E Marketplace']}" == 0 && "${CODIGO['E2E Delivery']}" == 0 && "$LIMPIO" == si ]]; then VEREDICTO='APROBADA'; SALIDA=0; else VEREDICTO='NO APROBADA'; SALIDA=1; fi
-escribir ""; escribir "**Veredicto: $VEREDICTO** · Marketplace=${CODIGO['E2E Marketplace']} · Delivery=${CODIGO['E2E Delivery']} · identidades E2E sin acceso operativo y Delivery apagado: $LIMPIO"
+# Auth debe poder leer TODAS las cuentas: un banned_until ilegible (p. ej. 'infinity') hace fallar este listado con
+# HTTP 500. Solo lectura; se registra el código HTTP, nunca datos de las cuentas.
+AUTH_LEGIBLE=$(node -e 'const u=(process.env.E2E_SUPABASE_URL||"https://xoucakowjzuqaybawgoy.supabase.co").replace(/\/$/,""), k=process.env.E2E_SERVICE_ROLE_KEY;
+  fetch(u+"/auth/v1/admin/users?page=1&per_page=1000",{headers:{apikey:k,Authorization:"Bearer "+k},signal:AbortSignal.timeout(30000)})
+   .then(async r=>{const j=await r.json().catch(()=>null);console.log(r.ok&&Array.isArray(j?.users)?"si":"no (HTTP "+r.status+")")}).catch(()=>console.log("no (sin respuesta)"))')
+escribir "- Auth lee todas las cuentas (listado administrativo sin HTTP 500): $AUTH_LEGIBLE"
+if [[ "${CODIGO['E2E Marketplace']}" == 0 && "${CODIGO['E2E Delivery']}" == 0 && "$LIMPIO" == si && "$AUTH_LEGIBLE" == si ]]; then VEREDICTO='APROBADA'; SALIDA=0; else VEREDICTO='NO APROBADA'; SALIDA=1; fi
+escribir ""; escribir "**Veredicto: $VEREDICTO** · Marketplace=${CODIGO['E2E Marketplace']} · Delivery=${CODIGO['E2E Delivery']} · identidades E2E sin acceso operativo y Delivery apagado: $LIMPIO · Auth legible: $AUTH_LEGIBLE"
 echo "== Veredicto: $VEREDICTO (informe: $REPORTE)"
 exit "$SALIDA"

@@ -43,16 +43,22 @@ const HUELLA = `SELECT string_agg(x, E'\\n' ORDER BY x) FROM (
 ) s;`;
 
 const binarios = buscarBinarios(), skip = binarios ? false : 'Faltan binarios PostgreSQL: no cuenta como aprobada.';
-let antes, completo;
+let antes, completo, ordenStaging, huellaCompleta;
+// Staging recibe 20261203 antes que 20261128–20261202 (corrección urgente de Auth): debe dar el mismo esquema.
+const ADELANTADA = 'supabase/migrations/20261203_bloqueo_compatible_auth.sql';
+const ORDEN_STAGING = (() => { const sin = CADENA.filter(f => f !== ADELANTADA), i = sin.findIndex(f => f.includes('20261128_'));
+  return [...sin.slice(0, i), ADELANTADA, ...sin.slice(i)]; })();
 const huella = pg => pg.valor(`SET search_path=''; ${HUELLA}`).split('\n').filter(l => !l.startsWith('SET')).sort();
 before(async () => {
   if (skip) return;
-  [antes, completo] = await Promise.all([
+  [antes, completo, ordenStaging] = await Promise.all([
     crearPostgresLocal({ binarios, archivos: BASE.map(f => path.join(RAIZ, f)) }),
     crearPostgresLocal({ binarios, archivos: CADENA.map(f => path.join(RAIZ, f)) }),
+    crearPostgresLocal({ binarios, archivos: ORDEN_STAGING.map(f => path.join(RAIZ, f)) }),
   ]);
+  huellaCompleta = huella(completo);
 });
-after(() => { antes?.detener(); completo?.detener(); });
+after(() => { antes?.detener(); completo?.detener(); ordenStaging?.detener(); });
 
 test('la cadena 20261123–20261203 se revierte al esquema exacto previo y se reaplica completa', { skip }, () => {
   const objetivo = huella(antes);
@@ -71,6 +77,19 @@ test('la cadena 20261123–20261203 se revierte al esquema exacto previo y se re
     const r = completo.ejecutar(leer(archivo));
     assert.ok(r.ok, `reaplicar ${archivo}: ${r.mensaje}`);
   }
+});
+
+test('orden de staging (20261203 adelantada): mismo esquema que el orden canónico y reversión en orden inverso exacta', { skip }, () => {
+  assert.ok(ORDEN_STAGING.indexOf(ADELANTADA) < ORDEN_STAGING.findIndex(f => f.includes('20261128_')));
+  const obtenido = huella(ordenStaging);
+  assert.deepEqual({ sobran: obtenido.filter(x => !huellaCompleta.includes(x)), faltan: huellaCompleta.filter(x => !obtenido.includes(x)) }, { sobran: [], faltan: [] });
+  for (const archivo of ORDEN_STAGING.filter(f => DELIVERY.includes(f)).reverse()) {
+    const fecha = archivo.match(/(\d{8})_/)[1];
+    const r = ordenStaging.ejecutar(leer(`supabase/operaciones/${REVERSION[fecha]}`));
+    assert.ok(r.ok, `reversión ${fecha} en orden de staging: ${r.mensaje}`);
+  }
+  const objetivo = huella(antes), revertido = huella(ordenStaging);
+  assert.deepEqual({ sobran: revertido.filter(x => !objetivo.includes(x)), faltan: objetivo.filter(x => !revertido.includes(x)) }, { sobran: [], faltan: [] });
 });
 
 test('cada migración nueva de Delivery tiene reversión y es transaccional', () => {

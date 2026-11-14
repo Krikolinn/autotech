@@ -114,6 +114,14 @@ bash scripts/credenciales-staging.sh guardar
 - Informe saneado en `reportes/staging_e2e_<sello>.md` (fuera de Git, permisos 600): sin JWT, contraseñas, cadenas de
   conexión, claves ni correos E2E. Veredicto APROBADA solo con ambas E2E en 0 y los 8 contadores en 0.
 
+**Respaldo con las mismas credenciales:** `bash scripts/staging-orquestador.sh respaldo <etiqueta>` (p. ej.
+`pre_20261203`): pg_dump verificado por restauración local, nunca sobrescribe. No está en la lista de permitidos: pide
+aprobación en cada uso. La verificación local corre sin las variables libpq de staging.
+
+**Auth legible:** el veredicto exige además que el listado administrativo de Auth responda sin error. Un valor que Auth no
+sabe leer (como `banned_until='infinity'`, corregido en 20261203) haría fallar ese listado con HTTP 500. Para bloqueos
+indefinidos usar siempre una fecha finita (`now()+interval '100 years'`).
+
 **Controles de Claude Code** (`.claude/settings.json`): se niega `systemd-creds decrypt|cat`, `keyctl read|print|pipe`,
 leer o editar `~/.config/autotech/**` y ejecutar `credenciales-staging.sh guardar|borrar`.
 
