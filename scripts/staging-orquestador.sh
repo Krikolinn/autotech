@@ -2,6 +2,7 @@
 # Orquestador de E2E de AutoTech en STAGING: marketplace → Delivery, sin intervención y sin exponer credenciales.
 #   bash scripts/staging-orquestador.sh
 #   bash scripts/staging-orquestador.sh respaldo <etiqueta>   # solo respaldo verificado (respaldo-staging.sh), sin E2E
+#   bash scripts/staging-orquestador.sh verificar             # sin E2E: humo anónimo + verificación final + Auth legible
 # - Credenciales: se descifran en memoria desde systemd-creds (configuración única: credenciales-staging.sh guardar).
 #   Llegan a los procesos por entorno, nunca por argumentos, y nunca se escriben sin cifrar.
 # - Solo staging: cada pieza vuelve a validar el proyecto; producción se rechaza.
@@ -18,7 +19,8 @@ source "$RAIZ/scripts/pg-entorno.sh"
 DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autotech/credenciales"
 SELLO="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p reportes
-REPORTE="reportes/staging_e2e_${SELLO}.md"
+MODO=e2e; [[ "${1:-}" == verificar ]] && MODO=verificacion
+REPORTE="reportes/staging_${MODO}_${SELLO}.md"
 [[ -e "$REPORTE" ]] && { echo 'ALTO: ya existe un informe con ese sello.' >&2; exit 1; }
 trap 'pg_entorno_limpiar; unset STAGING_DB_URL E2E_SERVICE_ROLE_KEY' EXIT
 escribir() { printf '%s\n' "$*" >> "$REPORTE"; }
@@ -43,7 +45,7 @@ if [[ "${1:-}" == respaldo ]]; then
 fi
 psql_lectura() { "$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY; $1; COMMIT;" 2>&1 | node scripts/sanear-salida.mjs; }
 
-escribir "# Ejecución E2E de staging · $SELLO"
+escribir "# $([[ $MODO == e2e ]] && echo 'Ejecución E2E' || echo 'Verificación sin E2E') de staging · $SELLO"
 escribir ""
 escribir "- Proyecto: xoucakowjzuqaybawgoy (staging)"
 escribir "- Commit: $(git rev-parse --short HEAD) · rama $(git rev-parse --abbrev-ref HEAD) · archivos con cambios locales: $(git status --porcelain | wc -l)"
@@ -60,12 +62,21 @@ correr() {
   CODIGO[$nombre]=${PIPESTATUS[0]}
   escribir '```'; escribir "Código de salida: ${CODIGO[$nombre]}"; escribir ""
 }
+if [[ $MODO == verificacion ]]; then
+  # La clave anon es pública (está en el frontend); se toma de e2e-comun.sh para no duplicarla.
+  ANON="$(grep -oP 'E2E_SUPABASE_ANON_KEY:-\K[^"}]+' scripts/e2e-comun.sh)"
+  escribir "## Humo anónimo"; escribir '```'
+  E2E_SUPABASE_ANON_KEY="$ANON" node scripts/humo-anonimo-staging.mjs 2>&1 | node scripts/sanear-salida.mjs | tee -a "$REPORTE"
+  CODIGO['E2E Marketplace']=${PIPESTATUS[0]}; CODIGO['E2E Delivery']=0
+  escribir '```'; escribir "Código de salida: ${CODIGO['E2E Marketplace']} (E2E omitidas en este modo)"; escribir ""
+else
 correr 'E2E Marketplace' e2e-general-staging.sh
 if [[ "${CODIGO['E2E Marketplace']}" -eq 0 ]]; then
   correr 'E2E Delivery' e2e-delivery-staging.sh
 else
   CODIGO['E2E Delivery']=omitida
   escribir '## E2E Delivery'; escribir 'Omitida: la E2E Marketplace falló (fallo crítico; ver arriba).'; escribir ""
+fi
 fi
 
 # Verificación final independiente, solo lectura: ninguna identidad E2E conserva acceso operativo y Delivery apagado.
@@ -90,6 +101,7 @@ AUTH_LEGIBLE=$(node -e 'const u=(process.env.E2E_SUPABASE_URL||"https://xoucakow
    .then(async r=>{const j=await r.json().catch(()=>null);console.log(r.ok&&Array.isArray(j?.users)?"si":"no (HTTP "+r.status+")")}).catch(()=>console.log("no (sin respuesta)"))')
 escribir "- Auth lee todas las cuentas (listado administrativo sin HTTP 500): $AUTH_LEGIBLE"
 if [[ "${CODIGO['E2E Marketplace']}" == 0 && "${CODIGO['E2E Delivery']}" == 0 && "$LIMPIO" == si && "$AUTH_LEGIBLE" == si ]]; then VEREDICTO='APROBADA'; SALIDA=0; else VEREDICTO='NO APROBADA'; SALIDA=1; fi
-escribir ""; escribir "**Veredicto: $VEREDICTO** · Marketplace=${CODIGO['E2E Marketplace']} · Delivery=${CODIGO['E2E Delivery']} · identidades E2E sin acceso operativo y Delivery apagado: $LIMPIO · Auth legible: $AUTH_LEGIBLE"
+if [[ $MODO == e2e ]]; then RESUMEN="Marketplace=${CODIGO['E2E Marketplace']} · Delivery=${CODIGO['E2E Delivery']}"; else RESUMEN="Humo anónimo=${CODIGO['E2E Marketplace']} · E2E omitidas"; fi
+escribir ""; escribir "**Veredicto: $VEREDICTO** · $RESUMEN · identidades E2E sin acceso operativo y Delivery apagado: $LIMPIO · Auth legible: $AUTH_LEGIBLE"
 echo "== Veredicto: $VEREDICTO (informe: $REPORTE)"
 exit "$SALIDA"

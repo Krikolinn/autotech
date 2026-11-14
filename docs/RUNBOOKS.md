@@ -118,6 +118,14 @@ bash scripts/credenciales-staging.sh guardar
 `pre_20261203`): pg_dump verificado por restauración local, nunca sobrescribe. No está en la lista de permitidos: pide
 aprobación en cada uso. La verificación local corre sin las variables libpq de staging.
 
+**Verificación sin E2E:** `bash scripts/staging-orquestador.sh verificar` (pide aprobación): humo anónimo de solo
+lectura (`scripts/humo-anonimo-staging.mjs`: catálogo abierto; entregas, aceptaciones, datos personales, panel de
+repartidor y Storage cerrados; salud de Auth), los 8 contadores finales y Auth legible. Para migraciones que no tocan
+flujos de Marketplace o Delivery; las que sí, exigen la E2E completa.
+
+**Restauración de prueba:** `scripts/verificar-respaldo.mjs` crea `pg_trgm`, `pgcrypto` y `uuid-ossp` en `extensions`
+como en staging y guarda el texto de cada error; un respaldo apto restaura con 0 errores.
+
 **Auth legible:** el veredicto exige además que el listado administrativo de Auth responda sin error. Un valor que Auth no
 sabe leer (como `banned_until='infinity'`, corregido en 20261203) haría fallar ese listado con HTTP 500. Para bloqueos
 indefinidos usar siempre una fecha finita (`now()+interval '100 years'`).

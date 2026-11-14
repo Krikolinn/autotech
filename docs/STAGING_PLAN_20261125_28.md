@@ -172,8 +172,38 @@ restricciones de asignación). Después de 20261202, comprobar `admin_salud_oper
   - logs de Auth de la ventana: 0 respuestas 500 (2 logout 403 `session_not_found` esperados: sesiones ya revocadas);
   - 28 identidades E2E bloqueadas con baneo finito; 0 repartidores disponibles; Delivery apagado.
 
+### 2026-11-14 · Compuerta 20261128 (autorizada, solo staging) — APLICADA; APROBADA sin E2E completa
+- **Estado previo:** 20261203 sana (0 `'infinity'`, 2 funciones corregidas con la misma firma, 28 E2E bloqueadas,
+  cuentas reales `13a0bc3e…`); objetos de 20261124 presentes (aplicados con la entrada `delivery_20261123`); 7 documentos
+  legales en `borrador`, 0 aceptaciones; Delivery apagado.
+- **Respaldo** `respaldos/staging_pre_20261128_20261114T051027Z.dump` (1 550 004 bytes, sha256 `03da0841d140a189…`,
+  `.sha256` verificado). Restauración local con `pg_trgm`, `pgcrypto` y `uuid-ossp` en `extensions`: **0 errores**,
+  88 tablas, conteos idénticos a staging. (El verificador ahora crea esas extensiones y guarda el texto de cada error;
+  con eso el respaldo previo también restaura con 0 errores: el error conocido era la falta de `pg_trgm`.)
+- **Impacto:** amplía 2 CHECK (3 claves legales y contexto `repartidor`; filas existentes compatibles); respaldo de
+  las definiciones en `privado.legal_delivery_respaldo` (RLS, sin grants); `exportar_datos` → `exportar_datos_base` +
+  envoltura con la sección `delivery` (llamadores `mis_datos_personales` y `arco_exportar_titular` la usan por nombre);
+  sin cambios de políticas ni de datos existentes; no publica documentos.
+- **Ensayo** (migración y reversión versionadas en una sola transacción revertida): `ENSAYO_OK` con todo verdadero:
+  CHECK ampliados, respaldo 2 filas con RLS y sin grants, exportación no ejecutable por anon/authenticated/service_role,
+  definer y `search_path` vacío, exportación previa idéntica (repartidor E2E y cuenta real), sección `delivery` de 7
+  claves (repartidor: 1 entrega, 2 documentos; sin rutas, revisor ni actor), cuenta real con sección vacía, 0
+  documentos publicados, **reversión exacta** (misma huella de funciones, restricciones, tablas y políticas). Sin residuos.
+- **Aplicada** como `20261114051458_legal_delivery_20261128`.
+- **Verificación:** md5 de las 3 funciones y de los 2 CHECK idénticos a una réplica local en el orden de staging;
+  CHECK validados; dueño `postgres`, ACL `postgres=X/postgres`; `mis_datos_personales()` como `authenticated` (cuenta
+  real activa, transacción revertida) devuelve la sección `delivery` vacía y la llamada directa sigue bloqueada;
+  documentos 7 borradores; cuentas reales con la misma huella.
+- **Security Advisors:** 193 → 194; único nuevo `rls_enabled_no_policy` (INFO) en `privado.legal_delivery_respaldo`,
+  por diseño (deny-all, como los demás respaldos).
+- **Regresión** (`bash scripts/staging-orquestador.sh verificar`, `reportes/staging_verificacion_20261114T051655Z.md`):
+  humo anónimo 8/8, verificación final 8/8 en 0, Auth legible, Delivery apagado. E2E completa no justificada: el
+  ensayo demostró que la migración solo cambia sus 3 funciones, 2 CHECK y 1 tabla (ninguna de flujos Marketplace o
+  Delivery).
+- **Legal:** los documentos de repartidores siguen siendo borradores en `docs/legal`; no están aprobados jurídicamente.
+
 ## 8. Siguiente bloque 20261128–20261202 (preparado, NO aplicado; requiere autorización)
-- **Orden:** 20261128 → 20261129 → 20261130 → 20261201 → 20261202, uno por compuerta; cada archivo exige el anterior
+- **Orden:** ~~20261128~~ (aplicada) → 20261129 → 20261130 → 20261201 → 20261202, uno por compuerta; cada archivo exige el anterior
   (`RAISE` si falta) y es transaccional. 20261203 ya está instalada: 20261201 renombra `anonimizar_cuenta` a
   `anonimizar_cuenta_base` conservando el cuerpo corregido (probado en orden de staging).
 - **Huellas md5 (archivo · reversión):** 20261128 `e752709750f6`·`2cbc227188cb`; 20261129 `4acf2783fdbb`·`4e7eb792f364`;

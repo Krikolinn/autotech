@@ -116,3 +116,16 @@ test('orquestador respaldo: etiqueta inválida se detiene antes de conectar y si
     assert.ok(!(r.stdout + r.stderr).includes('ClaveDePrueba123'));
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('humo anónimo: acepta lo público abierto y lo privado cerrado; falla si algo privado se abre', async () => {
+  const { humo, COMPROBACIONES } = await import('../scripts/humo-anonimo-staging.mjs');
+  const respuesta = (ok, status, cuerpo) => ({ ok, status, json: async () => cuerpo });
+  const sano = async u => /productos|refaccionarias/.test(u) ? respuesta(true, 200, [{ id: 1 }])
+    : /entregas|aceptaciones/.test(u) ? respuesta(true, 200, []) : /health/.test(u) ? respuesta(true, 200, {}) : respuesta(false, 401, {});
+  const lineas = [];
+  assert.equal(await humo({ anon: 'clave-anon', fetch: sano, salida: l => lineas.push(l) }), 0);
+  assert.equal(lineas.at(-1), `${COMPROBACIONES.length}/${COMPROBACIONES.length} comprobaciones anónimas OK`);
+  const abierto = async (u, o) => /entregas/.test(u) ? respuesta(true, 200, [{ id: 9 }]) : sano(u, o);
+  assert.equal(await humo({ anon: 'clave-anon', fetch: abierto, salida: () => {} }), 1);
+  await assert.rejects(humo({ url: 'https://uiizllxjrsstefjesmny.supabase.co', anon: 'x', fetch: sano }));
+});
