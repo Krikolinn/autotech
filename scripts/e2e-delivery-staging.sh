@@ -7,6 +7,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/e2e-comun.sh"
 e2e_leer_conexion
 if [[ "$(psql_staging -c "SELECT to_regclass('public.delivery_tarifas') IS NOT NULL")" == t ]]; then
   echo 'Delivery v2 ya aplicado; se omite migración.'
+elif [[ "${E2E_SIN_MIGRAR:-}" == 1 ]]; then
+  # El orquestador nunca aplica migraciones: requieren aprobación explícita.
+  echo 'ALTO: falta Delivery v2 en staging y este modo no aplica migraciones.' >&2; exit 2
 else
   bash scripts/aplicar-migracion-staging.sh supabase/migrations/20261124_delivery_comercial.sql
 fi

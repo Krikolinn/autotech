@@ -87,6 +87,41 @@ Privilegios mínimos:
   - Resend: según el volumen;
   - poner alertas de facturación en cada proveedor [CONFIGURAR].
 
+## 6-bis. E2E de staging automatizadas (orquestador)
+
+Objetivo: que Claude ejecute las E2E Marketplace y Delivery en **staging** sin ver credenciales.
+
+**Configuración única (en tu terminal, no en el chat):**
+
+```bash
+bash scripts/credenciales-staging.sh guardar
+```
+
+- Pide sin eco la conexión de staging (Session pooler) y la service role de staging; rechaza producción.
+- Las cifra con `systemd-creds --user` (clave del equipo + tu usuario) en `~/.config/autotech/credenciales/`
+  (directorio 700, archivos 600), con vigencia de 30 días. Nunca se escriben en claro ni entran en Git.
+- `estado` dice si siguen vigentes (sin mostrarlas); `borrar` las elimina. Al vencer, el orquestador se detiene con
+  `ALTO` y hay que repetir `guardar`.
+
+**Ejecución:** `bash scripts/staging-orquestador.sh` (Claude puede invocarlo sin aprobación: regla en
+`.claude/settings.json`).
+
+- Descifra en memoria; las credenciales llegan a `psql` por variables de libpq y a Node por entorno, nunca por argumentos.
+- Marketplace → Delivery (Delivery solo si Marketplace pasó). No aplica migraciones (`E2E_SIN_MIGRAR=1`).
+- Cada E2E limpia sus identidades temporales y apaga Delivery al salir, aunque falle o se interrumpa.
+- Verificación final de solo lectura: 8 contadores que deben ser 0 (Delivery encendido, cuentas E2E no desactivadas o no
+  bloqueadas, perfiles privilegiados, membresías, permisos internos, repartidores operativos, ofertas vigentes).
+- Informe saneado en `reportes/staging_e2e_<sello>.md` (fuera de Git, permisos 600): sin JWT, contraseñas, cadenas de
+  conexión, claves ni correos E2E. Veredicto APROBADA solo con ambas E2E en 0 y los 8 contadores en 0.
+
+**Controles de Claude Code** (`.claude/settings.json`): se niega `systemd-creds decrypt|cat`, `keyctl read|print|pipe`,
+leer o editar `~/.config/autotech/**` y ejecutar `credenciales-staging.sh guardar|borrar`.
+
+**Riesgo residual:** cualquier proceso con tu mismo usuario en este equipo puede descifrar las credenciales (es el
+alcance de `systemd-creds --user`). Las reglas de denegación son por prefijo de comando y no impiden toda forma
+indirecta; la garantía real es que los scripts no imprimen secretos y que la salida pasa por `sanear-salida.mjs`.
+Mitigación: vigencia de 30 días, solo credenciales de staging, y `borrar` al terminar una tanda de pruebas.
+
 ## 7. Lo que NO está cubierto todavía
 - Alertas automáticas (correo o mensajería) cuando `admin_salud_operativa` reporte alertas: requiere un cron y el canal
   de correo activo.

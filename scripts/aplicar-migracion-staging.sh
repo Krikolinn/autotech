@@ -19,7 +19,9 @@ case "$RUTA" in supabase/migrations/*.sql) ;; *) echo "ALTO: solo se aplican arc
 [ "$(grep -m1 -v '^--' "$RAIZ/$RUTA")" = "BEGIN;" ] && [ "$(tail -n1 "$RAIZ/$RUTA")" = "COMMIT;" ] \
   || { echo "ALTO: la migración debe empezar con BEGIN; y terminar con COMMIT;." >&2; exit 1; }
 
-psql_staging() { "$BIN/psql" "$STAGING_DB_URL" -X -q -v ON_ERROR_STOP=1 "$@"; }
+source "$RAIZ/scripts/pg-entorno.sh"
+pg_entorno_desde_url || { echo "ALTO: cadena de conexión inválida." >&2; exit 1; }
+psql_staging() { "$BIN/psql" -X -q -v ON_ERROR_STOP=1 "$@"; }
 # Segundo candado, sobre los datos: los negocios ficticios de staging.
 [ "$(psql_staging -Atc "SELECT count(*) FROM public.refaccionarias WHERE id IN (1,2) AND nombre_comercial LIKE 'DEMO · % Staging'")" = "2" ] \
   || { echo "ALTO: la base no tiene los negocios ficticios de staging." >&2; exit 1; }

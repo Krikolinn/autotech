@@ -16,8 +16,13 @@ export const exigir = (valor, motivo = 'comprobación') => { if (!valor) throw n
 
 export const psqlStaging = (env, args) => {
   exigir(env.STAGING_DB_URL?.includes(REF) && !env.STAGING_DB_URL.includes(PRODUCCION));
+  // La conexión viaja por variables de libpq, nunca como argumento visible en ps.
+  const u = new URL(env.STAGING_DB_URL);
+  const pg = { PGHOST: u.hostname, PGPORT: u.port || '5432', PGDATABASE: decodeURIComponent(u.pathname.slice(1)) || 'postgres',
+    PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password),
+    ...(u.searchParams.get('sslmode') ? { PGSSLMODE: u.searchParams.get('sslmode') } : {}) };
   return promisify(execFile)(`${env.PG_BIN || '/usr/lib/postgresql/18/bin'}/psql`,
-    ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-d', env.STAGING_DB_URL, ...args], { env: process.env });
+    ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', ...args], { env: { ...process.env, ...pg } });
 };
 // Limpieza privilegiada, acotada a identidades E2E, idempotente y con verificación de invariantes.
 export const limpiarStaging = async env => { await psqlStaging(env, ['-f', LIMPIEZA_SQL]); return true; };

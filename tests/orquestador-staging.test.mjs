@@ -1,0 +1,103 @@
+// Orquestador de staging sin red: credenciales reales de systemd-creds en un directorio temporal y un psql simulado
+// que, a propósito, imprime la cadena de conexión para comprobar que el informe y la salida la tachan.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, chmodSync, statSync, existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sanear } from '../scripts/sanear-salida.mjs';
+
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const hayCreds = (() => { try { execFileSync('systemd-creds', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+const URL_FALSA = 'postgresql://postgres.xoucakowjzuqaybawgoy:ClaveDePrueba123@staging.invalid:5432/postgres';
+const SR_FALSA = 'sb_secret_ClaveServicioDePrueba123';
+
+test('sanear tacha secretos del entorno y patrones genéricos', () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.firmafirmafirma';
+  const linea = `a ${URL_FALSA} b ClaveDePrueba123 c ${SR_FALSA} d ${jwt} e autotech-e2e-cliente-11111111-2222-4333-8444-555555555555@example.com`;
+  const s = sanear(linea, [URL_FALSA, 'ClaveDePrueba123', SR_FALSA]);
+  for (const x of ['ClaveDePrueba123', SR_FALSA, jwt, 'postgresql://', '@example.com']) assert.ok(!s.includes(x), x);
+  assert.equal(sanear('PASA 1: destino exclusivo'), 'PASA 1: destino exclusivo');
+});
+
+function preparar({ url = URL_FALSA, sr = SR_FALSA, sinCreds = false } = {}) {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'autotech-orq-'));
+  const dir = path.join(tmp, 'autotech', 'credenciales');
+  execFileSync('mkdir', ['-p', dir]);
+  if (!sinCreds) for (const [n, v] of [['staging_db_url', url], ['staging_service_role', sr]])
+    execFileSync('systemd-creds', ['encrypt', '--user', `--name=autotech_${n}`, '--not-after=+1h', '-', path.join(dir, `${n}.cred`)], { input: v });
+  // psql simulado: imprime la conexión recibida (debe tacharse) y responde lo mínimo a cada consulta.
+  const bin = path.join(tmp, 'bin'); execFileSync('mkdir', ['-p', bin]);
+  writeFileSync(path.join(bin, 'psql'), `#!/usr/bin/env bash
+echo "argumentos: $*" >> "$(dirname "$0")/registro"; echo "entorno: host=\${PGHOST:-} clave=\${PGPASSWORD:+definida}" >> "$(dirname "$0")/registro"
+args="$*"
+if [[ "$args" == *cuentas_no_desactivadas* ]]; then echo BEGIN; echo '{"delivery_habilitado": 0, "cuentas_no_desactivadas": 0, "cuentas_no_bloqueadas": 0, "perfiles_privilegiados": 0, "membresias_activas": 0, "permisos_internos_vigentes": 0, "repartidores_operativos": 0, "ofertas_vigentes": 0}'; echo COMMIT; exit 0; fi
+if [[ "$args" == *migraciones* ]]; then echo BEGIN; echo '{"delivery_habilitado": false}'; echo COMMIT; exit 0; fi
+if [[ "$args" == *e2e_limpieza.sql* || "$args" == *"habilitado=false"* ]]; then exit 0; fi
+echo f
+`);
+  chmodSync(path.join(bin, 'psql'), 0o755);
+  return { tmp, env: { ...process.env, XDG_CONFIG_HOME: tmp, PG_BIN: bin, STAGING_DB_URL: '', E2E_SERVICE_ROLE_KEY: '' } };
+}
+const informes = antes => readdirSync(path.join(RAIZ, 'reportes')).filter(f => !antes.includes(f));
+
+test('orquestador: preflight fallido detiene Delivery, verifica al final y no filtra credenciales', { skip: hayCreds ? false : 'sin systemd-creds' }, () => {
+  const { tmp, env } = preparar();
+  execFileSync('mkdir', ['-p', path.join(RAIZ, 'reportes')]);
+  const antes = readdirSync(path.join(RAIZ, 'reportes'));
+  try {
+    const r = spawnSync('bash', ['scripts/staging-orquestador.sh'], { cwd: RAIZ, env, encoding: 'utf8', timeout: 120000 });
+    const nuevos = informes(antes); assert.equal(nuevos.length, 1);
+    const archivo = path.join(RAIZ, 'reportes', nuevos[0]);
+    const informe = readFileSync(archivo, 'utf8'), salida = r.stdout + r.stderr;
+    assert.equal(r.status, 1);
+    assert.match(informe, /FALLA preflight/); assert.match(informe, /Omitida: la E2E Marketplace falló/);
+    assert.match(informe, /Verificación final/); assert.match(informe, /\*\*Veredicto: NO APROBADA\*\*/); assert.match(informe, /Delivery apagado: si/);
+    for (const x of ['ClaveDePrueba123', SR_FALSA, 'postgresql://']) { assert.ok(!informe.includes(x), x); assert.ok(!salida.includes(x), x); }
+    // La contraseña nunca viaja como argumento de psql (visible en ps): solo por entorno de libpq.
+    const registro = readFileSync(path.join(tmp, 'bin', 'registro'), 'utf8');
+    assert.ok(registro.includes('entorno: host=staging.invalid clave=definida'));
+    assert.ok(!registro.split('\n').filter(l => l.startsWith('argumentos:')).some(l => l.includes('ClaveDePrueba123') || l.includes('postgresql://')));
+    assert.equal(statSync(archivo).mode & 0o777, 0o600);
+    rmSync(archivo);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('orquestador: sin credenciales o con credencial de producción se detiene antes de cualquier conexión', { skip: hayCreds ? false : 'sin systemd-creds' }, () => {
+  for (const opts of [{ sinCreds: true }, { url: 'postgresql://postgres.uiizllxjrsstefjesmny:x@db.invalid/postgres' }]) {
+    const { tmp, env } = preparar(opts);
+    const antes = readdirSync(path.join(RAIZ, 'reportes'));
+    try {
+      const r = spawnSync('bash', ['scripts/staging-orquestador.sh'], { cwd: RAIZ, env, encoding: 'utf8', timeout: 60000 });
+      assert.equal(r.status, 2); assert.match(r.stderr, /ALTO/); assert.ok(!existsSync(path.join(tmp, 'bin', 'registro')), 'no debió invocar psql');
+      for (const f of informes(antes)) rmSync(path.join(RAIZ, 'reportes', f));
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+  }
+});
+
+test('credenciales-staging.sh rechaza producción sin guardar nada', { skip: hayCreds ? false : 'sin systemd-creds' }, () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'autotech-cred-'));
+  try {
+    const r = spawnSync('bash', ['scripts/credenciales-staging.sh', 'guardar'], { cwd: RAIZ, env: { ...process.env, XDG_CONFIG_HOME: tmp },
+      input: 'postgresql://postgres.uiizllxjrsstefjesmny:x@db/postgres\n', encoding: 'utf8' });
+    assert.equal(r.status, 2); assert.match(r.stderr, /producción/);
+    assert.deepEqual(readdirSync(path.join(tmp, 'autotech', 'credenciales')), []);
+    const ok = spawnSync('bash', ['scripts/credenciales-staging.sh', 'guardar'], { cwd: RAIZ, env: { ...process.env, XDG_CONFIG_HOME: tmp },
+      input: `${URL_FALSA}\n${SR_FALSA}\n`, encoding: 'utf8' });
+    assert.equal(ok.status, 0, ok.stderr); assert.ok(!(ok.stdout + ok.stderr).includes('ClaveDePrueba123'));
+    const est = spawnSync('bash', ['scripts/credenciales-staging.sh', 'estado'], { cwd: RAIZ, env: { ...process.env, XDG_CONFIG_HOME: tmp }, encoding: 'utf8' });
+    assert.match(est.stdout, /staging_db_url: vigente/); assert.ok(!est.stdout.includes('ClaveDePrueba123'));
+    // El archivo en disco está cifrado: no contiene la contraseña en claro.
+    assert.ok(!readFileSync(path.join(tmp, 'autotech', 'credenciales', 'staging_db_url.cred'), 'latin1').includes('ClaveDePrueba123'));
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('pg-entorno: contraseñas con comillas, @ y $ se exportan exactas sin pasar por argumentos', () => {
+  const clave = "a'b\"c@d$e%f";
+  const url = `postgresql://postgres.xoucakowjzuqaybawgoy:${encodeURIComponent(clave)}@aws-0.pooler.supabase.com:6543/postgres?sslmode=require`;
+  const r = spawnSync('bash', ['-c', 'source scripts/pg-entorno.sh; pg_entorno_desde_url; printf "%s|%s|%s|%s|%s|%s" "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$PGPASSWORD" "$PGSSLMODE"'],
+    { cwd: RAIZ, env: { ...process.env, STAGING_DB_URL: url }, encoding: 'utf8' });
+  assert.equal(r.stdout, `aws-0.pooler.supabase.com|6543|postgres|postgres.xoucakowjzuqaybawgoy|${clave}|require`);
+});

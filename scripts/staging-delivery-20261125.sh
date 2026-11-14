@@ -4,7 +4,7 @@
 # Se detiene en el primer fallo. Delivery permanece APAGADO durante todo el proceso. La E2E se ejecuta aparte.
 set +x
 set -euo pipefail
-trap 'unset STAGING_DB_URL' EXIT
+trap 'pg_entorno_limpiar; unset STAGING_DB_URL' EXIT
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$RAIZ"
 BIN="${PG_BIN:-/usr/lib/postgresql/18/bin}"
@@ -16,7 +16,9 @@ case "$STAGING_DB_URL" in
   *xoucakowjzuqaybawgoy*) ;;
   *) echo 'ALTO: la conexión no identifica staging.' >&2; exit 2 ;;
 esac
-psql_staging() { "$BIN/psql" "$STAGING_DB_URL" -X -qAt -v ON_ERROR_STOP=1 "$@"; }
+source "$RAIZ/scripts/pg-entorno.sh"
+pg_entorno_desde_url || { echo 'ALTO: cadena de conexión inválida.' >&2; exit 2; }
+psql_staging() { "$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 "$@"; }
 
 echo '== 1. Preflight (solo lectura)'
 psql_staging <<'SQL'
@@ -37,14 +39,14 @@ umask 077
 SELLO="$(date -u +%Y%m%dT%H%M%SZ)"
 # Nunca sobrescribe un respaldo previo: el primero conserva el estado anterior real.
 if compgen -G "respaldos/staging_pre_20261125_${SELLO}_*" >/dev/null; then echo "ALTO: ya existe un respaldo con ese sello." >&2; exit 1; fi
-"$BIN/pg_dump" "$STAGING_DB_URL" --no-owner --no-privileges --schema-only \
+"$BIN/pg_dump" --no-owner --no-privileges --schema-only \
   -t 'public.repartidor*' -t public.ofertas_entrega -t public.entregas -t 'public.delivery_*' \
   -f "respaldos/staging_pre_20261125_${SELLO}_esquema.sql"
 psql_staging -c "SELECT jsonb_build_object('delivery_apto',pg_get_functiondef('privado.delivery_apto(uuid)'::regprocedure),
   'privilegios',(SELECT jsonb_object_agg(r||':'||t,has_table_privilege(r,'public.'||t,'SELECT,INSERT,UPDATE,DELETE'))
    FROM unnest(ARRAY['anon','authenticated','service_role']) r, unnest(ARRAY['repartidores','ofertas_entrega','entregas','delivery_tarifas','delivery_liquidaciones']) t))" \
   > "respaldos/staging_pre_20261125_${SELLO}_funciones.json"
-"$BIN/pg_dump" "$STAGING_DB_URL" --no-owner --no-privileges --data-only \
+"$BIN/pg_dump" --no-owner --no-privileges --data-only \
   -t public.repartidores -t public.repartidor_negocios -t public.ofertas_entrega -t public.entregas \
   -t public.cuentas_estado -t public.operadores_internos -t public.personal_refaccionaria \
   -f "respaldos/staging_pre_20261125_${SELLO}_datos.sql"

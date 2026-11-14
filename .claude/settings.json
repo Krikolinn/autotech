@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bash scripts/staging-orquestador.sh)",
+      "Bash(bash scripts/credenciales-staging.sh estado)"
+    ],
+    "deny": [
+      "Bash(systemd-creds decrypt *)",
+      "Bash(systemd-creds cat *)",
+      "Bash(keyctl read *)",
+      "Bash(keyctl print *)",
+      "Bash(keyctl pipe *)",
+      "Bash(bash scripts/credenciales-staging.sh guardar*)",
+      "Bash(bash scripts/credenciales-staging.sh borrar*)",
+      "Read(~/.config/autotech/**)",
+      "Edit(~/.config/autotech/**)"
+    ]
+  }
+}
