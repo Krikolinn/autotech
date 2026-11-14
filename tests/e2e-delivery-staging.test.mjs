@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ejecutar } from '../scripts/e2e-delivery-staging.mjs';
 const env = { E2E_SUPABASE_ANON_KEY: 'sb_publishable_secreto', E2E_SERVICE_ROLE_KEY: 'sb_secret_servicio' };
-function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false, falloPreparacion = false, falloLimpieza = false, senal, pagoV1 = false, aceptaDoble = false, errorAsignacion = false, revisorLeeStorage = false, documentoAjeno = false, suspensionIneficaz = false } = {}) {
+function simular({ permitir, error = false, existente = false, doble = false, storage200 = false, permisosExtra = false, errorStorage = false, falloPreparacion = false, falloLimpieza = false, senal, pagoV1 = false, aceptaDoble = false, errorAsignacion = false, revisorLeeStorage = false, documentoAjeno = false, suspensionIneficaz = false, revocacionIneficaz = false } = {}) {
   const llamadas = []; let aprobado = false, activo = existente, asignada = false, terminada = false, ubicacion = false;
   let recogida = false, disponible = false, liquidacion, suspendido = false;
-  let documentoTam = 0;
+  let documentoTam = 0, clienteRevocado = false;
   let vehiculos = existente ? [{ tipo: 'moto', activo: true }] : [];
   let documentos = existente ? ['identificacion', 'licencia'].map((tipo, i) => ({ id: i + 1, tipo, vence_en: '2099-01-01' })) : [];
   const fetch = async (url, opts) => {
@@ -27,7 +27,8 @@ function simular({ permitir, error = false, existente = false, doble = false, st
     }
     if (senal && ruta === 'admin_otorgar_permiso_interno') senal.emit('SIGINT');
     if (error) return res({ code: 'token-secreto', message: 'password-secreto 654321 25.686614 -100.316113 8100000000' }, 403);
-    if (ruta === 'logout') { assert.equal(opts.headers.apikey, env.E2E_SUPABASE_ANON_KEY); assert.match(url, /scope=global$/); return res(null, 204); }
+    if (ruta === 'logout') { assert.equal(opts.headers.apikey, env.E2E_SUPABASE_ANON_KEY); assert.match(url, /scope=global$/); if (rol === 'cliente' && !revocacionIneficaz) clienteRevocado = true; return { ok: true, status: 204, json: async () => null }; }
+    if (clienteRevocado && rol === 'cliente') return res({ code: '42501' }, 403);
     if (new URL(url).pathname === '/functions/v1/documento-repartidor') {
       llamadas.at(-1).funcion = true;
       assert.equal(opts.headers.apikey, env.E2E_SUPABASE_ANON_KEY); assert.equal(b.motivo, 'revision_documental');
@@ -35,6 +36,7 @@ function simular({ permitir, error = false, existente = false, doble = false, st
       const cuerpo = Buffer.from('%PDF-1.4 contenido-secreto'.padEnd(documentoTam, ' '));
       return { ok: true, status: 200, headers: new Headers({ 'cache-control': 'no-store, private, max-age=0' }), arrayBuffer: async () => cuerpo.buffer.slice(cuerpo.byteOffset, cuerpo.byteOffset + cuerpo.length) };
     }
+    if (ruta === 'pedidos') return res([{ id: 8 }]);
     if (ruta === 'delivery_documentos_accesos') return res(rol === 'operador' ? [{ actor: 'operador', motivo: 'revision_documental' }] : []);
     if (ruta === 'admin_suspender_cuenta') { assert.equal(rol, 'admin'); assert.equal(b.p_usuario, 'repartidor'); suspendido = !suspensionIneficaz; return res(null); }
     if (suspendido && rol === 'repartidor') return res({ code: '42501' }, 403);
@@ -158,7 +160,7 @@ function comprobarLimpieza(r) {
   }
   // Toda sesión abierta se cierra globalmente antes del bloqueo; la limpieza SQL corre una vez, aun sin identidades.
   const sesiones = r.llamadas.filter(c => c.ruta === 'token').length;
-  assert.equal(r.llamadas.filter(c => c.ruta === 'logout').length, sesiones);
+  assert.equal(new Set(r.llamadas.filter(c => c.ruta === 'logout').map(c => c.rol)).size, sesiones);
   assert.equal(r.limpiezasBD, 1);
   assert.ok(!r.llamadas.some(c => c.metodo === 'PATCH'));
 }
@@ -184,7 +186,7 @@ test('fallos de limpieza se informan y no impiden bloquear las cuentas restantes
   const r = await correr({ falloLimpieza: true });
   assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA limpieza: base de datos/); assert.doesNotMatch(r.texto, /LIMPIEZA OK|secreto/);
   assert.equal(r.llamadas.filter(c => c.metodo === 'PUT').length, 6);
-  assert.equal(r.llamadas.filter(c => c.ruta === 'logout').length, 6);
+  assert.equal(new Set(r.llamadas.filter(c => c.ruta === 'logout').map(c => c.rol)).size, 6);
 });
 test('paso 6: el pago se valida con la tarifa del negocio, no con la regla de v1', async () => {
   const bien = await correr({});
@@ -236,4 +238,9 @@ test('fase 3: el revisor no lee Storage con su JWT y usa la función auditada; o
 test('fase 3: una suspensión que no invalida el token previo hace fallar la verificación 10', async () => {
   const r = await correr({ suspensionIneficaz: true });
   assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA 10: limpieza segura y suspensión efectiva/);
+});
+test('revocación: un token previo al cierre de sesión global deja de servir en REST y documentos', async () => {
+  const r = await correr({ revocacionIneficaz: true });
+  assert.equal(r.codigo, 1); assert.match(r.texto, /FALLA 10: .* — token previo rechazado tras cerrar sesión/);
+  const ok = await correr({}); assert.equal(ok.codigo, 0);
 });

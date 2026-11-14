@@ -339,6 +339,13 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
         rechazadoStorage(await objeto('repartidor', `authenticated/repartidor-documentos/${documentos[0].archivo_ruta}`));
         rechazadoStorage(await objeto('repartidor', `repartidor-documentos/${usuario}/identificacion-${randomUUID()}.pdf`, 'POST', archivo, true));
         exigir((await documento('operador', documentos[0].id)).ok, 'el revisor conserva el acceso auditado');
+        // Revocación de sesión sin suspender: tras cerrar sesión en todos los dispositivos, el token previo no sirve.
+        exigir((await pedir('cliente', 'pedidos?select=id')).ok, 'cliente opera antes de cerrar sesión');
+        const salir = await fetch(`${url.origin}/auth/v1/logout?scope=global`, { method: 'POST', signal: AbortSignal.timeout(30000),
+          headers: { apikey: env.E2E_SUPABASE_ANON_KEY, Authorization: `Bearer ${sesiones.cliente.access_token}` } });
+        exigir(salir.ok, 'cierre de sesión global');
+        exigir(!(await pedir('cliente', 'pedidos?select=id')).ok, 'token previo rechazado tras cerrar sesión');
+        exigir(!(await documento('cliente', documentos[0].id)).ok, 'documento rechazado con token revocado');
       }],
     ];
     for (const [i, [titulo, fn]] of pasos.entries()) {
