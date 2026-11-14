@@ -15,9 +15,35 @@ const CURSOR = `if(!window.__cur){const c=document.createElement('div');c.style.
   window.__onda=(x,y)=>{const o=document.createElement('div');o.style.cssText='position:fixed;z-index:2147483646;pointer-events:none;left:'+(x-28)+'px;top:'+(y-28)+'px;width:56px;height:56px;border-radius:50%;border:4px solid #fb923c;background:rgba(251,146,60,.25);transition:transform .6s ease-out,opacity .6s ease-out';
     document.documentElement.appendChild(o);requestAnimationFrame(()=>{o.style.transform='scale(1.8)';o.style.opacity='0';});setTimeout(()=>o.remove(),700);};}`;
 
+// Capa local de demostración (solo en la grabación): fotos ilustrativas con licencia libre (Wikimedia Commons) en las
+// tarjetas que muestran «Sin foto»/«Sin imagen», rotuladas «Imagen ilustrativa». No modifica el inventario de staging.
+const FOTOS = [
+  { re: 'balata', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Brake_pad.jpg/960px-Brake_pad.jpg', pos: '50% 50%', org: '83% 30%', esc: 2.2 },
+  { re: 'disco', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Disk_brake_dsc03682.jpg/960px-Disk_brake_dsc03682.jpg', pos: '50% 50%', esc: 1 },
+  { re: 'amortiguador', url: 'https://upload.wikimedia.org/wikipedia/commons/3/31/Shock_absorber.png', pos: '50% 50%', esc: 1 },
+  { re: 'bater', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/07/Starterbatterie_Blei-Calcium.jpg/960px-Starterbatterie_Blei-Calcium.jpg', pos: '50% 50%', esc: 1 },
+  { re: 'afinaci', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Spark_plugs_old_and_replacement_7058.JPG/960px-Spark_plugs_old_and_replacement_7058.JPG', pos: '50% 50%', esc: 1 },
+];
+export const CAPA_FOTOS = `if(!window.__fotos){window.__fotos=1;const F=${JSON.stringify(FOTOS)};
+  const pasar=()=>{for(const s of document.querySelectorAll('span,div,td')){const t=(s.innerText||'').trim();
+    if((t!=='Sin foto'&&t!=='Sin imagen')||s.dataset.demo||s.childElementCount>2||!s.getClientRects().length)continue;
+    let f=null;for(let a=s.parentElement,n=0;a&&n<7&&!f;a=a.parentElement,n++){const tx=a.innerText||'';f=F.find(x=>new RegExp(x.re,'i').test(tx));if(f&&!/DEMO/.test(tx))f=null;}if(!f)continue;
+    const r=s.getBoundingClientRect(),chica=r.width<140;const b=document.createElement('div');b.dataset.demo=1;
+    b.style.cssText='position:relative;overflow:hidden;background:#fff;border-radius:inherit;width:'+(chica?r.width+'px':'100%')+';height:'+(chica?r.height+'px':'100%')+';min-height:'+(chica?0:180)+'px';
+    b.innerHTML='<img src="'+f.url+'" style="width:100%;height:100%;object-fit:cover;object-position:'+f.pos+';transform:scale('+f.esc+');transform-origin:'+(f.org||f.pos)+'"><span style="position:absolute;left:'+(chica?3:8)+'px;bottom:'+(chica?3:8)+'px;font:600 '+(chica?8:11)+'px Inter,sans-serif;color:#fff;background:rgba(0,0,0,.65);padding:1px 6px;border-radius:5px">'+(chica?'Ilustrativa':'Imagen ilustrativa')+'</span>';
+    s.replaceWith(b);}};pasar();setInterval(pasar,120);}`;
+// Mapa base real para la grabación: la configuración de staging no tiene clave de MapTiler y la app muestra su vista
+// esquemática. Se toma la instancia de Leaflet de la app y se agregan teselas de OpenStreetMap (estilo oscuro por CSS) con atribución.
+export const CAPA_MAPA = `if(!window.__mapaDemo&&window.L){window.__mapaDemo=1;const o=L.map;L.map=function(...a){const m=o.apply(this,a);window.__mapa=m;return m;};}`;
+export const ACTIVAR_MAPA = `const m=window.__mapa;if(!m)return false;
+  m.addLayer(L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'teselas-demo',attribution:'&copy; colaboradores de OpenStreetMap · capa de demostración'}));
+  const st=document.createElement('style');st.textContent='.teselas-demo{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.95)}';document.head.appendChild(st);
+  document.getElementById('ecosystem-map')?.classList.remove('ecosystem-map--sin-base');const e=document.getElementById('ecosystem-map-estado');if(e)e.classList.add('hidden');
+  m.invalidateSize();const pts=[];m.eachLayer(l=>{if(l.getLatLng)pts.push(l.getLatLng());});if(pts.length)m.fitBounds(L.latLngBounds(pts).pad(0.35));return pts.length;`;
+
 /** Lleva el cursor al elemento (expresión JS que lo devuelve), muestra la onda y hace clic real. */
 async function clic(pag, buscar, { pausa = 900, sinClic = false } = {}) {
-  await pag.evaluar(`${CURSOR}; return true;`);
+  await pag.evaluar(`${CURSOR}; ${CAPA_FOTOS}; ${CAPA_MAPA}; return true;`);
   const ok = await pag.evaluar(`const e=(${buscar}); if(!e) return false; e.scrollIntoView({block:'center',behavior:'smooth'}); return true;`);
   if (!ok) throw new Error(`no se encontró: ${buscar.slice(0, 80)}`);
   await pag.esperar(650);
@@ -88,7 +114,12 @@ async function cliente(pag) {
   await pag.esperar(800);
   await clic(pag, `document.getElementById('nav-link-auxilio')`, { pausa: 3500 });
   await desplazar(pag, null, 350); await pag.esperar(3000);
-  await clic(pag, `document.getElementById('btn-nav-mapa') || document.getElementById('hero-badge-red')`, { pausa: 6000 });
+  await clic(pag, `document.getElementById('btn-nav-mapa') || document.getElementById('hero-badge-red')`, { pausa: 1500 });
+  const puntos = await pag.evaluar(ACTIVAR_MAPA);
+  pag.registrar('video · mapa con calles (capa de demostración)', puntos ? 'PASA' : 'FALLA', `${puntos} marcadores`);
+  await pag.esperar(3500);
+  await clic(pag, `document.querySelector('.leaflet-control-zoom-in')`, { pausa: 2000 });
+  await clic(pag, `[...document.querySelectorAll('.leaflet-marker-icon, path.leaflet-interactive')].find(m=>{const r=m.getBoundingClientRect(); return r.width&&r.top>150&&r.top<800;})`, { pausa: 3500 });
 }
 
 async function tienda(pag) {
