@@ -50,3 +50,27 @@ transversal: restaura la función de pre-request y las políticas previas desde 
 Se aplican después de 20261128, en orden, tras la E2E 10/10. Antes de cada una: `tests/cadena-reversion.test.mjs` en
 verde localmente. Después de 20261130, repetir la E2E de Delivery: reemplaza `negocio_solicitar_repartidor` (agrega
 restricciones de asignación). Después de 20261202, comprobar `admin_salud_operativa()` con una cuenta supervisora.
+
+## 7. Bitácora de ejecución en staging
+### 2026-11-13 · Compuerta 20261125 (autorizada) — APROBADA
+- Respaldo `respaldos/staging_pre_20261125_20261113T234538Z.dump` (sha256 `55e2885ed2a77ef7…`, archivo `.sha256`
+  local). Restaurado en local: 82 tablas y 191 filas iguales a staging, igual que `auth` y `storage`. El único error
+  de `pg_restore` es el índice trigram que requiere `pg_trgm`: con la extensión presente hay 0 errores.
+- Limpieza E2E (`e2e_limpieza.sql`, md5 `b3e0e576c764`):
+  - 10 cambios (8 cuentas desactivadas, 1 vínculo revocado, 1 repartidor suspendido) y 0 fallos;
+  - huella de las cuentas reales idéntica antes y después.
+- Ensayo de 20261125 terminado en `ENSAYO_OK`; se comprobó que no persistió nada.
+- Aplicada `20261125` (md5 `9345aca064ea`), registrada como `20261114000405_delivery_correcciones_20261125`.
+- Verificación posterior:
+  - `delivery_apto` nueva, definer, con `search_path` vacío y sin EXECUTE para anon, authenticated ni service_role;
+  - respaldo de la definición previa guardado;
+  - service_role sin privilegios en las 9 tablas de Delivery;
+  - authenticated sin escritura; anon solo lee `delivery_tarifas`;
+  - RLS en las 9 tablas, con 10 políticas;
+  - 0 repartidores aptos o disponibles;
+  - pre-request intacto;
+  - Auth (13 usuarios, 9 sesiones, 33 refresh) y Storage (2 objetos, bucket privado) sin cambios.
+- **Delivery: apagado.**
+- Security Advisors: único hallazgo nuevo, INFO `rls_enabled_no_policy` en `privado.delivery_correcciones_respaldo`
+  (intencional: sin acceso por API). Advertencias previas sin cambio: RPC definer ejecutables por diseño y
+  `auth_leaked_password_protection` desactivada (ajuste del panel de Auth; requiere autorización).
