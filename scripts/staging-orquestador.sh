@@ -4,6 +4,8 @@
 #   bash scripts/staging-orquestador.sh respaldo <etiqueta>   # solo respaldo verificado (respaldo-staging.sh), sin E2E
 #   bash scripts/staging-orquestador.sh ensayo <archivo>      # ensayo transaccional que nunca confirma (validar-ensayo.mjs)
 #   bash scripts/staging-orquestador.sh aplicar <migración>   # UNA migración versionada + su registro en el historial
+#   bash scripts/staging-orquestador.sh cuentas-navegador crear|estado|mostrar|limpiar   # AT-QA-2 (mostrar: solo terminal)
+#   bash scripts/staging-orquestador.sh qa-navegador crear|ejecutar [papel…]|estado|limpiar  # AT-QA-2 automática
 #   bash scripts/staging-orquestador.sh verificar             # sin E2E: humo anónimo + verificación final + Auth legible
 # - Credenciales: se descifran en memoria desde systemd-creds (configuración única: credenciales-staging.sh guardar).
 #   Llegan a los procesos por entorno, nunca por argumentos, y nunca se escriben sin cifrar.
@@ -26,6 +28,25 @@ REPORTE="reportes/staging_${MODO}_${SELLO}.md"
 [[ -e "$REPORTE" ]] && { echo 'ALTO: ya existe un informe con ese sello.' >&2; exit 1; }
 trap 'pg_entorno_limpiar; unset STAGING_DB_URL E2E_SERVICE_ROLE_KEY' EXIT
 escribir() { printf '%s\n' "$*" >> "$REPORTE"; }
+
+# AT-QA-2 · ejecutar: sin credenciales de base de datos ni service_role en el entorno. Empaqueta el frontend de staging,
+# lo sirve solo en 127.0.0.1 y lanza el ejecutor, que descifra las cuentas temporales en su propio proceso.
+if [[ "${1:-}" == qa-navegador && "${2:-}" == ejecutar ]]; then
+  [[ -f "$DIR/navegador_cuentas.cred" ]] || { echo 'No hay cuentas temporales vigentes; ejecuta «qa-navegador crear».' >&2; exit 2; }
+  AUTOTECH_SUPABASE_URL=https://xoucakowjzuqaybawgoy.supabase.co \
+  AUTOTECH_SUPABASE_ANON_KEY="$(grep -oP 'E2E_SUPABASE_ANON_KEY:-\K[^"}]+' scripts/e2e-comun.sh)" \
+    node scripts/empaquetar.mjs --entorno staging > /dev/null || { echo 'ALTO: no se pudo empaquetar el frontend de staging.' >&2; exit 2; }
+  if grep -rqF uiizllxjrsstefjesmny dist-staging; then echo 'ALTO: el paquete de staging menciona producción.' >&2; exit 2; fi
+  PUERTO=$((5600 + RANDOM % 300))
+  python3 -m http.server "$PUERTO" --bind 127.0.0.1 --directory dist-staging > /dev/null 2>&1 &
+  SERVIDOR=$!
+  trap 'kill "$SERVIDOR" 2>/dev/null; pg_entorno_limpiar' EXIT
+  for _ in $(seq 25); do curl -fs -o /dev/null "http://127.0.0.1:$PUERTO/" 2>/dev/null && break; sleep 0.2; done
+  shift 2
+  env -u STAGING_DB_URL -u E2E_SERVICE_ROLE_KEY QA_FRONTEND="http://127.0.0.1:$PUERTO" \
+    node scripts/qa-navegador/ejecutor.mjs "$@" < /dev/null 2>&1 | node scripts/sanear-salida.mjs
+  exit "${PIPESTATUS[0]}"
+fi
 
 descifrar() { systemd-creds decrypt --user --name="autotech_$1" "$DIR/$1.cred" - 2>/dev/null; }
 if ! STAGING_DB_URL="$(descifrar staging_db_url)" || ! E2E_SERVICE_ROLE_KEY="$(descifrar staging_service_role)" \
@@ -74,6 +95,32 @@ if [[ "${1:-}" == aplicar ]]; then
   [[ "$REG" == "$VERSION $(md5sum "$MIG" | cut -d' ' -f1)" ]] || { echo "FALLA: el registro del historial no coincide con el archivo." >&2; exit 1; }
   echo "OK: ${VERSION}_${NOMBRE} aplicada y registrada (md5 del historial = md5 del archivo)."
   exit 0
+fi
+# qa-navegador crear|estado|limpiar reutiliza cuentas-navegador (mismas cuentas, misma limpieza).
+if [[ "${1:-}" == qa-navegador ]]; then
+  case "${2:-}" in crear|estado|limpiar) set -- cuentas-navegador "$2" ;; *) echo 'Uso: qa-navegador crear|ejecutar [papel…]|estado|limpiar' >&2; exit 2 ;; esac
+fi
+if [[ "${1:-}" == cuentas-navegador ]]; then
+  CRED_NAV="$DIR/navegador_cuentas.cred"
+  case "${2:-}" in
+    mostrar)
+      # Las contraseñas temporales solo se muestran a una persona en su terminal; nunca a un proceso o un log.
+      [[ -t 0 && -t 1 ]] || { echo 'ALTO: «mostrar» solo funciona en tu terminal interactiva.' >&2; exit 2; }
+      [[ -f "$CRED_NAV" ]] || { echo 'No hay cuentas vigentes; ejecuta «cuentas-navegador crear».' >&2; exit 2; }
+      systemd-creds decrypt --user --name=autotech_navegador_cuentas "$CRED_NAV" - 2>/dev/null \
+        | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const c of JSON.parse(s))console.log(`${c.papel.padEnd(10)} ${c.correo}\n           ${c.contrasena}`)})' \
+        || { echo 'ALTO: credencial vencida o ilegible; ejecuta «limpiar» y «crear».' >&2; exit 2; }
+      exit 0 ;;
+    crear|limpiar)
+      E2E_SUPABASE_ANON_KEY="$(grep -oP 'E2E_SUPABASE_ANON_KEY:-\K[^"}]+' scripts/e2e-comun.sh)" \
+        node scripts/cuentas-navegador-staging.mjs "$2" 2>&1 | node scripts/sanear-salida.mjs
+      exit "${PIPESTATUS[0]}" ;;
+    estado)
+      "$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY; SELECT 'identidades temporales con acceso: '||count(*) FROM auth.users u WHERE email ~ '^autotech-e2e-' AND (banned_until IS NULL OR banned_until<=now()) AND NOT EXISTS(SELECT 1 FROM public.cuentas_estado c WHERE c.usuario_id=u.id AND c.estado IN ('desactivada','anonimizada')); COMMIT;" | grep -v -E '^(BEGIN|COMMIT)$'
+      [[ -f "$CRED_NAV" ]] && echo 'credencial de cuentas de navegador: presente' || echo 'credencial de cuentas de navegador: ausente'
+      exit 0 ;;
+    *) echo 'Uso: cuentas-navegador crear|estado|mostrar|limpiar' >&2; exit 2 ;;
+  esac
 fi
 psql_lectura() { "$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY; $1; COMMIT;" 2>&1 | node scripts/sanear-salida.mjs; }
 

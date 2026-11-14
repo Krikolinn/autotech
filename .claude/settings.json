@@ -12,6 +12,7 @@
       "Bash(keyctl pipe *)",
       "Bash(bash scripts/credenciales-staging.sh guardar*)",
       "Bash(bash scripts/credenciales-staging.sh borrar*)",
+      "Bash(bash scripts/staging-orquestador.sh cuentas-navegador mostrar*)",
       "Read(~/.config/autotech/**)",
       "Edit(~/.config/autotech/**)"
     ]

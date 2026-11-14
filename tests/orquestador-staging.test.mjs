@@ -143,3 +143,62 @@ test('validar-ensayo: solo una transacción que nunca se confirma, dentro de sup
   assert.equal(rutaPermitida('supabase/staging/ensayos/../../migrations/x.sql'), null);
   assert.ok(rutaPermitida('supabase/staging/ensayos/ensayo_20261129.sql'));
 });
+
+test('cuentas-navegador: «mostrar» nunca imprime credenciales fuera de una terminal interactiva', { skip: hayCreds ? false : 'sin systemd-creds' }, () => {
+  const { tmp, env } = preparar();
+  try {
+    execFileSync('systemd-creds', ['encrypt', '--user', '--name=autotech_navegador_cuentas', '--not-after=+1h', '-',
+      path.join(tmp, 'autotech', 'credenciales', 'navegador_cuentas.cred')], { input: '[{"papel":"cliente","correo":"x","contrasena":"SecretoNavegador123"}]' });
+    const r = spawnSync('bash', ['scripts/staging-orquestador.sh', 'cuentas-navegador', 'mostrar'], { cwd: RAIZ, env, encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 2); assert.match(r.stderr, /solo funciona en tu terminal/);
+    assert.ok(!(r.stdout + r.stderr).includes('SecretoNavegador123'));
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('cuentas-navegador: crear arma 3 papeles con permisos mínimos, sin permisos internos, cifra y nunca imprime contraseñas', async () => {
+  const { crear, PAPELES } = await import('../scripts/cuentas-navegador-staging.mjs');
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'autotech-nav-'));
+  const llamadas = []; let n = 0, cifrado = null; const lineas = [];
+  const fetch = async (url, op) => {
+    const cuerpo = op.body ? JSON.parse(op.body) : null; llamadas.push({ ruta: new URL(url).pathname, cuerpo });
+    const datos = new URL(url).pathname === '/auth/v1/admin/users' ? { id: `00000000-0000-4000-8000-00000000000${++n}` } : {};
+    return { ok: true, status: 200, json: async () => datos };
+  };
+  const env = { HOME: tmp, XDG_CONFIG_HOME: tmp, E2E_SUPABASE_URL: 'https://xoucakowjzuqaybawgoy.supabase.co',
+    E2E_SUPABASE_ANON_KEY: 'sb_publishable_prueba', E2E_SERVICE_ROLE_KEY: 'sb_secret_prueba', STAGING_DB_URL: 'postgresql://x.xoucakowjzuqaybawgoy:y@h/db' };
+  try {
+    assert.equal(await crear({ env, fetch, salida: (l) => lineas.push(l), cifrar: (destino, texto) => { cifrado = { destino, texto }; execFileSync('mkdir', ['-p', path.dirname(destino)]); writeFileSync(destino, 'x'); } }), 0);
+    const cuentas = JSON.parse(cifrado.texto);
+    assert.deepEqual(cuentas.map((c) => c.papel), PAPELES.map((p) => p.rol));
+    assert.ok(cuentas.every((c) => /^autotech-e2e-(cliente|tienda|prestador)-[0-9a-f-]{36}@example\.com$/.test(c.correo) && c.contrasena.length >= 40));
+    for (const c of cuentas) assert.ok(!lineas.join('\n').includes(c.contrasena), 'la contraseña no se imprime');
+    const ids = Object.fromEntries(cuentas.map((c, i) => [c.papel, `00000000-0000-4000-8000-00000000000${i + 1}`]));
+    const pr = llamadas.filter((l) => l.ruta === '/rest/v1/personal_refaccionaria');
+    const pe = llamadas.filter((l) => l.ruta === '/rest/v1/personal_establecimiento');
+    const op = llamadas.filter((l) => l.ruta === '/rest/v1/operadores_internos');
+    assert.deepEqual(pr.map((l) => [l.cuerpo.usuario_id, l.cuerpo.refaccionaria_id]), [[ids.tienda, 1]]);
+    assert.deepEqual(pe.map((l) => [l.cuerpo.usuario_id, l.cuerpo.establecimiento_id]), [[ids.prestador, 1]]);
+    // Nunca registra permisos internos: atribuiría el otorgamiento a quien no lo hizo.
+    assert.deepEqual(op, []);
+    assert.ok(llamadas.some((l) => l.ruta === '/rest/v1/auditoria_administrativa' && l.cuerpo.accion === 'qa_navegador_preparacion'));
+    const perfiles = llamadas.filter((l) => l.ruta === '/rest/v1/profiles').map((l) => l.cuerpo.rol);
+    assert.ok(!perfiles.includes('superadmin'), 'ninguna identidad es superadmin');
+    // Segunda vez con la credencial aún presente: se niega a duplicar.
+    assert.equal(await crear({ env, fetch, salida: () => {}, cifrar: () => {} }), 2);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('cuentas-navegador: limpiar revoca sesiones, aplica e2e_limpieza y borra la credencial', async () => {
+  const { limpiar } = await import('../scripts/cuentas-navegador-staging.mjs');
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'autotech-nav-'));
+  const bin = path.join(tmp, 'bin'); execFileSync('mkdir', ['-p', bin, path.join(tmp, 'autotech', 'credenciales')]);
+  writeFileSync(path.join(bin, 'psql'), '#!/usr/bin/env bash\necho "$*" >> "$(dirname "$0")/registro"\n'); chmodSync(path.join(bin, 'psql'), 0o755);
+  const cred = path.join(tmp, 'autotech', 'credenciales', 'navegador_cuentas.cred'); writeFileSync(cred, 'x');
+  try {
+    const env = { HOME: tmp, XDG_CONFIG_HOME: tmp, PG_BIN: bin, STAGING_DB_URL: 'postgresql://x.xoucakowjzuqaybawgoy:y@h/db' };
+    assert.equal(await limpiar({ env, salida: () => {} }), 0);
+    const registro = readFileSync(path.join(bin, 'registro'), 'utf8');
+    assert.match(registro, /privado\.bloquear_acceso/); assert.match(registro, /e2e_limpieza\.sql/);
+    assert.ok(!existsSync(cred));
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
