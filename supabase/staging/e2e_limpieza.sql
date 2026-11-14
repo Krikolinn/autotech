@@ -1,5 +1,5 @@
--- Limpieza idempotente de las identidades temporales de la E2E de Delivery. SOLO STAGING.
--- Alcance: cuentas autotech-e2e-<papel>-<uuid>@example.com (las crea scripts/e2e-delivery-staging.mjs).
+-- Limpieza idempotente de las identidades temporales de las E2E (marketplace y Delivery). SOLO STAGING.
+-- Alcance: cuentas autotech-e2e-<papel>-<uuid>@example.com (las crean scripts/e2e-comun.mjs para ambas E2E).
 -- Reintentable: cada paso cambia únicamente lo que aún incumple su invariante; no borra cuentas, pedidos,
 -- entregas, liquidaciones ni auditoría. La historia queda auditable pero nunca operativa.
 -- Uso: psql "$STAGING_DB_URL" -X -qAt -v ON_ERROR_STOP=1 -f supabase/staging/e2e_limpieza.sql
@@ -10,7 +10,7 @@ DO $$ BEGIN
  END IF;
 END $$;
 CREATE TEMP TABLE e2e_ids ON COMMIT DROP AS SELECT id FROM auth.users
- WHERE email ~ '^autotech-e2e-(cliente|tienda|tienda2|repartidor|admin|operador)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.com$';
+ WHERE email ~ '^autotech-e2e-(cliente|tienda|tienda2|repartidor|admin|operador|prestador)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.com$';
 DO $$ DECLARE n int; cambios int:=0; fallos text[]:='{}'; BEGIN
  UPDATE privado.ajustes_delivery SET habilitado=false WHERE habilitado;
  -- Primero se cierra el acceso: PostgREST rechaza (pre-request) cualquier JWT aún vigente de una cuenta desactivada.
@@ -54,7 +54,7 @@ END $$;
 COMMIT;
 -- Verificación de invariantes (solo conteos; sin datos personales). Falla con código distinto de 0 si algo no cumple.
 DO $$ DECLARE v jsonb; BEGIN
- WITH ids AS (SELECT id FROM auth.users WHERE email ~ '^autotech-e2e-(cliente|tienda|tienda2|repartidor|admin|operador)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.com$')
+ WITH ids AS (SELECT id FROM auth.users WHERE email ~ '^autotech-e2e-(cliente|tienda|tienda2|repartidor|admin|operador|prestador)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.com$')
  SELECT jsonb_build_object(
   'delivery_habilitado',(SELECT count(*) FROM privado.ajustes_delivery WHERE habilitado),
   'perfiles_privilegiados',(SELECT count(*) FROM public.profiles WHERE id IN (SELECT id FROM ids) AND rol IS DISTINCT FROM 'cliente'),

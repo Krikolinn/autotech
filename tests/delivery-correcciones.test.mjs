@@ -163,12 +163,13 @@ prueba('cuentas bloqueadas en Auth, eliminadas o desactivadas no reciben ofertas
 });
 prueba('limpieza E2E: idempotente, acotada, auditada, revoca acceso efectivo y conserva historia',()=>{
  demo();
- identidadE2E('e2eRep','repartidor'); identidadE2E('e2eAdmin','admin'); identidadE2E('e2eTienda','tienda'); identidadE2E('e2eOp','operador');
+ identidadE2E('e2eRep','repartidor'); identidadE2E('e2eAdmin','admin'); identidadE2E('e2eTienda','tienda'); identidadE2E('e2eOp','operador'); identidadE2E('e2ePrest','prestador');
  registrar('e2eRep'); ofrecer(); const e=aceptar('e2eRep');
  sql(`SELECT public.repartidor_confirmar_recogida(${e}); SELECT public.repartidor_confirmar_entrega(${e},'123456');`,'e2eRep');
  sql(`UPDATE public.repartidores SET disponible=true WHERE usuario_id='${ids.e2eRep}';
   UPDATE public.profiles SET rol='superadmin' WHERE id='${ids.e2eAdmin}'; UPDATE public.profiles SET rol='empleado' WHERE id='${ids.e2eTienda}';
   INSERT INTO public.personal_refaccionaria(usuario_id,refaccionaria_id,rol_negocio,activo) VALUES('${ids.e2eTienda}',1,'admin',true);
+  UPDATE public.profiles SET rol='empleado' WHERE id='${ids.e2ePrest}'; INSERT INTO public.personal_establecimiento(usuario_id,establecimiento_id,rol_negocio,activo) VALUES('${ids.e2ePrest}',(SELECT min(id) FROM public.establecimientos_servicio),'admin',true);
   INSERT INTO public.operadores_internos(usuario_id,permiso,otorgado_por) VALUES('${ids.e2eOp}','supervisor_operaciones','${ids.e2eAdmin}'),('${ids.r2}','supervisor_operaciones','${ids.e2eAdmin}'),('${ids.ajeno}','revisar_repartidores','${ids.admin}');`);
  const historia=sql("SELECT count(*)||':'||(SELECT count(*) FROM public.auditoria_administrativa) FROM public.entregas;");
  const r=limpieza(); assert.ok(r.ok,r.mensaje);
@@ -177,6 +178,8 @@ prueba('limpieza E2E: idempotente, acotada, auditada, revoca acceso efectivo y c
  assert.equal(conteo('public.repartidor_negocios',`repartidor='${ids.e2eRep}' AND estado='activa'`),'0');
  assert.equal(conteo('public.profiles',`id IN ('${ids.e2eAdmin}','${ids.e2eTienda}') AND rol<>'cliente'`),'0');
  assert.equal(conteo('public.personal_refaccionaria',`usuario_id='${ids.e2eTienda}' AND activo`),'0');
+ assert.equal(conteo('public.personal_establecimiento',`usuario_id='${ids.e2ePrest}' AND activo`),'0');
+ assert.equal(conteo('public.profiles',`id='${ids.e2ePrest}' AND rol<>'cliente'`),'0');
  assert.equal(conteo('public.operadores_internos','revocado_en IS NULL'),'1'); // solo el permiso ajeno a la E2E
  assert.equal(conteo('auth.users',"email LIKE 'autotech-e2e-%' AND (banned_until IS NULL OR banned_until<now()+interval '90 years')"),'0');
  assert.equal(conteo('auth.users',"email NOT LIKE 'autotech-e2e-%' AND banned_until IS NOT NULL"),'0');
@@ -189,7 +192,7 @@ prueba('limpieza E2E: idempotente, acotada, auditada, revoca acceso efectivo y c
  falla('SELECT public.repartidor_mi_panel();','e2eRep',/cuenta_desactivada/);
  falla('SELECT public.delivery_puede_leer_documentos();','e2eOp',/cuenta_desactivada/);
  falla("SELECT public.admin_otorgar_permiso_interno('"+ids.r2+"','disputas');",'e2eAdmin');
- assert.equal(sql(`SELECT (detalle->>'origen')||':'||(actor_id IS NULL)||':'||jsonb_array_length(detalle->'identidades') FROM public.auditoria_administrativa WHERE accion='e2e_limpieza';`),'e2e automatizada ejecutada por el dueño:true:4');
+ assert.equal(sql(`SELECT (detalle->>'origen')||':'||(actor_id IS NULL)||':'||jsonb_array_length(detalle->'identidades') FROM public.auditoria_administrativa WHERE accion='e2e_limpieza';`),'e2e automatizada ejecutada por el dueño:true:5');
  // Historia intacta: nada se borra; solo se agrega la fila de auditoría de limpieza.
  const [entregas,aud]=historia.split(':');
  assert.equal(sql("SELECT count(*)||':'||(SELECT count(*) FROM public.auditoria_administrativa) FROM public.entregas;"),`${entregas}:${Number(aud)+1}`);

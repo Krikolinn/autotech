@@ -1,91 +1,25 @@
-import { randomUUID, randomBytes } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { REF, Comprobacion, exigir, psqlStaging, limpiarStaging, validarConfiguracion, crearAdministracion } from './e2e-comun.mjs';
 
-const REF = 'xoucakowjzuqaybawgoy';
 const ROLES = ['cliente', 'tienda', 'tienda2', 'repartidor', 'admin', 'operador'];
-const LIMPIEZA_SQL = fileURLToPath(new URL('../supabase/staging/e2e_limpieza.sql', import.meta.url));
-// El motivo es siempre un texto fijo del script: nunca datos del servidor, de la sesión ni personales.
-class Comprobacion extends Error {}
-const exigir = (valor, motivo = 'comprobación') => { if (!valor) throw new Comprobacion(motivo); };
-const psqlStaging = (env, args) => {
-  exigir(env.STAGING_DB_URL?.includes(REF) && !env.STAGING_DB_URL.includes('uiizllxjrsstefjesmny'));
-  return promisify(execFile)(`${env.PG_BIN || '/usr/lib/postgresql/18/bin'}/psql`,
-    ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-d', env.STAGING_DB_URL, ...args], { env: process.env });
-};
 
 // Preflight por psql: no requiere privilegios de service_role sobre tablas de Delivery.
 const comprobarEntorno = async env => (await psqlStaging(env, ['-c',
   "SELECT to_regclass('public.delivery_tarifas') IS NOT NULL AND habilitado FROM privado.ajustes_delivery"])).stdout.trim() === 't';
-// Limpieza privilegiada, acotada a identidades E2E, idempotente y con verificación de invariantes.
-const limpiarStaging = async env => { await psqlStaging(env, ['-f', LIMPIEZA_SQL]); return true; };
 
 export async function ejecutar({ env = process.env, fetch = globalThis.fetch, salida = console.log,
   comprobarInterruptor = () => comprobarEntorno(env), limpiarBD = () => limpiarStaging(env), señales = process } = {}) {
   let url;
-  try {
-    url = new URL(env.E2E_SUPABASE_URL || `https://${REF}.supabase.co`);
-    exigir(!url.href.includes('uiizllxjrsstefjesmny') && url.origin === `https://${REF}.supabase.co` && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password);
-    exigir(env.E2E_SUPABASE_ANON_KEY);
-    const key = env.E2E_SUPABASE_ANON_KEY;
-    if (key.includes('.')) {
-      const partes = key.split('.');
-      exigir(partes.length === 3);
-      const payload = JSON.parse(Buffer.from(partes[1], 'base64url').toString());
-      exigir(payload.ref === REF && payload.role === 'anon');
-    } else {
-      exigir(/^sb_publishable_[A-Za-z0-9_-]+$/.test(key));
-    }
-    const servicio = env.E2E_SERVICE_ROLE_KEY;
-    exigir(servicio);
-    if (servicio.startsWith('sb_secret_')) exigir(/^sb_secret_[A-Za-z0-9_-]+$/.test(servicio));
-    else {
-      const partes = servicio.split('.'); exigir(partes.length === 3);
-      const payload = JSON.parse(Buffer.from(partes[1], 'base64url').toString());
-      exigir(payload.ref === REF && payload.role === 'service_role');
-    }
-  } catch { salida('FALLA configuración de staging'); salida('0/10 verificaciones OK'); return 2; }
+  try { url = validarConfiguracion(env); }
+  catch { salida('FALLA configuración de staging'); salida('0/10 verificaciones OK'); return 2; }
   const sesiones = {};
   const identidades = {};
   let interrumpido = false, limpiezaOK = true;
   const interrumpir = () => { interrumpido = true; };
-  async function servicio(ruta, method = 'GET', body) {
-    const res = await fetch(`${url.origin}${ruta}`, { method, signal: AbortSignal.timeout(30000),
-      headers: { apikey: env.E2E_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.E2E_SERVICE_ROLE_KEY}`,
-        'Content-Type': 'application/json', 'Accept-Profile': 'public', 'Content-Profile': 'public',
-        Prefer: 'resolution=merge-duplicates,return=representation' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (!res.ok) {
-      const datos = await res.json().catch(() => ({}));
-      const codigo = typeof datos?.code === 'string' &&
-        /^[A-Za-z0-9_]{3,32}$/.test(datos.code)
-        ? datos.code : 'sin-codigo';
-      const recurso = ruta.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ':id');
-      salida(`ADMIN ${method} ${recurso} HTTP ${res.status} codigo ${codigo}`);
-      throw new Error('Fallo en solicitud administrativa');
-    }
-    return res.json().catch(() => null);
-  }
-  const auditoria = accion => servicio('/rest/v1/auditoria_administrativa', 'POST', {
-    accion, actor_id: null, detalle: { origen: 'e2e automatizada ejecutada por el dueño',
-      identidades: Object.values(identidades).map(x => x.id) } });
-  // Capas: 1) revoca refresh tokens; 2) impide nuevos inicios de sesión; 3) SQL que quita roles, membresías,
-  // permisos y disponibilidad, desactiva la cuenta (PostgREST rechaza JWT aún vigentes) y verifica invariantes.
-  // Cada capa se intenta aunque falle la anterior; la SQL también cubre identidades de ejecuciones previas.
-  async function limpiar() {
-    const intentar = async (nombre, fn) => { try { await fn(); } catch { limpiezaOK = false; salida(`FALLA limpieza: ${nombre}`); } };
-    for (const [rol, { id }] of Object.entries(identidades)) {
-      if (sesiones[rol]?.access_token) await intentar(`cerrar sesiones ${rol}`, async () => {
-        const res = await fetch(`${url.origin}/auth/v1/logout?scope=global`, { method: 'POST', signal: AbortSignal.timeout(30000),
-          headers: { apikey: env.E2E_SUPABASE_ANON_KEY, Authorization: `Bearer ${sesiones[rol].access_token}` } });
-        exigir(res.ok || res.status === 401 || res.status === 403);
-      });
-      await intentar(`bloqueo ${rol}`, () => servicio(`/auth/v1/admin/users/${id}`, 'PUT', { ban_duration: '876000h' }));
-    }
-    await intentar('base de datos (supabase/staging/e2e_limpieza.sql)', async () => exigir(await limpiarBD()));
-    if (limpiezaOK) salida('LIMPIEZA OK');
-  }
+  const administracion = crearAdministracion({ url, env, fetch, salida, limpiarBD, identidades, sesiones });
+  const { servicio, auditoria } = administracion;
+  const limpiar = async () => { if (!(await administracion.limpiar())) limpiezaOK = false; };
   let fasePreflight = 'Delivery v2 aplicado e interruptor activo';
   try {
     exigir(await comprobarInterruptor());
@@ -99,16 +33,12 @@ export async function ejecutar({ env = process.env, fetch = globalThis.fetch, sa
   try {
     for (const rol of ROLES) {
       exigir(!interrumpido);
-      const email = `autotech-e2e-${rol}-${randomUUID()}@example.com`, password = randomBytes(32).toString('base64url');
-      faseE2E = `crear usuario ${rol}`;
-      const creado = await servicio('/auth/v1/admin/users', 'POST', { email, password, email_confirm: true });
-      exigir(creado?.id); identidades[rol] = { id: creado.id, email, password };
+      faseE2E = `crear usuario y perfil ${rol}`;
+      const id = await administracion.crearIdentidad(rol, rol === 'admin' ? 'superadmin' : ['tienda', 'tienda2'].includes(rol) ? 'empleado' : 'cliente');
       exigir(!interrumpido);
-      faseE2E = `crear perfil ${rol}`;
-      await servicio('/rest/v1/profiles?on_conflict=id', 'POST', { id: creado.id, email, rol: rol === 'admin' ? 'superadmin' : ['tienda', 'tienda2'].includes(rol) ? 'empleado' : 'cliente' });
       faseE2E = `vincular negocio ${rol}`;
       if (['tienda', 'tienda2'].includes(rol)) await servicio('/rest/v1/personal_refaccionaria', 'POST', {
-        usuario_id: creado.id, refaccionaria_id: rol === 'tienda' ? 1 : 2, rol_negocio: 'admin', activo: true, creado_por: null });
+        usuario_id: id, refaccionaria_id: rol === 'tienda' ? 1 : 2, rol_negocio: 'admin', activo: true, creado_por: null });
     }
     faseE2E = 'auditoria de preparacion';
     await auditoria('e2e_preparacion');
