@@ -118,6 +118,12 @@ bash scripts/credenciales-staging.sh guardar
 `pre_20261203`): pg_dump verificado por restauración local, nunca sobrescribe. No está en la lista de permitidos: pide
 aprobación en cada uso. La verificación local corre sin las variables libpq de staging.
 
+**Ensayo y aplicación con las mismas credenciales:** `staging-orquestador.sh ensayo supabase/staging/ensayos/<x>.sql`
+ejecuta un ensayo que nunca se confirma (`scripts/validar-ensayo.mjs`: una sola transacción, sin COMMIT/END/ROLLBACK/
+SAVEPOINT/PREPARE ni metacomandos; al cerrar la sesión Postgres revierte). `staging-orquestador.sh aplicar
+supabase/migrations/<x>.sql` aplica UNA migración y la registra en `supabase_migrations.schema_migrations` en la misma
+transacción, se niega si ya figura y comprueba que el md5 del historial sea el del archivo. Ambos piden aprobación.
+
 **Verificación sin E2E:** `bash scripts/staging-orquestador.sh verificar` (pide aprobación): humo anónimo de solo
 lectura (`scripts/humo-anonimo-staging.mjs`: catálogo abierto; entregas, aceptaciones, datos personales, panel de
 repartidor y Storage cerrados; salud de Auth), los 8 contadores finales y Auth legible. Para migraciones que no tocan

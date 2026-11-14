@@ -2,6 +2,8 @@
 # Orquestador de E2E de AutoTech en STAGING: marketplace → Delivery, sin intervención y sin exponer credenciales.
 #   bash scripts/staging-orquestador.sh
 #   bash scripts/staging-orquestador.sh respaldo <etiqueta>   # solo respaldo verificado (respaldo-staging.sh), sin E2E
+#   bash scripts/staging-orquestador.sh ensayo <archivo>      # ensayo transaccional que nunca confirma (validar-ensayo.mjs)
+#   bash scripts/staging-orquestador.sh aplicar <migración>   # UNA migración versionada + su registro en el historial
 #   bash scripts/staging-orquestador.sh verificar             # sin E2E: humo anónimo + verificación final + Auth legible
 # - Credenciales: se descifran en memoria desde systemd-creds (configuración única: credenciales-staging.sh guardar).
 #   Llegan a los procesos por entorno, nunca por argumentos, y nunca se escriben sin cifrar.
@@ -42,6 +44,36 @@ pg_entorno_desde_url || { echo 'ALTO: credencial de conexión inválida.' >&2; e
 if [[ "${1:-}" == respaldo ]]; then
   RESPALDO_ETIQUETA="${2:-}" bash scripts/respaldo-staging.sh < /dev/null 2>&1 | node scripts/sanear-salida.mjs
   exit "${PIPESTATUS[0]}"
+fi
+if [[ "${1:-}" == ensayo ]]; then
+  ENSAYO="$(node scripts/validar-ensayo.mjs "${2:-}")" || exit 2
+  echo "Ensayo $(basename "$ENSAYO") (md5 $(md5sum "$ENSAYO" | cut -c1-12)) en staging; la transacción no se confirma."
+  # Sin COMMIT en el archivo: al cerrar la sesión, Postgres revierte todo aunque la excepción final no ocurriera.
+  SALIDA_ENSAYO="$("$BIN/psql" -X -q -v ON_ERROR_STOP=1 -f "$ENSAYO" 2>&1 | node scripts/sanear-salida.mjs)"
+  printf '%s\n' "$SALIDA_ENSAYO" | grep -E 'ENSAYO_OK|ERROR' | head -5
+  [[ "$SALIDA_ENSAYO" == *ENSAYO_OK* ]] && exit 0 || exit 1
+fi
+if [[ "${1:-}" == aplicar ]]; then
+  MIG="$(realpath --relative-to=. "${2:-}" 2>/dev/null)" || MIG=""
+  [[ "$MIG" =~ ^supabase/migrations/([0-9]{8})_([a-z0-9_]+)\.sql$ ]] || { echo 'ALTO: solo una migración de supabase/migrations/.' >&2; exit 2; }
+  NOMBRE="${BASH_REMATCH[2]}_${BASH_REMATCH[1]}"
+  [[ "$(grep -m1 -v '^--' "$MIG")" == 'BEGIN;' && "$(tail -n1 "$MIG")" == 'COMMIT;' ]] || { echo 'ALTO: la migración debe ir envuelta en BEGIN; … COMMIT;.' >&2; exit 2; }
+  [[ "$(tail -c1 "$MIG" | xxd -p)" == 0a && "$(grep -c '^COMMIT;$' "$MIG")" == 1 ]] || { echo 'ALTO: un solo COMMIT final y salto de línea al final.' >&2; exit 2; }
+  YA="$("$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -v n="$NOMBRE" <<<"SELECT count(*) FROM supabase_migrations.schema_migrations WHERE name=:'n';" 2>&1)" || { echo 'ALTO: no se pudo leer el historial.' >&2; exit 1; }
+  [[ "$YA" == 0 ]] || { echo "ALTO: $NOMBRE ya figura en el historial." >&2; exit 2; }
+  VERSION="$(date -u +%Y%m%d%H%M%S)"
+  echo "Aplicando $MIG (md5 $(md5sum "$MIG" | cut -c1-12)) como ${VERSION}_${NOMBRE}…"
+  # Migración y registro en una sola transacción: el COMMIT final del archivo se sustituye por el registro + COMMIT.
+  { head -n -1 "$MIG"
+    printf '%s\n' "\\set contenido \`cat '$RAIZ/$MIG'\`" \
+      "INSERT INTO supabase_migrations.schema_migrations(version,name,statements,created_by) VALUES(:'v',:'n',ARRAY[:'contenido'||E'\\n'],'staging-orquestador.sh');" \
+      'COMMIT;'
+  } | "$BIN/psql" -X -q -v ON_ERROR_STOP=1 -v v="$VERSION" -v n="$NOMBRE" -f - 2>&1 | node scripts/sanear-salida.mjs
+  [[ ${PIPESTATUS[1]} == 0 ]] || { echo 'FALLA: la migración no se aplicó (transacción revertida).' >&2; exit 1; }
+  REG="$("$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -v n="$NOMBRE" <<<"SELECT version||' '||md5(statements[1]) FROM supabase_migrations.schema_migrations WHERE name=:'n';")"
+  [[ "$REG" == "$VERSION $(md5sum "$MIG" | cut -d' ' -f1)" ]] || { echo "FALLA: el registro del historial no coincide con el archivo." >&2; exit 1; }
+  echo "OK: ${VERSION}_${NOMBRE} aplicada y registrada (md5 del historial = md5 del archivo)."
+  exit 0
 fi
 psql_lectura() { "$BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY; $1; COMMIT;" 2>&1 | node scripts/sanear-salida.mjs; }
 

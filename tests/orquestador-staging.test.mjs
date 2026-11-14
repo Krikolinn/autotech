@@ -129,3 +129,17 @@ test('humo anónimo: acepta lo público abierto y lo privado cerrado; falla si a
   assert.equal(await humo({ anon: 'clave-anon', fetch: abierto, salida: () => {} }), 1);
   await assert.rejects(humo({ url: 'https://uiizllxjrsstefjesmny.supabase.co', anon: 'x', fetch: sano }));
 });
+
+test('validar-ensayo: solo una transacción que nunca se confirma, dentro de supabase/staging/ensayos', async () => {
+  const { validarEnsayo, rutaPermitida } = await import('../scripts/validar-ensayo.mjs');
+  for (const malo of ['BEGIN; SELECT 1; COMMIT; -- ENSAYO_OK', 'BEGIN; SELECT 1; end -- ENSAYO_OK', 'SELECT 1; -- ENSAYO_OK',
+    'BEGIN; ROLLBACK; BEGIN; SELECT 1; -- ENSAYO_OK', 'BEGIN;\n\\! touch x\n-- ENSAYO_OK', "BEGIN; PREPARE TRANSACTION 'x'; -- ENSAYO_OK",
+    'BEGIN; SAVEPOINT a; -- ENSAYO_OK', 'BEGIN; START TRANSACTION; -- ENSAYO_OK', 'BEGIN; SELECT 1;'])
+    assert.notEqual(validarEnsayo(malo), null, malo);
+  // COMMIT dentro de cuerpos con dólar o cadenas no es una sentencia (y en un bloque explícito Postgres lo prohíbe).
+  assert.equal(validarEnsayo("BEGIN; CREATE TEMP TABLE t(x int) ON COMMIT DROP; SELECT 'COMMIT; END'; DO $f$ BEGIN NULL; END $f$; -- ENSAYO_OK"), null);
+  assert.equal(rutaPermitida('/tmp/x.sql'), null);
+  assert.equal(rutaPermitida('supabase/migrations/20261129_operaciones_repartidores.sql'), null);
+  assert.equal(rutaPermitida('supabase/staging/ensayos/../../migrations/x.sql'), null);
+  assert.ok(rutaPermitida('supabase/staging/ensayos/ensayo_20261129.sql'));
+});

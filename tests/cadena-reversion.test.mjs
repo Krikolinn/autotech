@@ -39,6 +39,7 @@ const HUELLA = `SELECT string_agg(x, E'\\n' ORDER BY x) FROM (
   AND tgrelid IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','privado','storage'))
  UNION ALL SELECT 'pol '||polrelid::regclass||'.'||polname||' '||polcmd::text||' '||polpermissive::text||' '||coalesce(pg_get_expr(polqual,polrelid),'')||' '||coalesce(pg_get_expr(polwithcheck,polrelid),'')
   FROM pg_policy
+ UNION ALL SELECT 'esquema '||nspname||' '||coalesce(array_to_string(nspacl,','),'') FROM pg_namespace WHERE nspname IN ('public','privado','storage')
  UNION ALL SELECT 'bucket '||id FROM storage.buckets
 ) s;`;
 

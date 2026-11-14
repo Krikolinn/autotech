@@ -7,7 +7,9 @@ ALTER TABLE public.parametros_operativos DROP CONSTRAINT parametros_operativos_c
 ALTER TABLE public.parametros_operativos ADD CONSTRAINT parametros_operativos_clave_check CHECK(clave IN ('latido_gracia_segundos','plazo_impugnacion_dias','umbral_doble_aprobacion'));
 -- Umbral operativo técnico inicial, pendiente de calibración; no es un plazo ni criterio jurídico.
 INSERT INTO public.parametros_operativos(clave,valor) VALUES('umbral_doble_aprobacion',1000);
-DO $$ DECLARE d text; BEGIN SELECT definicion INTO d FROM privado.reembolsos_respaldo WHERE clave='parametro'; EXECUTE replace(d,'''plazo_impugnacion_dias'')','''plazo_impugnacion_dias'',''umbral_doble_aprobacion'')'); END $$;
+DO $$ DECLARE d text; BEGIN SELECT definicion INTO d FROM privado.reembolsos_respaldo WHERE clave='parametro'; d:=replace(d,'''plazo_impugnacion_dias'')','''plazo_impugnacion_dias'',''umbral_doble_aprobacion'')');
+ -- Un reemplazo que no encuentra el texto sería un cambio silencioso nulo: se exige que haya surtido efecto.
+ IF d NOT LIKE '%''umbral_doble_aprobacion''%' THEN RAISE EXCEPTION 'admin_guardar_parametro_operativo no admite umbral_doble_aprobacion'; END IF; EXECUTE d; END $$;
 CREATE TABLE public.ledger_asientos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),concepto text NOT NULL,referencia_tipo text NOT NULL,referencia_id text NOT NULL,idempotencia text NOT NULL UNIQUE CHECK(length(btrim(idempotencia)) BETWEEN 1 AND 200),creado_por uuid,creado_en timestamptz NOT NULL DEFAULT clock_timestamp());
 CREATE TABLE public.ledger_movimientos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),asiento uuid NOT NULL REFERENCES public.ledger_asientos(id),cuenta text NOT NULL CHECK(cuenta IN ('reembolsos_por_pagar','reembolsos_en_transito','banco_proveedor','ajustes_comerciales')),debe numeric NOT NULL CHECK(debe>=0 AND debe<'Infinity'::numeric),haber numeric NOT NULL CHECK(haber>=0 AND haber<'Infinity'::numeric),CHECK(debe=0 OR haber=0),CHECK(debe+haber>0));
 CREATE INDEX ON public.ledger_movimientos(asiento);

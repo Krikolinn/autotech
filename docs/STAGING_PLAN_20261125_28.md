@@ -202,7 +202,75 @@ restricciones de asignación). Después de 20261202, comprobar `admin_salud_oper
   Delivery).
 - **Legal:** los documentos de repartidores siguen siendo borradores en `docs/legal`; no están aprobados jurídicamente.
 
-## 8. Siguiente bloque 20261128–20261202 (preparado, NO aplicado; requiere autorización)
+### 2026-11-14 · Compuerta 20261129 (autorizada, solo staging) — APLICADA; E2E APROBADA
+- **Estado previo:** 20261128 instalada; 0 `'infinity'`; 28/28 E2E bloqueadas; 3 repartidores E2E suspendidos y no
+  disponibles; 3 entregas (2 entregadas, 1 cancelada); 2 liquidaciones pagadas; cuentas reales `13a0bc3e…`; Delivery apagado.
+- **Respaldo** `respaldos/staging_pre_20261129_20261114T055234Z.dump` (1 555 965 bytes, sha256 `ad84a6d9d847d78a…`,
+  verificado): restauración local con extensiones, 0 errores, 89 tablas; huella de conteos idéntica a staging
+  (`06fbee57…`, 430 filas).
+- **Impacto analizado:** amplía 2 CHECK (`economia_parametros` + `salario_minimo_mensual`; `notificaciones` +
+  `delivery_impugnacion`), parche textual verificado de `admin_guardar_parametro_economico`, 7 tablas nuevas con RLS
+  (2 parámetros operativos sembrados: latido 120 s, impugnación 30 días), triggers AFTER en `repartidores`, `entregas`,
+  `cuentas_estado` (eventos solo para repartidores) y `repartidor_documentos` (auditoría de rechazos); historial
+  inmutable; 22 funciones definer con `search_path` vacío. Ninguna fila existente se modifica ni se crean eventos
+  retroactivos.
+- **Ensayo** (`supabase/staging/ensayos/ensayo_20261129.sql`, md5 `f086963a9a3f`, vía `staging-orquestador.sh ensayo`):
+  `ENSAYO_OK` con todo verdadero — datos previos intactos tras aplicar y tras revertir; CHECK y parche; RLS; sin acceso
+  anon/service_role; authenticated solo lectura; funciones `privado` no ejecutables por authenticated y `public` no por
+  anon; simulación (subbloque revertido): el repartidor genera `disponible`, `reactivacion`, `suspension` de sistema,
+  otra cuenta 0 eventos, historial inmutable, RLS 3 propios / 0 ajenos, parámetros invisibles a no supervisores;
+  **reversión exacta**. Sin residuos.
+- **Aplicada** con `staging-orquestador.sh aplicar` como `20261114055910_operaciones_repartidores_20261129`
+  (registro en el historial en la misma transacción; md5 del historial = md5 del archivo `4acf2783fdbb…`;
+  `created_by='staging-orquestador.sh'`).
+- **Verificación:** 68 objetos de la migración idénticos a la réplica local (las 25 líneas extra locales son
+  restricciones NOT NULL que PostgreSQL 18 registra en `pg_constraint` y 17 no); conteos de las 89 tablas previas
+  idénticos al respaldo; cuentas reales sin cambios. Pruebas locales `operaciones-repartidores` 8/8.
+- **Security Advisors:** 194 → 208: 12 WARN de RPC definer para authenticated (todas con guarda interna:
+  `delivery_supervisor`, `es_superadmin` o `delivery_usuario`) y 2 INFO de tablas `privado` deny-all. Nada para anon.
+- **E2E única** (`reportes/staging_e2e_20261114T060200Z.md`): **APROBADA** — Marketplace 5/5, Delivery 10/10,
+  limpieza completa, verificación final 8/8 en 0, Auth legible, logs de Auth sin 500 (31×200, 9×204, 2×403
+  `session_not_found` esperados). Los triggers registraron el flujo real: 6 eventos de sistema del repartidor E2E
+  (`disponible`, `aceptacion`, `recogida`, `entrega`, `no_disponible`, `suspension`); 0 eventos de cuentas reales;
+  0 cierres e impugnaciones (la reversión sigue siendo posible). 38/38 identidades E2E bloqueadas; Delivery apagado.
+
+## 8. Bloque 20261130–20261202: informe consolidado (preparado en local, NO aplicado)
+Revisión en paralelo por tres agentes de solo lectura (uno por migración) e integración y verificación por el agente
+principal. Ninguno tocó staging ni el repositorio; sus hallazgos clave se comprobaron contra el SQL.
+
+| Migración | Requiere | Toca lo existente | E2E tras aplicarla | Pruebas locales |
+|---|---|---|---|---|
+| 20261130 incidentes y conducta | `repartidor_impugnaciones` (20261129) | reemplaza `admin_reactivar_cuenta` y `negocio_solicitar_repartidor` (mismo comportamiento con 0 incidentes/restricciones); reconstruye 2 CHECK; bucket `incidentes-evidencia` + 6 políticas de Storage | **Sí** (Delivery usa `negocio_solicitar_repartidor`) | `incidentes-conducta` 9/9 |
+| 20261201 reembolsos y contabilidad | `public.incidentes` (20261130) | `UPDATE entregas SET finalizada_en` (≤3 filas, sin cambio de estado); +1 parámetro `umbral_doble_aprobacion`=1000; renombra `anonimizar_cuenta` → `_base` conservando el baneo finito de 20261203 | No obligatoria (`verificar`) | `reembolsos-privacidad` 8/8 |
+| 20261202 salud y límites | `ledger_asientos` (20261201) | 5 triggers BEFORE INSERT `limite_uso` (sin tocar filas) | Sí, como cierre del bloque | `salud-operativa` 3/3 |
+
+- **Dinero:** ninguna sentencia transfiere dinero ni llama a un proveedor. Un reembolso es imposible en staging
+  (`reembolsos_cobros_confirmados` vacía y nada la escribe). El adaptador `pagos-core.js` solo se activa con los
+  secretos `PAGOS_PROVEEDOR='prueba'` y `PAGOS_PERMITIR_PRUEBA='true'`, que no existen; aun así no hace fetch y ninguna
+  Edge Function lo importa. Verificar en la compuerta que esos secretos no existan.
+- **Límites (20261202, ventana 1 h por usuario):** incidente 10, conducta 5, reembolso 5, evidencia 30, actividad de
+  repartidor 240 (solo origen `repartidor`). Sin `auth.uid()` no se cuenta (postgres, service_role y limpieza exentos).
+  Ninguna E2E actual inserta en esas tablas.
+- **Correcciones integradas en local (comprobadas):**
+  - Reversión de 20261201 dejaba `USAGE` en `privado` para `service_role` (concedido por la migración para el webhook
+    de pagos). Ahora lo revoca. La compuerta de reversión incluye ACL de esquemas y lo detectaba (falla antes, pasa
+    después).
+  - 20261201 exige que el parche textual de `admin_guardar_parametro_operativo` surta efecto (antes sería un cambio
+    silencioso nulo). md5 nuevos: migración `33d3c3a372ab`, reversión `fa52a02d7d05`.
+- **Riesgos aceptados y documentados:**
+  - 20261130 inserta el bucket sin `ON CONFLICT`: reaplicar tras un COMMIT parcial fallaría (los ensayos revierten).
+  - Las reversiones se niegan con historia operativa: 20261130 con incidentes, reportes, evidencias u operadores con
+    `atender_conducta`; 20261201 con reembolsos o asientos; 20261202 con un solo incidente técnico. Al primer uso real,
+    revertir deja de ser opción: se corrige hacia adelante.
+  - La reversión de 20261201 no se niega si hay filas en `reembolsos_cobros_confirmados` (hoy imposible).
+  - El historial de `incidentes_tecnicos` es inmutable por trigger normal (no `ENABLE ALWAYS`); riesgo bajo.
+- **Huellas:** excluir restricciones `contype='n'` al comparar con la réplica local (PostgreSQL 18 vs 17).
+- **Plan de aplicación recomendado:** 20261130 → E2E completa; 20261201 → `verificar` + aserciones del ensayo;
+  20261202 → E2E completa como cierre del bloque. Cada una con respaldo, ensayo (`ensayo`) y aplicación (`aplicar`).
+  Las aserciones listas para cada ensayo están en los informes de los agentes, que se trasladarán a
+  `supabase/staging/ensayos/` al preparar cada compuerta.
+
+## 9. Plan original del bloque 20261128–20261202 (superado por §8; las huellas de 20261201 cambiaron)
 - **Orden:** ~~20261128~~ (aplicada) → 20261129 → 20261130 → 20261201 → 20261202, uno por compuerta; cada archivo exige el anterior
   (`RAISE` si falta) y es transaccional. 20261203 ya está instalada: 20261201 renombra `anonimizar_cuenta` a
   `anonimizar_cuenta_base` conservando el cuerpo corregido (probado en orden de staging).

@@ -26,4 +26,6 @@ DELETE FROM public.parametros_operativos WHERE clave='umbral_doble_aprobacion';
 ALTER TABLE public.parametros_operativos DROP CONSTRAINT parametros_operativos_clave_check;
 ALTER TABLE public.parametros_operativos ADD CONSTRAINT parametros_operativos_clave_check CHECK(clave IN ('latido_gracia_segundos','plazo_impugnacion_dias'));
 DROP TABLE public.reembolsos_historial,public.reembolsos,public.ledger_movimientos,public.ledger_asientos,public.conservacion_parametros,public.storage_purga,privado.reembolsos_cobros_confirmados,privado.reembolsos_funciones,privado.reembolsos_respaldo;
+-- 20261201 concedió USAGE en privado a service_role (webhook de pagos); antes no lo tenía.
+REVOKE USAGE ON SCHEMA privado FROM service_role;
 COMMIT;
