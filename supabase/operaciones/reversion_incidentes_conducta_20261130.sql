@@ -22,6 +22,9 @@ DROP POLICY incidentes_archivos_leer ON storage.objects;
 DROP POLICY incidentes_archivos_limite_leer ON storage.objects;
 DROP POLICY incidentes_archivos_no_actualizar ON storage.objects;
 DROP POLICY incidentes_archivos_no_borrar ON storage.objects;
+-- Supabase bloquea borrar filas de Storage por SQL (storage.protect_delete); se permite solo en esta transacción y
+-- únicamente porque arriba se comprobó que el bucket está vacío (sin objetos huérfanos).
+SELECT set_config('storage.allow_delete_query','true',true);
 DELETE FROM storage.buckets WHERE id='incidentes-evidencia';
 DROP TABLE public.incidentes_evidencias,public.incidentes_eventos,public.restricciones_asignacion,public.reportes_conducta_historial;
 DROP TABLE public.incidentes,public.reportes_conducta;

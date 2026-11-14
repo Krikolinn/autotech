@@ -234,7 +234,48 @@ restricciones de asignación). Después de 20261202, comprobar `admin_salud_oper
   (`disponible`, `aceptacion`, `recogida`, `entrega`, `no_disponible`, `suspension`); 0 eventos de cuentas reales;
   0 cierres e impugnaciones (la reversión sigue siendo posible). 38/38 identidades E2E bloqueadas; Delivery apagado.
 
-## 8. Bloque 20261130–20261202: informe consolidado (preparado en local, NO aplicado)
+### 2026-11-14 · Bloque 20261130 → 20261201 → 20261202 (autorizado, solo staging) — APLICADO; APROBADO
+Herramientas: `scripts/generar-ensayo.mjs` (ensayo desde los archivos versionados + aserciones con nombre en
+`supabase/staging/ensayos/aserciones_<fecha>.sql`), `staging-orquestador.sh ensayo|aplicar|verificar|respaldo` y una
+consulta de despliegue por objeto (`despliegue_<fecha>.sql`) contra una réplica local en el orden de staging.
+
+| | 20261130 incidentes | 20261201 reembolsos | 20261202 salud |
+|---|---|---|---|
+| Respaldo (sha256, tablas, restauración) | `c777251a7f74…` · 98 · 0 errores | `849a0cd14f99…` · 107 · 0 errores | `7d4269300afe…` · 116 · 0 errores |
+| Conteos respaldo = staging | `92081206…` (578 filas) | `d19144bd…` (731) | `239e8451…` (756) |
+| Ensayo con reversión | ENSAYO_OK, reversión exacta | ENSAYO_OK, reversión exacta | ENSAYO_OK, reversión exacta |
+| Versión registrada | `20261114070005` | `20261114070650` | `20261114071203` |
+| Despliegue = repositorio | 89/89 objetos | 95/95 | 27/27 |
+| Datos previos | intactos | intactos salvo +1 parámetro esperado; 5/5 entregas finales con `finalizada_en` | intactos |
+| Advisors nuevos | 14 WARN + 2 INFO | 6 WARN + 3 INFO | 2 WARN + 1 INFO |
+| Verificación posterior | E2E 5/5 + 10/10 | `verificar` (humo 8/8, contadores 0, Auth legible) | E2E 5/5 + 10/10 |
+
+- **Defecto encontrado en staging y corregido antes de aplicar 20261130:** Supabase prohíbe borrar filas de Storage
+  por SQL (`storage.protect_delete`); las reversiones de 20261130 y de 20261124 (ya instalada) borraban su bucket así
+  y habrían fallado. Ahora habilitan `storage.allow_delete_query` solo en su transacción y solo tras comprobar que el
+  bucket está vacío. La compuerta de reversión local instala la misma protección (falla sin la corrección, pasa con
+  ella).
+- **Ajustes del método:** ensayo con `search_path=''` fijo (20261130 usa `SET LOCAL search_path` y alteraba la huella);
+  huella sin restricciones NOT NULL (PostgreSQL 18 vs 17); conteos por tabla para cambios esperados.
+- **Advisors (todos previstos):** cada WARN es una RPC definer para `authenticated` con guarda interna comprobada
+  (`delivery_usuario`, `delivery_supervisor`, `conducta_operador`, o predicado booleano con `sesion_vigente` usado por
+  RLS); cada INFO es una tabla `privado` deny-all (RLS sin políticas ni grants). Nada nuevo para anon.
+- **Pagos:** la única Edge Function desplegada es `documento-repartidor` (v2, solo lee `SUPABASE_*` y
+  `ORIGENES_PERMITIDOS`); ningún código desplegado importa el adaptador de pagos; ninguna sentencia SQL llama a la red;
+  0 reembolsos, asientos y cobros. No se pudieron listar nombres de secretos con las herramientas disponibles.
+- **Límites (20261202):** incidente 10, conducta 5, reembolso 5, evidencia 30, actividad 240 por hora; simulación
+  (revertida): sin usuario no cuenta, con usuario la 3.ª de 2 se rechaza con `limite_uso`; tras la E2E,
+  `limites_uso`=0.
+- **Endurecimiento pendiente (bajo):** `privado.proteger_columnas_refaccionaria()`, `privado.proteger_rol_perfil()`
+  (triggers) y `privado.zona_horaria_valida(text)` conservan EXECUTE de PUBLIC desde migraciones antiguas; no son
+  invocables con efecto, pero conviene revocarlo en una migración futura.
+- **Estado final:** 10 migraciones en el historial; 58/58 identidades E2E bloqueadas; cuentas reales `13a0bc3e…` sin
+  cambios; 0 `'infinity'`; 0 incidentes técnicos, reembolsos e impugnaciones (las reversiones siguen siendo posibles);
+  Delivery apagado; 0 repartidores disponibles. Logs de Auth sin 500 en las tres E2E.
+- **Recuperación:** primero corrección hacia adelante; las reversiones versionadas se niegan cuando exista historia
+  operativa (incidentes, reembolsos, cierres o incidentes técnicos). Respaldos previos a cada migración en `respaldos/`.
+
+## 8. Bloque 20261130–20261202: informe consolidado (APLICADO y aprobado el 2026-11-14; ver §7)
 Revisión en paralelo por tres agentes de solo lectura (uno por migración) e integración y verificación por el agente
 principal. Ninguno tocó staging ni el repositorio; sus hallazgos clave se comprobaron contra el SQL.
 

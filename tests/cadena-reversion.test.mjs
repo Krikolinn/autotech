@@ -57,6 +57,17 @@ before(async () => {
     crearPostgresLocal({ binarios, archivos: CADENA.map(f => path.join(RAIZ, f)) }),
     crearPostgresLocal({ binarios, archivos: ORDEN_STAGING.map(f => path.join(RAIZ, f)) }),
   ]);
+  // Como Supabase (storage.protect_delete): borrar filas de Storage por SQL exige storage.allow_delete_query en la
+  // transacción. Sin esto, una reversión que pasa aquí fallaría en staging.
+  for (const pg of [antes, completo, ordenStaging]) {
+    const r = pg.ejecutar(`CREATE FUNCTION storage.protect_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF COALESCE(current_setting('storage.allow_delete_query', true), 'false') != 'true' THEN
+        RAISE EXCEPTION 'Direct deletion from storage tables is not allowed. Use the Storage API instead.' USING ERRCODE = '42501'; END IF;
+      RETURN NULL; END $$;
+      CREATE TRIGGER protect_buckets_delete BEFORE DELETE ON storage.buckets FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
+      CREATE TRIGGER protect_objects_delete BEFORE DELETE ON storage.objects FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();`);
+    assert.ok(r.ok, r.mensaje);
+  }
   huellaCompleta = huella(completo);
 });
 after(() => { antes?.detener(); completo?.detener(); ordenStaging?.detener(); });

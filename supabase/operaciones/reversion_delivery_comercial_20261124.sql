@@ -15,6 +15,9 @@ DROP POLICY delivery_documentos_limite_actualizar ON storage.objects;
 DROP POLICY delivery_documentos_leer ON storage.objects;
 DROP POLICY delivery_documentos_subir ON storage.objects;
 DROP POLICY delivery_documentos_borrar ON storage.objects;
+-- Supabase bloquea borrar filas de Storage por SQL (storage.protect_delete); se permite solo en esta transacción y
+-- únicamente porque arriba se comprobó que el bucket está vacío (sin objetos huérfanos).
+SELECT set_config('storage.allow_delete_query','true',true);
 DELETE FROM storage.buckets WHERE id='repartidor-documentos';
 DROP FUNCTION public.interno_listar_liquidaciones();
 DROP FUNCTION public.interno_anular_liquidacion(bigint);

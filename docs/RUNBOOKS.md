@@ -124,6 +124,12 @@ SAVEPOINT/PREPARE ni metacomandos; al cerrar la sesión Postgres revierte). `sta
 supabase/migrations/<x>.sql` aplica UNA migración y la registra en `supabase_migrations.schema_migrations` en la misma
 transacción, se niega si ya figura y comprueba que el md5 del historial sea el del archivo. Ambos piden aprobación.
 
+**Generar un ensayo:** `node scripts/generar-ensayo.mjs <migración> <reversión> <aserciones.sql> [simulación.sql] >
+supabase/staging/ensayos/ensayo_<fecha>.sql`. Incluye huella de esquema (funciones, restricciones sin NOT NULL, RLS y
+ACL, triggers, políticas incluida Storage, buckets y ACL de esquemas), conteos de tablas previas y reversión exacta.
+Probarlo primero contra una réplica local en el orden de staging. Las reversiones que borran buckets deben habilitar
+`storage.allow_delete_query` solo en su transacción y solo con el bucket vacío (Supabase lo bloquea por defecto).
+
 **Verificación sin E2E:** `bash scripts/staging-orquestador.sh verificar` (pide aprobación): humo anónimo de solo
 lectura (`scripts/humo-anonimo-staging.mjs`: catálogo abierto; entregas, aceptaciones, datos personales, panel de
 repartidor y Storage cerrados; salud de Auth), los 8 contadores finales y Auth legible. Para migraciones que no tocan
