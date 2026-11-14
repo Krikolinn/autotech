@@ -74,3 +74,32 @@ restricciones de asignación). Después de 20261202, comprobar `admin_salud_oper
 - Security Advisors: único hallazgo nuevo, INFO `rls_enabled_no_policy` en `privado.delivery_correcciones_respaldo`
   (intencional: sin acceso por API). Advertencias previas sin cambio: RPC definer ejecutables por diseño y
   `auth_leaked_password_protection` desactivada (ajuste del panel de Auth; requiere autorización).
+
+### 2026-11-14 · Compuerta 20261126 (autorizada) — APROBADA
+- **Precondiciones:**
+  - respaldo `sha256 -c` OK;
+  - 20261125 registrada; 20261126 ausente;
+  - Delivery apagado;
+  - md5 de la migración `877d492e00dc`; `supabase/` sin cambios locales.
+- **Ensayo** (archivo íntegro con `COMMIT` sustituido por `ENSAYO_OK`): llegó al final. Verificado sin residuos (0 tablas,
+  columnas, triggers o funciones nuevas).
+- **Aplicada** como `20261114001228_economia_delivery_20261126`.
+- **Objetos:**
+  - 3 tablas con RLS y 3 políticas;
+  - 4 triggers (`economia_oferta`, `economia_entrega_antes`, `economia_entrega_despues`, `economia_parametros_inmutables`);
+  - columnas `condiciones_economicas` en ofertas y entregas (las 2 filas previas quedan en NULL, sin reescritura);
+  - 7 RPC definer con `search_path` vacío, solo para authenticated;
+  - funciones privadas no expuestas;
+  - authenticated sin escritura; anon y service_role sin acceso.
+- **Sin datos financieros creados:** 0 parámetros, 0 subsidios, 0 consumos, 0 eventos de auditoría económica.
+- **Comportamiento** (como superusuario, en una transacción revertida):
+  - oferta con déficit sin subsidio → `margen_negativo`;
+  - reducción del pago de una entrega existente → `Pago y tarifa protegidos`;
+  - margen positivo aceptado con `rentabilidad_confirmada=false` (6 costos no cuantificados).
+- **Huella antes/después idéntica:** cuentas reales, pedidos, sub-órdenes, entregas, ofertas, liquidaciones (0), tarifas
+  (1), Auth 13/9/33, Storage 2.
+- **Delivery: apagado.**
+- **Security Advisors:**
+  - nuevas solo las 7 RPC en «definer ejecutable por authenticated», por diseño, con autorización interna;
+  - nada para anon;
+  - sin hallazgos nuevos de RLS.
