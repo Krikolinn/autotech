@@ -1,4 +1,4 @@
-// Fase 6: compuerta de reversión. Revertir 20261202→20261123 en orden inverso debe devolver el esquema EXACTO
+// Fase 6: compuerta de reversión. Revertir 20261203→20261123 en orden inverso debe devolver el esquema EXACTO
 // anterior a Delivery (funciones, columnas, restricciones, triggers, políticas, privilegios y buckets), y la cadena
 // debe poder reaplicarse completa. Postgres real local, sin conexiones remotas.
 import { test, before, after } from 'node:test';
@@ -20,6 +20,7 @@ const REVERSION = {
   20261129: 'reversion_operaciones_repartidores_20261129.sql', 20261130: 'reversion_incidentes_conducta_20261130.sql',
   20261201: 'reversion_reembolsos_privacidad_20261201.sql',
   20261202: 'reversion_salud_operativa_20261202.sql',
+  20261203: 'reversion_bloqueo_compatible_auth_20261203.sql',
 };
 const leer = f => readFileSync(path.join(RAIZ, f), 'utf8');
 
@@ -53,7 +54,7 @@ before(async () => {
 });
 after(() => { antes?.detener(); completo?.detener(); });
 
-test('la cadena 20261123–20261202 se revierte al esquema exacto previo y se reaplica completa', { skip }, () => {
+test('la cadena 20261123–20261203 se revierte al esquema exacto previo y se reaplica completa', { skip }, () => {
   const objetivo = huella(antes);
   // La huella cubre cientos de objetos; una vacía haría pasar la comparación sin probar nada.
   assert.ok(objetivo.length > 300, `huella con ${objetivo.length} elementos`);
