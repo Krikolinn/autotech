@@ -11,6 +11,7 @@ import {
   formatearMXN,
   precioConIva,
   imagenDeProducto,
+  vehiculoIndicadoPorVendedor,
   IMAGEN_SIN_FOTO,
   precioEfectivo,
   stockEfectivo,
@@ -132,6 +133,8 @@ class Refaccion {
     this.categoriaId     = Number(data.categoria_id);
     this.marcaVehiculo   = String(data.marca_vehiculo ?? '');
     this.modeloAno       = data.modelo_ano ?? '';
+    // Texto del vendedor sin los valores por defecto de la base («Universal», «2015-2025»).
+    this.vehiculoIndicado = vehiculoIndicadoPorVendedor(data);
     // Sin foto real del producto se muestra «Sin foto»: nunca una imagen de stock que parezca la pieza.
     const imagen         = imagenDeProducto(data.imagen_url);
     this.imagenUrl       = imagen.src;
@@ -299,7 +302,7 @@ class Refaccion {
         <div class="p-5 flex-1 flex flex-col gap-4">
           <div>
             <h3 class="font-black text-base text-white leading-snug mb-2">${nombre}</h3>
-            <p class="at-field-help">Indicado por el vendedor para: ${escapeHTML([this.marcaVehiculo, this.modeloAno].filter(Boolean).join(' · ') || 'Sin vehículo indicado')}</p>
+            <p class="at-field-help">${this.vehiculoIndicado ? `Indicado por el vendedor para: ${escapeHTML(this.vehiculoIndicado)}` : 'Sin vehículo indicado por el vendedor'}</p>
             <div class="flex items-center gap-2 flex-wrap">${chipMarcaPieza}
             </div>
           </div>

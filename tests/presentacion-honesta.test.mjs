@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { precioConIva, imagenDeProducto, IMAGEN_SIN_FOTO, TARIFAS, TASA_IVA } from '../logistics-core.js';
+import { precioConIva, imagenDeProducto, vehiculoIndicadoPorVendedor, IMAGEN_SIN_FOTO, TARIFAS, TASA_IVA } from '../logistics-core.js';
 import { analizarFuenteJS } from './helpers/generadores.mjs';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,6 +74,20 @@ test('[imagen] sin URL real se muestra «Sin foto», nunca una foto de stock', (
     assert.deepEqual(imagenDeProducto(url), { src: IMAGEN_SIN_FOTO, tieneFoto: false }, String(url));
   }
   assert.match(decodeURIComponent(IMAGEN_SIN_FOTO), /Sin foto/);
+  // Bancos de fotos genéricas (el seed base usaba Unsplash): nunca se presentan como la pieza exacta.
+  for (const url of ['https://images.unsplash.com/photo-1.jpg', 'https://www.pexels.com/x.jpg', 'https://cdn.pixabay.com/y.png',
+    'https://picsum.photos/400', 'https://via.placeholder.com/300'])
+    assert.deepEqual(imagenDeProducto(url), { src: IMAGEN_SIN_FOTO, tieneFoto: false }, url);
+  assert.equal(imagenDeProducto('https://unsplash.com.tienda.mx/pieza.jpg').tieneFoto, true, 'solo el host exacto o sus subdominios');
+});
+
+test('[compatibilidad] los valores por defecto de la base no se presentan como vehículo indicado', () => {
+  assert.equal(vehiculoIndicadoPorVendedor({ marca_vehiculo: 'Universal', anos_compatible: '2015-2025' }), '');
+  assert.equal(vehiculoIndicadoPorVendedor({ marca_vehiculo: 'universal ', modelo_ano: '2015-2025' }), '');
+  assert.equal(vehiculoIndicadoPorVendedor({ marca_vehiculo: 'Nissan', modelo_ano: '2015-2025' }), 'Nissan');
+  assert.equal(vehiculoIndicadoPorVendedor({ marca_vehiculo: 'Nissan', modelo_vehiculo: 'Versa', modelo_ano: '2015-2020' }), 'Nissan · Versa · 2015-2020');
+  assert.equal(vehiculoIndicadoPorVendedor({}), '');
+  assert.equal(vehiculoIndicadoPorVendedor({ marca_vehiculo: 42 }), '');
 });
 
 test('[entrega] ninguna tarifa promete tiempo de llegada', () => {

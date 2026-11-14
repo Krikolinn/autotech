@@ -65,7 +65,16 @@ test('[comprobante] HTML: no se llama factura, escapa todo y marca la demostraci
   assert.match(html, /No es una factura ni un comprobante fiscal \(CFDI\)/);
   assert.doesNotMatch(html.replace(/No es una factura[^<]*/, ''), /[Ff]actura/);
   assert.ok(html.includes(formatearMXN(1751.6)));
-  assert.ok(html.includes('Sin cobro en línea'));
+  // Modelo A: el pago es directo a cada vendedor; el comprobante no lo da por hecho ni lo atribuye a AutoTech.
+  assert.ok(html.includes('se paga directamente a cada vendedor; AutoTech no procesa pagos'));
+  assert.doesNotMatch(html, /[Pp]agado/);
+  const modelo = modeloComprobante({ pedido: PEDIDO, subOrdenes: SUB_ORDENES, items: ITEMS });
+  for (const g of modelo.grupos.filter((x) => x.tipo === 'refacciones')) {
+    const esperado = Math.round((g.lineas.reduce((t, l) => t + l.subtotalConIva, 0) + g.envioConIva) * 100) / 100;
+    assert.equal(g.totalConIva, esperado);
+    assert.ok(html.includes(formatearMXN(g.totalConIva)), 'total por vendedor visible');
+  }
+  assert.match(html, /Total con este vendedor \(IVA incluido\)/);
   assert.doesNotMatch(html, /DEMOSTRACIÓN: datos ficticios/, 'un pedido real no se marca como demo');
 
   const malicioso = htmlComprobante(modeloComprobante({

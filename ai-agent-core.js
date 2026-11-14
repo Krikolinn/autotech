@@ -29,6 +29,7 @@ import {
   formatearMXN,
   precioConIva,
   redondearMoneda,
+  vehiculoIndicadoPorVendedor,
 } from './logistics-core.js';
 
 // ══════════════════════════════════════════
@@ -545,7 +546,8 @@ export function buscarVariasPiezas({ filas, sucursales, destino, modalidad, cons
 export function compatibilidadSegunCatalogo(fila, filtros = {}) {
   const aviso = 'Según el catálogo del vendedor; confirmar motor/versión o número de parte antes de comprar.';
   if (!filtros.marca_auto && !filtros.modelo_auto) {
-    return { nivel: 'sin_vehiculo', detalle: `Indicada para ${fila.marca_vehiculo || 'vehículo no especificado'} ${fila.modelo_ano || ''}`.trim() + '. Pregunta el vehículo del cliente.' };
+    const indicado = vehiculoIndicadoPorVendedor(fila);
+    return { nivel: 'sin_vehiculo', detalle: `${indicado ? `El vendedor la indica para ${indicado}` : 'El vendedor no indicó vehículo'}. Pregunta el vehículo del cliente.` };
   }
   if (!Number.isInteger(filtros.ano) || !rangoAnos(fila.modelo_ano)) {
     return { nivel: 'falta_ano', detalle: `Coincide con ${fila.marca_vehiculo}, pero ${Number.isInteger(filtros.ano) ? 'la pieza no declara años' : 'falta el año del vehículo'}. ${aviso}` };

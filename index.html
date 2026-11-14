@@ -664,7 +664,7 @@
   <!-- ── MODAL: AUTH (Login / Register) ── -->
   <div id="auth-modal" role="dialog" aria-modal="true" aria-label="Iniciar sesión o crear cuenta" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
     <div class="modal-panel rounded-3xl w-full max-w-sm relative shadow-2xl p-7">
-      <aside class="text-xs my-3"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
+      <aside class="text-xs my-3 pr-10"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
       <button type="button" aria-label="Cerrar" onclick="window.AuthModule.toggleAuthModal()"
         class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm"><span aria-hidden="true">✕</span></button>
 
@@ -1076,8 +1076,8 @@
         <p id="cart-aviso-destinos" class="text-[10px] text-amber-400 leading-snug" aria-live="polite"></p>
         <button onclick="window.CartModule.openCheckout()"
           class="btn-primary w-full text-white font-black py-3.5 rounded-2xl text-sm flex items-center justify-center gap-2">
-          <i class="fa-solid fa-credit-card"></i>
-          Proceder al Checkout
+          <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+          Revisar y confirmar pedido
         </button>
 
         <button type="button" id="btn-cart-usar-gps" data-usar-gps onclick="window.usarMiGPS()"
@@ -1118,7 +1118,7 @@
   <!-- ── MODAL: CHECKOUT ── -->
   <div id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-titulo" class="fixed inset-0 modal-backdrop flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
     <div class="modal-panel rounded-3xl w-full max-w-md relative shadow-2xl p-7 my-8">
-      <aside class="text-xs my-3"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
+      <aside class="text-xs my-3 pr-10"><a href="privacidad.html?documento=privacidad_simplificado" target="_blank" rel="noopener" class="underline">Aviso de privacidad simplificado</a> · <a href="privacidad.html?documento=privacidad_integral" target="_blank" rel="noopener" class="underline">Aviso de privacidad integral</a><p class="text-amber-400">BORRADOR — modo de pruebas, no aprobado legalmente</p></aside>
       <button type="button" aria-label="Cerrar" onclick="window.CartModule.closeCheckout()"
         class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition text-sm"><span aria-hidden="true">✕</span></button>
 
@@ -1177,6 +1177,7 @@
       <p class="mb-4 text-[11px] text-zinc-400 leading-snug" role="note">
         <i class="fa-solid fa-circle-info mr-1" aria-hidden="true"></i>
         AutoTech todavía no cobra en línea: al confirmar, tu pedido se registra como <strong>Pendiente</strong> y no se realiza ningún cargo.
+        Pagas directamente a cada refaccionaria (el total de cada una aparece arriba y en tu comprobante, que no es factura ni CFDI).
       </p>
       <p id="checkout-aviso-demo" class="hidden mb-4 text-[11px] font-bold text-amber-300" role="note">
         Modo demostración: este pedido es de prueba y no se surtirá.
@@ -1184,7 +1185,7 @@
       <p id="checkout-aviso-pendiente" class="hidden mb-4 text-[11px] text-amber-300" role="alert" aria-live="polite"></p>
 
       <button id="btn-confirm-checkout" onclick="window.CartModule.confirmCheckout()" disabled aria-disabled="true"
-        title="Define todos los destinos de entrega antes de pagar"
+        title="Define todos los destinos de entrega antes de confirmar el pedido"
         class="btn-primary w-full text-white font-black py-3.5 rounded-2xl text-sm flex items-center justify-center gap-2">
         <i class="fa-solid fa-check-circle"></i>
         Confirmar Pedido

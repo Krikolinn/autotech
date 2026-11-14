@@ -692,7 +692,7 @@ export async function openCheckout() {
   // Antes de abrir el pago se vuelven a comprobar las direcciones guardadas contra la sesión vigente.
   await revalidarDestinosGuardados();
   if (hayDestinoInvalido()) {
-    showToast('Una dirección de tu carrito ya no está disponible. Elige un destino válido antes de pagar.', 'warning', 7000);
+    showToast('Una dirección de tu carrito ya no está disponible. Elige un destino válido antes de confirmar el pedido.', 'warning', 7000);
     renderCartItems();
     return;
   }
@@ -714,7 +714,7 @@ export async function abrirCheckoutSoloServicios() {
   if (cartServicios.length === 0) { showToast('No hay servicios para contratar', 'warning'); return; }
   await revalidarDestinosGuardados();
   if (cartServicios.some((s) => s.destino?.invalido === true)) {
-    showToast('El destino de un servicio ya no es válido. Quítalo o elige otro antes de pagar.', 'warning', 7000);
+    showToast('El destino de un servicio ya no es válido. Quítalo o elige otro antes de confirmar el pedido.', 'warning', 7000);
     renderCartItems();
     return;
   }
@@ -839,9 +839,9 @@ async function renderCheckoutSummary() {
     }
     if (desglose) desglose.innerHTML = filaImporte('Refacciones, envíos, servicios e IVA', 'Pendiente');
     if (total) total.textContent = 'Pendiente';
-    const motivo = resumenLocal.motivos[0] || 'Ubicación pendiente: define los destinos de entrega antes de pagar.';
+    const motivo = resumenLocal.motivos[0] || 'Ubicación pendiente: define los destinos de entrega antes de confirmar el pedido.';
     mostrarAvisoCheckout(motivo);
-    habilitarConfirmar(false, 'Define todos los destinos de entrega antes de pagar');
+    habilitarConfirmar(false, 'Define todos los destinos de entrega antes de confirmar el pedido');
     return;
   }
 
@@ -971,7 +971,7 @@ async function confirmarPedido() {
   // Bloqueo temprano: una entrega pendiente no llega al servidor.
   const estado = await obtenerResumenCarrito();
   if (!estado.resumen.listoParaPagar) {
-    showToast(estado.resumen.motivos[0] || 'Ubicación pendiente: define los destinos antes de pagar.', 'warning', 6000);
+    showToast(estado.resumen.motivos[0] || 'Ubicación pendiente: define los destinos antes de confirmar el pedido.', 'warning', 6000);
     await renderCheckoutSummary();
     return;
   }

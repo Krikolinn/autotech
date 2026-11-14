@@ -80,6 +80,9 @@ export function modeloComprobante({ pedido, subOrdenes = [], items = [] }) {
         destino: String(s.destino_texto ?? '').replace(/^\[[a-z_]+\]\s*/, ''),
         distanciaKm: s.distancia_km === null || s.distancia_km === undefined ? null : numero(s.distancia_km),
         envioConIva: esServicio ? null : precioConIva(s.costo_envio),
+        // Lo que el cliente paga directamente a este vendedor (líneas + envío, IVA incluido).
+        totalConIva: esServicio ? null
+          : Math.round((lineas.reduce((t, l) => t + l.subtotalConIva, 0) + precioConIva(s.costo_envio)) * 100) / 100,
         lineas,
       };
     });
@@ -137,6 +140,7 @@ export function htmlComprobante(m) {
         </tr>`).join('')}</tbody>
       </table>
       ${g.envioConIva !== null ? fila('Envío', formatearMXN(g.envioConIva)) : ''}
+      ${g.totalConIva !== null && g.totalConIva !== undefined ? fila('Total con este vendedor (IVA incluido)', formatearMXN(g.totalConIva), 'comprobante__fila--total') : ''}
     </section>`).join('');
 
   return `
@@ -148,7 +152,7 @@ export function htmlComprobante(m) {
     <div class="comprobante__datos">
       ${fila('Estado', m.estado)}
       ${fila('Entrega', m.metodoEntrega)}
-      ${fila('Pago', m.metodoPago ?? 'Sin cobro en línea')}
+      ${fila('Pago', m.metodoPago ?? 'Pendiente · se paga directamente a cada vendedor; AutoTech no procesa pagos')}
       ${m.referencias ? fila('Referencias', m.referencias) : ''}
     </div>
     ${grupos}

@@ -1548,7 +1548,35 @@ export const IMAGEN_SIN_FOTO = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
  */
 export function imagenDeProducto(url) {
   const texto = typeof url === 'string' ? url.trim() : '';
-  return /^https?:\/\//i.test(texto) ? { src: texto, tieneFoto: true } : { src: IMAGEN_SIN_FOTO, tieneFoto: false };
+  if (!/^https?:\/\//i.test(texto) || esBancoDeImagenesGenerico(texto)) return { src: IMAGEN_SIN_FOTO, tieneFoto: false };
+  return { src: texto, tieneFoto: true };
+}
+
+/** Bancos de fotos genéricas: nunca son la pieza exacta que vende la tienda (el seed base usaba Unsplash). */
+const BANCOS_DE_IMAGENES = Object.freeze(['unsplash.com', 'pexels.com', 'pixabay.com', 'picsum.photos', 'placehold.co', 'placeholder.com', 'via.placeholder.com']);
+function esBancoDeImagenesGenerico(url) {
+  let host;
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return true; }
+  return BANCOS_DE_IMAGENES.some((banco) => host === banco || host.endsWith(`.${banco}`));
+}
+
+/**
+ * Vehículo que el vendedor indicó para una pieza, sin convertir en afirmación los valores que la base
+ * pone cuando no se indicó nada: marca «Universal» y años «2015-2025» (supabase_schema.sql:101-104 e
+ * importación 20261116). Devuelve '' si no hay dato; nunca es una confirmación de compatibilidad.
+ * @param {{ marca_vehiculo?: unknown, modelo_vehiculo?: unknown, anos_compatible?: unknown, modelo_ano?: unknown }} fila
+ * @returns {string}
+ * @example vehiculoIndicadoPorVendedor({ marca_vehiculo: 'Universal', anos_compatible: '2015-2025' }) // ''
+ */
+export function vehiculoIndicadoPorVendedor(fila = {}) {
+  const limpio = (v) => (typeof v === 'string' ? v.trim() : '');
+  const marca = limpio(fila.marca_vehiculo);
+  const anos = limpio(fila.modelo_ano) || limpio(fila.anos_compatible);
+  return [
+    marca.toLowerCase() === 'universal' ? '' : marca,
+    limpio(fila.modelo_vehiculo),
+    anos === '2015-2025' ? '' : anos,
+  ].filter(Boolean).join(' · ');
 }
 
 /** Modalidad de entrega de cada tipo de destino de un ítem del carrito. */

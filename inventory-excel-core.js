@@ -14,8 +14,9 @@ export function normalizarFilasExcel(filas) {
     fila: Number.isInteger(f.__rowNum__) ? f.__rowNum__ + 1 : i + 2,
     sku: (texto(f.SKU) || texto(f.numero_parte)).toUpperCase(), nombre: texto(f.Nombre),
     marca_pieza: texto(f.Marca_Pieza, 'OEM'), categoria_id: numero(f.Categoria_ID ?? 1),
-    marca_vehiculo: texto(f.Marca_Vehiculo, 'Universal'), modelo_vehiculo: texto(f.Modelo_Vehiculo),
-    anos_compatible: texto(f.Anos_Compatible, '2015-2025'),
+    // Celdas vacías quedan vacías: no se inventa compatibilidad («Universal», «2015-2025»).
+    marca_vehiculo: texto(f.Marca_Vehiculo), modelo_vehiculo: texto(f.Modelo_Vehiculo),
+    anos_compatible: texto(f.Anos_Compatible),
     cantidad: numero(f.Cantidad), precio_compra: numero(f.Precio_Compra_Mayorista), precio_venta: numero(f.Precio_Venta_Publico),
     imagen_url: texto(f.Imagen_URL), descripcion: texto(f.Descripcion),
   }));

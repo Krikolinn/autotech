@@ -8,7 +8,7 @@ import { confirmar, solicitarTexto, conDisparador } from './dialogos.js';
 // ── IMPORTS ────────────────────────────────
 import { supabaseClient, showToast, getProductById } from './app.js';
 import { currentUser, currentRole } from './auth.js';
-import { escapeHTML, argumentoInline } from './logistics-core.js';
+import { escapeHTML, argumentoInline, vehiculoIndicadoPorVendedor } from './logistics-core.js';
 import { normalizarFilasExcel, htmlInformeImportacion, csvInformeImportacion, esImportacionNoDisponible, AVISO_IMPORTACION_NO_DISPONIBLE } from './inventory-excel-core.js';
 import { normalizarMembresias, elegirNegocioActivo, movimientoPorAjuste, htmlResumenDelivery } from './erp-negocio-core.js';
 import { estadoDesdeConfig, configDesdeEstado, validarConfigHorario, htmlEditorHorario, fechaEnZona } from './erp-horario-core.js';
@@ -2041,7 +2041,7 @@ function renderInventoryTable() {
         <td class="px-4 py-4">
           <div class="flex flex-col gap-1">
             <div class="text-white font-bold text-sm">${escapeHTML(p.nombre || 'Sin nombre')}</div>
-            <div class="text-zinc-500 text-xs">${escapeHTML(p.marca_vehiculo || 'Universal')} ${escapeHTML(p.modelo_vehiculo || '')}</div>
+            <div class="text-zinc-500 text-xs">${escapeHTML(vehiculoIndicadoPorVendedor(p) || 'Sin vehículo indicado')}</div>
             ${statusBadge}
           </div>
         </td>
@@ -2772,8 +2772,9 @@ export async function guardarNuevaRefaccionERP(event) {
         categoria_id: categoria_id,
         marca_vehiculo: marca_vehiculo,
         modelo_vehiculo: '', // Not in form, default empty
-        anos_compatible: modelo_ano || '2015-2025',
-        modelo_ano: modelo_ano || '2015-2025',
+        // Sin años indicados no se inventa un rango: la tarjeta mostrará «sin vehículo/años indicados».
+        anos_compatible: modelo_ano || null,
+        modelo_ano: modelo_ano || null,
         precio: precio,
         precio_venta_publico: precio,
         stock: stock,
