@@ -169,6 +169,21 @@ Deno.serve(async (req) => {
   // Tope de staging: solo cuentan las solicitudes que el control dejó pasar hacia el proveedor.
   if (ES_STAGING) llamadasStaging += 1;
 
+  // Un intento que pudo consumir (incierto) agota lo reservado: el respaldo solo se llama si la reserva se amplía
+  // antes (20261206). Sin ampliación posible, la cadena se detiene: los techos nunca se rebasan por un respaldo.
+  let intentosReservados = 1;
+  const autorizarIntento = async (candidato: { proveedor: string; modelo: string }, previos: Record<string, unknown>[]) => {
+    if (intentosDesdeMetricas(previos).filter((i) => i.resultado !== 'sin_consumo').length < intentosReservados) return true;
+    try {
+      const ampliada = await control.ampliar(reserva.reserva, candidato);
+      if (ampliada.ok) { intentosReservados += 1; return true; }
+      console.log(JSON.stringify({ evento: 'asesor_ia.ampliacion_negada', reserva: reserva.reserva, codigo: ampliada.codigo }));
+    } catch {
+      console.log(JSON.stringify({ evento: 'asesor_ia.control_no_disponible', reserva: reserva.reserva }));
+    }
+    return false;
+  };
+
   const inicio = Date.now();
   const metricas: Record<string, unknown>[] = [];
   let excepcion = false;
@@ -179,6 +194,7 @@ Deno.serve(async (req) => {
       fetch,
       // Métricas sin contenido, sin claves y sin datos de la persona.
       registrar: (metrica: Record<string, unknown>) => { metricas.push(metrica); console.log(JSON.stringify(metrica)); },
+      autorizarIntento,
       timeoutMs: Number(Deno.env.get('AI_TIMEOUT_MS')) || 20_000,
       maxTokens: MAX_TOKENS_SALIDA,
       esfuerzoRazonamiento: Deno.env.get('AI_REASONING_EFFORT') || 'low',

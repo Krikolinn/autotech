@@ -10,7 +10,7 @@ import { buscarBinarios, crearPostgresLocal } from './helpers/postgres-local.mjs
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => readFileSync(path.join(RAIZ, f), 'utf8');
 const CADENA = [...leer('tests/salud-operativa.test.mjs').matchAll(/^  '([^']+\.sql)',$/gm)].map((m) => m[1])
-  .filter((f) => !f.includes('20261205'));   // se aplica en la prueba para medir la huella previa
+  .filter((f) => !/2026120[56]/.test(f));   // 20261205 se aplica en la prueba (huella previa); 20261206 depende de ella
 const MIGRACION = 'supabase/migrations/20261205_consumo_ia.sql';
 const REVERSION = 'supabase/operaciones/reversion_consumo_ia_20261205.sql';
 

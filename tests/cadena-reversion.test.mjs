@@ -23,6 +23,7 @@ const REVERSION = {
   20261203: 'reversion_bloqueo_compatible_auth_20261203.sql',
   20261204: 'reversion_catalogo_fotos_20261204.sql',
   20261205: 'reversion_consumo_ia_20261205.sql',
+  20261206: 'reversion_consumo_ia_respaldo_20261206.sql',
 };
 const leer = f => readFileSync(path.join(RAIZ, f), 'utf8');
 

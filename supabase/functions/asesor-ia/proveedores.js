@@ -383,6 +383,8 @@ export function construirCadena(leerEnv) {
  *   espera ese tiempo y recorre la cadena una vez más: las cuotas por minuto se recuperan en segundos
  *   y un ciclo del agente de varios pasos las agota a mitad del ciclo.
  * - Respeta un presupuesto total de tiempo.
+ * - `autorizarIntento(candidato, previos)` (opcional) se consulta antes de cada intento con las métricas de los intentos
+ *   ya hechos: si devuelve false, la cadena se detiene sin llamar al proveedor (control de consumo, AT-SEC-7).
  * - Registra una métrica por intento: proveedor, modelo, latencia, éxito, código y tokens.
  *   Nunca registra el contenido ni la clave.
  * @returns {Promise<{ ok: true, respuesta: object, candidato: object } | { ok: false, codigo: string, reintentarS?: number }>}
@@ -390,19 +392,21 @@ export function construirCadena(leerEnv) {
 export async function ejecutarConRespaldo(solicitud, opciones) {
   const { ahora = () => Date.now(), esperar = (ms) => new Promise((r) => setTimeout(r, ms)), esperaMaxS = 15, presupuestoMs = 45000 } = opciones;
   const inicio = ahora();
-  const primera = await recorrerCadena(solicitud, { ...opciones, ahora, presupuestoMs, inicio, ronda: 1 });
+  const previos = [];   // métricas de los intentos de esta solicitud, en ambas rondas
+  const primera = await recorrerCadena(solicitud, { ...opciones, ahora, presupuestoMs, inicio, previos, ronda: 1 });
   if (primera.ok || primera.codigo !== 'rate_limit' || primera.reintentarS === null || primera.reintentarS > esperaMaxS) return primera;
   const esperaMs = Math.ceil(primera.reintentarS * 1000) + 250;
   if (presupuestoMs - (ahora() - inicio) - esperaMs < 5000) return primera;
   await esperar(esperaMs);
-  return recorrerCadena(solicitud, { ...opciones, ahora, presupuestoMs, inicio, ronda: 2 });
+  return recorrerCadena(solicitud, { ...opciones, ahora, presupuestoMs, inicio, previos, ronda: 2 });
 }
 
 async function recorrerCadena(solicitud, {
-  candidatos, fetch: fetchFn, ahora, registrar = () => {}, inicio, ronda,
+  candidatos, fetch: fetchFn, ahora, registrar = () => {}, inicio, ronda, previos, autorizarIntento = null,
   timeoutMs = 20000, presupuestoMs, maxTokens = 1024, esfuerzoRazonamiento = 'low',
 }) {
   if (candidatos.length === 0) return { ok: false, codigo: 'sin_proveedor' };
+  const anotar = (metrica) => { previos.push(metrica); registrar(metrica); };
   const conImagenes = tieneImagenes(solicitud);
   const proveedoresSinAcceso = new Set();
   let ultimoCodigo = 'sin_proveedor';
@@ -412,19 +416,24 @@ async function recorrerCadena(solicitud, {
     const base = { evento: 'asesor_ia.intento', ronda, intento: intento + 1, proveedor: candidato.proveedor, modelo: candidato.modelo };
     if (proveedoresSinAcceso.has(candidato.proveedor)) continue;
     if (conImagenes && !capacidadesDe(candidato.proveedor, candidato.modelo).imagenes) {
-      registrar({ ...base, ok: false, codigo: 'imagen_no_soportada', latencia_ms: 0 });
+      anotar({ ...base, ok: false, codigo: 'imagen_no_soportada', latencia_ms: 0 });
       ultimoCodigo = 'imagen_no_soportada';
       continue;
     }
     const restante = presupuestoMs - (ahora() - inicio);
     if (restante <= 1000) { ultimoCodigo = 'timeout'; break; }
+    if (autorizarIntento && !(await autorizarIntento(candidato, previos))) {
+      // Sin presupuesto para este intento: no se llama y no cuenta como intento (no pudo consumir nada).
+      registrar({ ...base, evento: 'asesor_ia.respaldo_denegado' });
+      break;
+    }
     const t0 = ahora();
     try {
       const respuesta = await ADAPTADORES[candidato.proveedor].generar(solicitud, {
         modelo: candidato.modelo, clave: candidato.clave, fetch: fetchFn,
         timeoutMs: Math.min(timeoutMs, restante), maxTokens, esfuerzoRazonamiento,
       });
-      registrar({
+      anotar({
         ...base, ok: true, codigo: null, latencia_ms: ahora() - t0,
         tokens_entrada: respuesta.uso?.entrada ?? null, tokens_salida: respuesta.uso?.salida ?? null,
         ...(respuesta.uso?.cache != null ? { tokens_cache: respuesta.uso.cache } : {}),
@@ -433,7 +442,7 @@ async function recorrerCadena(solicitud, {
       return { ok: true, respuesta, candidato: { proveedor: candidato.proveedor, modelo: candidato.modelo } };
     } catch (err) {
       const fallo = err instanceof ErrorProveedor ? err : new ErrorProveedor('respuesta_invalida', { detalle: 'excepción' });
-      registrar({
+      anotar({
         ...base, ok: false, codigo: fallo.codigo, estado_http: fallo.estado, latencia_ms: ahora() - t0,
         ...(fallo.codigo === 'rate_limit' ? { limite: fallo.limite, reintentar_s: fallo.reintentarS, tipo: fallo.tipo, encabezados: fallo.encabezados } : {}),
       });

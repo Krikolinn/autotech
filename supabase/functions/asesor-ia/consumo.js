@@ -99,6 +99,8 @@ export function crearControlConsumo({ url, claveServicio, fetch: fetchFn, timeou
       p_candidatos: candidatos.map(({ proveedor, modelo }) => ({ proveedor, modelo })),   // nunca la clave del proveedor
       p_tokens_texto: tokensTexto, p_imagenes: imagenes, p_max_salida: maxSalida,
     }),
+    /** Un intento más (respaldo tras un intento que pudo consumir); { ok: false, codigo } si no cabe en el presupuesto. */
+    ampliar: (reserva, { proveedor, modelo }) => rpc('ia_ampliar_reserva', { p_reserva: reserva, p_proveedor: proveedor, p_modelo: modelo }),
     finalizar: (reserva, intentos) => rpc('ia_finalizar_consumo', { p_reserva: reserva, p_intentos: intentos }),
   };
 }

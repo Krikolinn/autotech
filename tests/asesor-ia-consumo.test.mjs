@@ -7,6 +7,7 @@ import {
   estimarTokensTexto, contarImagenes, intentosDesdeMetricas, crearControlConsumo, RESPUESTA_CONTROL, IDEMPOTENCIA_VALIDA, CARACTERES_POR_TOKEN,
 } from '../supabase/functions/asesor-ia/consumo.js';
 import { mensajeErrorAsesor, claveIdempotencia } from '../ai-agent-core.js';
+import { ejecutarConRespaldo } from '../supabase/functions/asesor-ia/proveedores.js';
 
 const leer = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
@@ -92,4 +93,33 @@ test('[consumo] asesor-ia: reserva tras sesión y validación, antes del proveed
   assert.match(fuente, /reserva = \{ ok: false, codigo: 'control_no_disponible' \}/, 'falla cerrada');
   for (const linea of fuente.split('\n').filter((l) => l.includes('console.log('))) assert.doesNotMatch(linea, /user\.(id|email)/, linea.trim());
   assert.doesNotMatch(leer('ai-agent.js'), /SERVICE_ROLE/, 'la clave de servicio nunca está en el navegador');
+});
+
+test('[consumo] respaldo: autorizarIntento decide antes de cada intento; negado, no hay llamada ni intento registrado', async () => {
+  const candidatos = [{ proveedor: 'groq', modelo: 'openai/gpt-oss-120b', clave: 'a' }, { proveedor: 'groq', modelo: 'qwen/qwen3.8-27b', clave: 'b' }];
+  const solicitud = { contents: [{ role: 'user', parts: [{ text: 'hola' }] }] };
+  const llamadas = [];
+  const caido = async (url, init) => { llamadas.push(JSON.parse(init.body).model); return { ok: false, status: 503, headers: { get: () => null }, json: async () => ({}) }; };
+  for (const [permitir, esperadas] of [[false, 1], [true, 2]]) {
+    llamadas.length = 0;
+    const metricas = [], consultas = [];
+    const r = await ejecutarConRespaldo(solicitud, { candidatos, fetch: caido, registrar: (m) => metricas.push(m), timeoutMs: 100, presupuestoMs: 2000, esperaMaxS: 0,
+      autorizarIntento: async (candidato, previos) => { consultas.push([candidato.modelo, previos.length]); return previos.length === 0 || permitir; } });
+    assert.equal(llamadas.length, esperadas);
+    assert.deepEqual(consultas.map(([, n]) => n), permitir ? [0, 1] : [0, 1], 'se consulta con los intentos previos');
+    assert.equal(r.ok, false);
+    assert.equal(intentosDesdeMetricas(metricas).length, esperadas, 'el intento negado no se registra como intento');
+    assert.equal(metricas.some((m) => m.evento === 'asesor_ia.respaldo_denegado'), !permitir);
+    assert.ok(!JSON.stringify(consultas).includes('"b"'), 'la clave del proveedor no se expone al hook más allá del candidato');
+  }
+  const sinHook = await ejecutarConRespaldo(solicitud, { candidatos, fetch: caido, registrar: () => {}, timeoutMs: 100, presupuestoMs: 2000, esperaMaxS: 0 });
+  assert.equal(sinHook.ok, false, 'sin hook la cadena se comporta como antes');
+});
+
+test('[consumo] asesor-ia: tras un intento que pudo consumir, el respaldo exige ampliar la reserva (20261206)', () => {
+  const fuente = leer('supabase/functions/asesor-ia/index.ts');
+  assert.match(fuente, /intentosDesdeMetricas\(previos\)\.filter\(\(i\) => i\.resultado !== 'sin_consumo'\)\.length < intentosReservados/);
+  assert.match(fuente, /const ampliada = await control\.ampliar\(reserva\.reserva, candidato\);/);
+  assert.match(fuente, /autorizarIntento,\n/);
+  assert.ok(fuente.indexOf('return false;\n  };') > fuente.indexOf('control.ampliar('), 'si la ampliación falla o el control no responde, no hay respaldo');
 });

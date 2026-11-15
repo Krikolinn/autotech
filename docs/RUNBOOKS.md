@@ -175,6 +175,17 @@ Migración `supabase/migrations/20261205_consumo_ia.sql` (reversión `supabase/o
 y módulo `supabase/functions/asesor-ia/consumo.js`. Pruebas: `tests/consumo-ia.test.mjs` (Postgres real, 12) y
 `tests/asesor-ia-consumo.test.mjs` (6).
 
+**Corrección 20261206 (local, sin aplicar):** la revisión independiente encontró, y
+`tests/consumo-ia-respaldo.test.mjs` confirmó, que un timeout seguido de un respaldo rebasaba los techos.
+- Ejemplo: con un techo diario de 4,024 tokens, el contador llegó a 6,724; con 3 modelos, a 11,548. El techo de USD
+  también se rebasaba.
+- Causa: la reserva cubría un intento y el cierre suma cada intento que pudo consumir.
+- Corrección: `ia_ampliar_reserva` (solo `service_role`, mismos bloqueos y límites, máximo 5 intentos por solicitud) y
+  el hook `autorizarIntento` de `ejecutarConRespaldo`. Tras un intento incierto, el respaldo solo se llama si la
+  ampliación cabe; si no, la cadena se detiene con el error del intento previo.
+- Staging no estaba expuesto (un intento por solicitud, sin segunda ronda); producción sí (cadena de 2–3 modelos).
+- Para staging: respaldo, ensayo y aplicación de 20261206, y luego `asesor-ia` v7 (requiere autorización).
+
 **Flujo por solicitud** (Edge Function, con el usuario ya autenticado y el cuerpo validado):
 1. `ia_reservar_consumo` (solo `service_role`) bloquea los contadores en orden fijo (mes global → día global → día del
    usuario) y comprueba: pausa, tamaño, idempotencia, por minuto, simultáneas, por día, fotos, tokens del usuario,
