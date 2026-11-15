@@ -1,4 +1,3 @@
-
 # AutoTech: configuracion local y respaldos privados
 
 node_modules/
@@ -19,7 +18,6 @@ coverage/
 /roles.sql
 /schema.sql
 /backups/
-/respaldos/
 .kiro/settings/
 
 # Respaldos lógicos de producción (contienen correos y datos de negocio): nunca al repositorio
@@ -30,3 +28,28 @@ coverage/
 /dist-staging/
 /.wrangler/
 /reportes/
+
+# Configuración local de Claude Code (la compartida es .claude/settings.json)
+.claude/settings.local.json
+
+# Certificados, claves privadas y archivos de credenciales
+*.pem
+*.key
+*.p12
+*.pfx
+*.cred
+/credenciales/
+
+# Estado local de la CLI de Supabase
+supabase/.temp/
+supabase/.branches/
+
+# Bases de datos SQLite locales
+*.sqlite
+*.sqlite3
+*.db
+
+# Archivos del sistema operativo
+.DS_Store
+Thumbs.db
+Desktop.ini
