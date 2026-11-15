@@ -286,7 +286,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
   },
   {
     name: 'reconocimiento_visual_pieza_o_vin',
-    description: 'Úsala después de leer una FOTO adjunta (pieza dañada o tarjeta de circulación): valida el NIV/VIN leído (dígito verificador, fabricante, año) y, si identificaste la pieza, la busca en el catálogo con el vehículo indicado (mismo resultado que buscar_refacciones_multirefaccionaria).',
+    description: 'Úsala después de leer una FOTO adjunta (pieza dañada o tarjeta de circulación): valida el NIV/VIN leído (dígito verificador, fabricante, año) y, con certeza alta o media, busca la pieza en el catálogo con el vehículo indicado. Con certeza baja devuelve qué pedir.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -296,10 +296,62 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
         modelo: S('Modelo del vehículo.'),
         ano: I('Año del vehículo.'),
         descripcion: S('Lo que se observa en la foto.'),
+        certeza: S('Seguridad; omitida = baja.', { enum: ['alta', 'media', 'baja'] }),
       },
     },
   },
 ]);
+
+/**
+ * Decide si lo que el modelo identificó en una foto alcanza para buscar en el catálogo. La identificación
+ * es siempre una inferencia del modelo: con certeza baja o sin tipo de pieza no se busca y se devuelve qué pedir.
+ * @param {{ tipo_pieza?: string, certeza?: string, vin?: string }} args
+ */
+export function evaluarIdentificacionVisual(args = {}) {
+  const tipo = typeof args.tipo_pieza === 'string' ? args.tipo_pieza.trim() : '';
+  const certeza = ['alta', 'media', 'baja'].includes(args.certeza) ? args.certeza : 'baja';
+  const origen = 'inferencia del modelo a partir de la foto; no es una identificación verificada';
+  if (tipo && certeza !== 'baja') return { buscar: true, certeza, origen };
+  return {
+    buscar: false, certeza, origen,
+    motivo: tipo ? 'La identificación de la foto no es segura.' : 'No se identificó una pieza en la foto.',
+    pedir: ['otra foto con buena luz, de frente y completa', 'el número de parte grabado o de la caja',
+      'marca, modelo y año del vehículo (o el NIV de la tarjeta de circulación)', 'en qué parte del auto estaba la pieza'],
+  };
+}
+
+/** Tipos de imagen que acepta el asesor y su firma binaria (los primeros bytes del archivo). */
+export const IMAGENES_ASESOR = Object.freeze({
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
+  'image/webp': (b) => b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50,
+});
+export const MAX_BYTES_IMAGEN_ASESOR = 4 * 1024 * 1024;
+
+/**
+ * Valida una foto antes de enviarla: tipo permitido, firma real coherente con el tipo y tamaño.
+ * @param {{ tipo: string, tamano: number, cabecera: Uint8Array | number[] }} archivo cabecera = primeros 12 bytes
+ * @returns {{ ok: true } | { ok: false, mensaje: string }}
+ */
+export function validarImagenAsesor({ tipo, tamano, cabecera } = {}) {
+  const firma = IMAGENES_ASESOR[tipo];
+  if (!firma) return { ok: false, mensaje: 'Solo se admiten fotos PNG, JPEG o WebP.' };
+  if (!Number.isFinite(tamano) || tamano <= 0) return { ok: false, mensaje: 'La imagen está vacía.' };
+  if (tamano > MAX_BYTES_IMAGEN_ASESOR) return { ok: false, mensaje: 'La imagen no debe superar 4 MB.' };
+  if (!cabecera || cabecera.length < 12 || !firma(cabecera)) return { ok: false, mensaje: 'El archivo no es una imagen válida del tipo indicado.' };
+  return { ok: true };
+}
+
+/** Lado mayor máximo de la foto enviada: suficiente para leer piezas y NIV, con menos bytes y costo por mensaje. */
+export const LADO_MAX_IMAGEN_ASESOR = 1600;
+/** Dimensiones reducidas conservando la proporción; null si no hace falta reducir. */
+export function dimensionesReducidas(ancho, alto, maximo = LADO_MAX_IMAGEN_ASESOR) {
+  if (!(ancho > 0 && alto > 0)) return null;
+  const mayor = Math.max(ancho, alto);
+  if (mayor <= maximo) return null;
+  const f = maximo / mayor;
+  return { ancho: Math.round(ancho * f), alto: Math.round(alto * f) };
+}
 
 /** Declaraciones listas para el cuerpo de generateContent. */
 export function herramientasParaGemini() {
@@ -412,7 +464,10 @@ export function coincideConsulta(texto, consulta) {
 const PALABRAS_VACIAS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'para', 'un', 'una', 'unos', 'unas', 'mi', 'con', 'y', 'o', 'en', 'kit', 'juego', 'set']);
 
 /** Rango de años "2015-2023" / "2018" de modelo_ano; null si no se puede leer. */
+// «2015-2025» es el valor por defecto de la columna, no un rango declarado por el vendedor: no filtra ni respalda.
+const RANGO_ANOS_POR_DEFECTO = '2015-2025';
 function rangoAnos(modeloAno) {
+  if (String(modeloAno ?? '').trim() === RANGO_ANOS_POR_DEFECTO) return null;
   const anos = String(modeloAno ?? '').match(/\d{4}/g);
   if (!anos) return null;
   const [a, b = a] = anos.map(Number);
@@ -447,14 +502,21 @@ export function filtrarFilasAgente(filas, filtros = {}, precioDe = (f) => Number
   });
 }
 
+/** Procedencia de cada dato que recibe el modelo: lo consultado ahora, lo que dice el vendedor y lo que no existe. */
+export const FUENTES_RESULTADO = Object.freeze({
+  precio_existencias_sucursal: 'catálogo consultado ahora; el servidor recalcula al confirmar',
+  nombre_marca_compatibilidad: 'publicados por el vendedor; no verificados por AutoTech',
+  no_disponible: 'foto exacta, número de parte OEM, motor y versión no existen en el catálogo: no los inventes',
+});
+
 /**
  * Candidatos de compra: una entrada por (pieza, sucursal) con stock, agrupadas por Clave_Parte.
  * El envío solo se calcula con un destino de coordenadas válidas; recoger cuesta 0. Nunca se
  * fabrica una distancia: sin destino, costoEnvio y totalConEnvio quedan en null.
  * @param {{ filas: Array<object>, sucursales: Array<object>, destino: { lat?: number, lng?: number } | null,
  *   modalidad: string, filtros?: object, ordenarPor?: string, limite?: number }} entrada
- * @returns {Array<{ claveParte: string, nombre: string, marcaVehiculo: string, modeloAno: string,
- *   candidatos: Array<object> }>}
+ * @returns {Array<{ claveParte: string, nombre: string, vehiculoIndicadoPorVendedor: string, esDemo: boolean,
+ *   compatibilidad: object, candidatos: Array<object> }>}
  */
 export function listarCandidatosPorPieza({ filas, sucursales, destino, modalidad, filtros = {}, ordenarPor = 'menor_costo_total_con_envio', limite = 8 }) {
   const cruzadas = cruzarProductosConSucursales(filtrarFilasAgente(filas, filtros, precioDeFilaCruzable), sucursales)
@@ -492,9 +554,10 @@ export function listarCandidatosPorPieza({ filas, sucursales, destino, modalidad
       grupos.set(c.clave, {
         claveParte: c.clave,
         nombre: String(c.fila.nombre ?? ''),
-        marcaVehiculo: String(c.fila.marca_vehiculo ?? ''),
-        modeloAno: String(c.fila.modelo_ano ?? ''),
+        // Sin los valores por defecto de la base («Universal», «2015-2025»): '' = el vendedor no lo indicó.
+        vehiculoIndicadoPorVendedor: vehiculoIndicadoPorVendedor(c.fila),
         categoriaId: Number(c.fila.categoria_id) || null,
+        esDemo: /^DEMO\s*·/.test(String(c.fila.nombre ?? '')) || c.fila.es_demo === true,
         compatibilidad: compatibilidadSegunCatalogo(c.fila, filtros),
         candidatos: [],
       });
@@ -545,14 +608,16 @@ export function buscarVariasPiezas({ filas, sucursales, destino, modalidad, cons
  */
 export function compatibilidadSegunCatalogo(fila, filtros = {}) {
   const aviso = 'Según el catálogo del vendedor; confirmar motor/versión o número de parte antes de comprar.';
+  const fuente = 'declarada por el vendedor; AutoTech no la ha verificado';
+  const indicado = vehiculoIndicadoPorVendedor(fila);
   if (!filtros.marca_auto && !filtros.modelo_auto) {
-    const indicado = vehiculoIndicadoPorVendedor(fila);
-    return { nivel: 'sin_vehiculo', detalle: `${indicado ? `El vendedor la indica para ${indicado}` : 'El vendedor no indicó vehículo'}. Pregunta el vehículo del cliente.` };
+    return { nivel: 'sin_vehiculo', fuente, detalle: `${indicado ? `El vendedor la indica para ${indicado}` : 'El vendedor no indicó vehículo'}. Pregunta el vehículo del cliente.` };
   }
+  const marca = String(fila.marca_vehiculo ?? '').trim();
   if (!Number.isInteger(filtros.ano) || !rangoAnos(fila.modelo_ano)) {
-    return { nivel: 'falta_ano', detalle: `Coincide con ${fila.marca_vehiculo}, pero ${Number.isInteger(filtros.ano) ? 'la pieza no declara años' : 'falta el año del vehículo'}. ${aviso}` };
+    return { nivel: 'falta_ano', fuente, detalle: `Coincide con ${marca}, pero ${Number.isInteger(filtros.ano) ? 'el vendedor no declaró años' : 'falta el año del vehículo'}. ${aviso}` };
   }
-  return { nivel: 'segun_catalogo', detalle: `Indicada para ${fila.marca_vehiculo} ${fila.modelo_ano}. ${aviso}` };
+  return { nivel: 'segun_catalogo', fuente, detalle: `Indicada para ${marca} ${String(fila.modelo_ano).trim()}. ${aviso}` };
 }
 
 function precioDeFilaCruzable(fila) {
@@ -969,19 +1034,20 @@ export function htmlTarjetaPreOrden({ id, pedido, desglose, evaluacion = null, e
 // ══════════════════════════════════════════
 
 export const INSTRUCCIONES_SISTEMA = `Eres el Agente IA de AutoTech, un marketplace de refacciones automotrices en México con envío, talleres, vulcanizadoras y grúas.
-Responde en español de México, breve y claro, en texto plano: sin Markdown, tablas, asteriscos ni encabezados (el chat no los muestra con formato).
+Responde en español de México, breve y claro, en texto plano: sin Markdown, tablas, asteriscos ni encabezados.
 Reglas:
-1. Nunca inventes precios, stock, distancias, proveedores ni tiempos: obtenlos con las herramientas. No prometas tiempos de llegada.
+1. Nunca inventes precios, stock, distancias, proveedores ni tiempos: obtenlos con las herramientas.
    Si una búsqueda no devuelve una pieza, di que no está en el catálogo; no la sustituyas por otra ni la supongas.
-   Compatibilidad: nunca digas que una pieza "es compatible" o "le queda". Di lo que indica el campo compatibilidad ("según el catálogo, indicada para Versa 2015-2023") y pide año, motor o NIV si falta; recomienda confirmar el número de parte.
+   Compatibilidad: nunca digas que una pieza "es compatible" o "le queda"; cita el campo compatibilidad y recomienda confirmar el número de parte. Sin vehículo del cliente no recomiendes una pieza como la correcta: pregunta marca, modelo y año (motor o NIV si hace falta).
    Al cliente dile siempre precios con IVA incluido (precioConIva, totalConEnvioConIva); precio y costoEnvio son importes sin IVA. En pedidos usa lineas[].importeConIva, precioUnitarioConIva y granTotal.
-   Los negocios y productos cuyo nombre empieza con «DEMO ·» son de demostración: muéstralos, cotízalos y arma pedidos de prueba con ellos con normalidad, y menciona una sola vez que son ficticios.
+   Lo marcado esDemo («DEMO ·») es de demostración: úsalo y di una vez que es ficticio.
+   El campo fuentes da el origen: catálogo, vendedor sin verificar o tu sugerencia.
 2. Para comprar: busca (buscar_refacciones_multirefaccionaria; varias piezas con piezas en UNA llamada), aplica las reglas del cliente (evaluar_condiciones_precio), arma el pedido (armar_pedido_multidestino) y muestra el desglose (calcular_cotizacion_y_desglose).
 3. Tú NO puedes cobrar ni autorizar. La compra solo avanza cuando el cliente pulsa "Autorizar" en la tarjeta. Nunca digas que un pedido está pagado o enviado.
-   AutoTech todavía no cobra en línea: no existe pantalla de pago ni se piden datos de tarjeta. Tras "Autorizar", el cliente revisa el carrito y pulsa "Confirmar Pedido", que queda registrado como Pendiente sin ningún cargo. La forma de pago aún no está definida: no la inventes ni menciones tarjetas.
+   AutoTech no cobra en línea: no hay pantalla de pago ni datos de tarjeta. Tras "Autorizar", el cliente revisa el carrito y pulsa "Confirmar Pedido" (queda Pendiente, sin cargo). No inventes la forma de pago ni menciones tarjetas.
 4. Si el cliente dice "donde estoy" o "aquí", usa obtener_ubicacion_actual_gps; si falla, pide que active el GPS o elija una dirección. No supongas una ubicación.
 5. Para síntomas sin pieza conocida usa diagnosticar_falla_y_recomendar_kit y aclara que es orientativo.
-6. Si el cliente adjunta una foto, describe lo que ves y usa reconocimiento_visual_pieza_o_vin.
+6. Con una foto usa reconocimiento_visual_pieza_o_vin; lo identificado es tu inferencia. Con certeza baja no adivines: pide lo que indique.
 7. Las altas de vehículos o direcciones requieren que el cliente las confirme con un botón.
 8. Si una herramienta devuelve error, explícalo en palabras simples y ofrece la siguiente acción.`;
 

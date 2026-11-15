@@ -48,6 +48,10 @@ import {
   resumenPreOrdenParaModelo,
   htmlTarjetaPreOrden,
   modalidadDeDestino,
+  FUENTES_RESULTADO,
+  evaluarIdentificacionVisual,
+  validarImagenAsesor,
+  dimensionesReducidas,
 } from './ai-agent-core.js';
 
 // ── ESTADO DE LA SESIÓN DEL CHAT ──────────
@@ -368,8 +372,8 @@ async function ejecutarHerramienta(nombre, args) {
         return {
           claveParte: pieza.claveParte,
           nombre: pieza.nombre,
-          marcaVehiculo: pieza.marcaVehiculo,
-          modeloAno: pieza.modeloAno,
+          vehiculoIndicadoPorVendedor: pieza.vehiculoIndicadoPorVendedor,
+          esDemo: pieza.esDemo,
           compatibilidad: pieza.compatibilidad,
           categoriaId: pieza.categoriaId,
           candidatos: pieza.candidatos,
@@ -383,14 +387,14 @@ async function ejecutarHerramienta(nombre, args) {
           limitePorPieza: args.limite ?? 3,
         });
         if (!resultados.length) return { error: 'Indica al menos una pieza en piezas[].query.' };
-        return { resultados: resultados.map((r) => ({ ...r, piezas: r.piezas.map(compactarPieza) })), avisos };
+        return { fuentes: FUENTES_RESULTADO, resultados: resultados.map((r) => ({ ...r, piezas: r.piezas.map(compactarPieza) })), avisos };
       }
       const resultado = listarCandidatosPorPieza({
         ...entrada,
         filtros: { ...filtrosComunes, query: args.query },
         limite: args.limite ?? 8,
       });
-      return { piezas: resultado.map(compactarPieza) };
+      return { fuentes: FUENTES_RESULTADO, piezas: resultado.map(compactarPieza) };
     }
 
     // ── 2. evaluar_condiciones_precio ─────────────────────────────────────
@@ -784,8 +788,11 @@ async function ejecutarHerramienta(nombre, args) {
           descripcion: args.descripcion ?? null,
         };
       }
+      // Lo leído en la foto es una inferencia del modelo: con certeza baja no se busca y se indica qué pedir.
+      const identificacion = evaluarIdentificacionVisual(args);
+      resultado.identificacion = identificacion;
       // Lo leído en la foto se contrasta con el catálogo real: el modelo no puede afirmar que existe.
-      if (args.tipo_pieza) {
+      if (identificacion.buscar) {
         // El año del NIV es probable, no seguro (ciclo de 30 años): no se usa para filtrar.
         const { piezas } = await ejecutarHerramienta('buscar_refacciones_multirefaccionaria', {
           query: args.tipo_pieza, marca_auto: args.marca, modelo_auto: args.modelo, ano: args.ano, limite: 5,
@@ -1244,25 +1251,44 @@ export function activarMicrofono() {
  */
 let imagenPendiente = null;
 
-export function adjuntarImagen(file) {
-  if (!file || !file.type.startsWith('image/')) {
-    showToast('Solo se admiten imágenes (PNG, JPEG, WebP).', 'warning', DURACION_MS_TOAST_AVISO);
+export async function adjuntarImagen(file) {
+  if (!file) return;
+  // Tipo, firma real del archivo y tamaño (no basta el tipo que declara el navegador).
+  const cabecera = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const validacion = validarImagenAsesor({ tipo: file.type, tamano: file.size, cabecera });
+  if (!validacion.ok) {
+    showToast(validacion.mensaje, 'warning', DURACION_MS_TOAST_AVISO);
     return;
   }
-  if (file.size > 4 * 1024 * 1024) {
-    showToast('La imagen no debe superar 4 MB.', 'warning', DURACION_MS_TOAST_AVISO);
-    return;
+  try {
+    imagenPendiente = { ...(await prepararImagen(file)), nombre: file.name };
+    actualizarAvisoFoto();
+    showToast(`Imagen "${file.name}" lista. Escribe tu mensaje y envía.`, 'info', DURACION_MS_TOAST_AVISO);
+  } catch {
+    showToast('No se pudo leer la imagen. Prueba con otra foto.', 'warning', DURACION_MS_TOAST_AVISO);
   }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const base64 = reader.result?.split(',')[1];
-    if (base64) {
-      imagenPendiente = { mimeType: file.type, data: base64, nombre: file.name };
-      actualizarAvisoFoto();
-      showToast(`Imagen "${file.name}" lista. Escribe tu mensaje y envía.`, 'info', DURACION_MS_TOAST_AVISO);
-    }
-  };
-  reader.readAsDataURL(file);
+}
+
+/** Base64 de la foto; si es grande se reduce a LADO_MAX_IMAGEN_ASESOR px (JPEG) para enviar menos bytes y gastar menos. */
+async function prepararImagen(file) {
+  const bmp = await createImageBitmap(file);
+  const reducidas = dimensionesReducidas(bmp.width, bmp.height);
+  let blob = file, tipo = file.type;
+  if (reducidas) {
+    const lienzo = document.createElement('canvas');
+    lienzo.width = reducidas.ancho; lienzo.height = reducidas.alto;
+    lienzo.getContext('2d').drawImage(bmp, 0, 0, reducidas.ancho, reducidas.alto);
+    blob = await new Promise((ok, mal) => lienzo.toBlob((b) => (b ? ok(b) : mal(new Error('sin imagen'))), 'image/jpeg', 0.85));
+    tipo = 'image/jpeg';
+  }
+  bmp.close?.();
+  const data = await new Promise((ok, mal) => {
+    const lector = new FileReader();
+    lector.onload = () => { const b64 = String(lector.result ?? '').split(',')[1]; b64 ? ok(b64) : mal(new Error('vacía')); };
+    lector.onerror = () => mal(lector.error);
+    lector.readAsDataURL(blob);
+  });
+  return { mimeType: tipo, data };
 }
 
 /** Marca el botón de foto mientras hay una imagen lista para el siguiente mensaje. */

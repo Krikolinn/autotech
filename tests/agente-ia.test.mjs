@@ -50,6 +50,11 @@ import {
   TIPOS_DESTINO_AGENTE,
   MODALES_AGENTE,
   ACCIONES_PERFIL,
+  evaluarIdentificacionVisual,
+  validarImagenAsesor,
+  dimensionesReducidas,
+  FUENTES_RESULTADO,
+  MAX_BYTES_IMAGEN_ASESOR,
 } from '../ai-agent-core.js';
 
 import { paraTodo, gen, crearPRNG } from './helpers/generadores.mjs';
@@ -1476,4 +1481,76 @@ test(`${ETIQUETA_SIMULADA} Agente IA: Property decodificarVIN — VIN vacío o m
     },
     { casos: CASOS, semilla: SEMILLA_BASE },
   );
+});
+
+
+// ── Confiabilidad de datos y asesor visual (lote IA comercial) ──
+
+test('[IA] los valores por defecto de la base no filtran por año ni se presentan como compatibilidad', () => {
+  const porDefecto = filaProducto({ marca_vehiculo: 'Nissan', modelo_ano: '2015-2025' });
+  assert.equal(filtrarFilasAgente([porDefecto], { marca_auto: 'Nissan', ano: 2012 }).length, 1, 'un 2012 no se descarta por un rango que el vendedor no declaró');
+  const c = compatibilidadSegunCatalogo(porDefecto, { marca_auto: 'Nissan', ano: 2019 });
+  assert.equal(c.nivel, 'falta_ano');
+  assert.doesNotMatch(c.detalle, /2015-2025/);
+  assert.match(c.fuente, /vendedor/);
+  const declarada = compatibilidadSegunCatalogo(filaProducto({ marca_vehiculo: 'Nissan Versa', modelo_ano: '2015-2023' }), { marca_auto: 'Nissan', modelo_auto: 'Versa', ano: 2019 });
+  assert.equal(declarada.nivel, 'segun_catalogo');
+  assert.match(declarada.fuente, /no la ha verificado/);
+  // Un rango declarado sí excluye años fuera de él.
+  assert.equal(filtrarFilasAgente([filaProducto({ modelo_ano: '2015-2023' })], { ano: 2012 }).length, 0);
+});
+
+test('[IA] el resultado expone el vehículo indicado real, marca DEMO y no manda «Universal»', () => {
+  const filas = [filaProducto({ id: 7, nombre: 'DEMO · Balatas', marca_vehiculo: 'Universal', modelo_ano: '2015-2025' })];
+  const [pieza] = listarCandidatosPorPieza({ filas, sucursales: [sucursalBasica()], destino: null, modalidad: 'recoger_tienda', filtros: { query: 'balatas' } });
+  assert.equal(pieza.vehiculoIndicadoPorVendedor, '');
+  assert.equal(pieza.esDemo, true);
+  assert.equal('marcaVehiculo' in pieza, false);
+  assert.doesNotMatch(JSON.stringify(pieza), /Universal|2015-2025/);
+  assert.match(FUENTES_RESULTADO.nombre_marca_compatibilidad, /no verificados/);
+  assert.match(FUENTES_RESULTADO.no_disponible, /no los inventes/);
+});
+
+test('[IA] identificación visual: certeza baja o sin pieza no busca y pide datos concretos', () => {
+  assert.deepEqual(evaluarIdentificacionVisual({ tipo_pieza: 'balata delantera', certeza: 'alta' }).buscar, true);
+  assert.equal(evaluarIdentificacionVisual({ tipo_pieza: 'balata', certeza: 'media' }).buscar, true);
+  for (const args of [{ tipo_pieza: 'balata', certeza: 'baja' }, { tipo_pieza: 'balata' }, { certeza: 'alta' }, { tipo_pieza: '   ', certeza: 'alta' }, {}]) {
+    const r = evaluarIdentificacionVisual(args);
+    assert.equal(r.buscar, false, JSON.stringify(args));
+    assert.ok(r.pedir.length >= 3);
+  }
+  assert.match(evaluarIdentificacionVisual({ tipo_pieza: 'x', certeza: 'alta' }).origen, /inferencia del modelo/);
+  const herramienta = HERRAMIENTAS_AGENTE.find((h) => h.name === 'reconocimiento_visual_pieza_o_vin');
+  assert.deepEqual(herramienta.parameters.properties.certeza.enum, ['alta', 'media', 'baja']);
+  assert.equal(herramienta.parameters.required, undefined, 'certeza omitida se trata como baja, sin forzar otra llamada al modelo');
+});
+
+test('[IA] fotos: tipo permitido, firma real coherente y tamaño; reducción proporcional', () => {
+  const jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
+  const webp = [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50];
+  assert.deepEqual(validarImagenAsesor({ tipo: 'image/jpeg', tamano: 1000, cabecera: jpeg }), { ok: true });
+  assert.deepEqual(validarImagenAsesor({ tipo: 'image/png', tamano: 1000, cabecera: png }), { ok: true });
+  assert.deepEqual(validarImagenAsesor({ tipo: 'image/webp', tamano: 1000, cabecera: webp }), { ok: true });
+  for (const [entrada, re] of [
+    [{ tipo: 'image/gif', tamano: 10, cabecera: jpeg }, /PNG, JPEG o WebP/],
+    [{ tipo: 'image/svg+xml', tamano: 10, cabecera: jpeg }, /PNG, JPEG o WebP/],
+    [{ tipo: 'image/png', tamano: 1000, cabecera: jpeg }, /no es una imagen válida/],
+    [{ tipo: 'image/jpeg', tamano: 1000, cabecera: [0x3c, 0x73, 0x76, 0x67, 0, 0, 0, 0, 0, 0, 0, 0] }, /no es una imagen válida/],
+    [{ tipo: 'image/jpeg', tamano: MAX_BYTES_IMAGEN_ASESOR + 1, cabecera: jpeg }, /4 MB/],
+    [{ tipo: 'image/jpeg', tamano: 0, cabecera: jpeg }, /vacía/],
+    [{ tipo: 'image/jpeg', tamano: 100, cabecera: [0xff, 0xd8] }, /no es una imagen válida/],
+  ]) assert.match(validarImagenAsesor(entrada).mensaje, re, JSON.stringify(entrada.tipo));
+  assert.equal(dimensionesReducidas(1200, 900), null);
+  assert.deepEqual(dimensionesReducidas(4000, 3000), { ancho: 1600, alto: 1200 });
+  assert.deepEqual(dimensionesReducidas(3000, 4000), { ancho: 1200, alto: 1600 });
+  assert.equal(dimensionesReducidas(0, 10), null);
+});
+
+test('[IA] instrucciones: origen de cada dato, no recomendar sin vehículo y fotos como inferencia', () => {
+  assert.match(INSTRUCCIONES_SISTEMA, /campo fuentes/);
+  assert.match(INSTRUCCIONES_SISTEMA, /no recomiendes una pieza como la correcta: pregunta marca, modelo y año/);
+  assert.match(INSTRUCCIONES_SISTEMA, /es tu inferencia/);
+  assert.match(INSTRUCCIONES_SISTEMA, /Con certeza baja no adivines/);
+  assert.match(FUENTES_RESULTADO.no_disponible, /no los inventes/);
 });
