@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-  construirCadena, ejecutarConRespaldo, aMensajesOpenAI, deRespuestaOpenAI, esquemaJson, capacidadesDe, ErrorProveedor, datosRateLimit, candidatoUnicoPrueba, CUENTA_PRUEBA_STAGING } from '../supabase/functions/asesor-ia/proveedores.js';
+  construirCadena, ejecutarConRespaldo, aMensajesOpenAI, deRespuestaOpenAI, esquemaJson, capacidadesDe, ErrorProveedor, datosRateLimit, candidatoUnicoPrueba, CUENTA_PRUEBA_STAGING, encabezadosLimite, sondearModelo } from '../supabase/functions/asesor-ia/proveedores.js';
 import { herramientasParaGemini, ejecutarCicloAgente, HERRAMIENTAS_AGENTE } from '../ai-agent-core.js';
 
 const CLAVE_GROQ = 'clave-groq-de-prueba';
@@ -323,4 +323,32 @@ test('[asesor-ia] staging: un solo intento por solicitud, con modelo apto para f
   assert.match(fuente, /const MAX_LLAMADAS_STAGING = 2;/);
   assert.match(fuente, /if \(ES_STAGING\) return new Set\(\[\.\.\.configurados, \.\.\.ORIGENES_POR_DEFECTO\]\);/, 'solo staging suma los orígenes locales');
   assert.match(fuente, /\.\.\.\(ES_STAGING \? \{ esperaMaxS: 0 \} : \{\}\)/);
+});
+
+test('[asesor-ia] 429: se registran tipo y encabezados de cuota (por día y por minuto), sin datos de la cuenta', async () => {
+  const cabeceras = { 'retry-after': '42', 'x-ratelimit-limit-requests': '1000', 'x-ratelimit-remaining-requests': '0',
+    'x-ratelimit-reset-requests': '2h1m', 'x-ratelimit-remaining-tokens': '8000', 'x-organization': 'org_PRIVADO123' };
+  const limite = json(429, { error: { type: 'requests', message: 'Rate limit reached in organization `org_PRIVADO123`' } }, cabeceras);
+  const { metricas } = await ejecutar([limite, limite, limite]);
+  assert.equal(metricas[0].tipo, 'requests');
+  assert.deepEqual(metricas[0].encabezados, { 'retry-after': '42', 'x-ratelimit-limit-requests': '1000', 'x-ratelimit-remaining-requests': '0',
+    'x-ratelimit-reset-requests': '2h1m', 'x-ratelimit-remaining-tokens': '8000' });
+  assert.ok(!JSON.stringify(metricas).includes('org_'), 'ni el id ni encabezados ajenos a la cuota');
+  assert.deepEqual(encabezadosLimite(undefined), {});
+});
+
+test('[asesor-ia] sondeo del modelo visual: GET /models sin generar, sin exponer la clave', async () => {
+  const pedidas = [];
+  const fetchFalso = async (url, init) => { pedidas.push({ url, init }); return json(200, { id: 'qwen/qwen3.8-27b' }, { 'x-ratelimit-remaining-requests': '999' }); };
+  const r = await sondearModelo({ proveedor: 'groq', modelo: 'qwen/qwen3.8-27b', clave: CLAVE_GROQ }, { fetch: fetchFalso });
+  assert.deepEqual(r, { estado_http: 200, disponible: true, encabezados: { 'x-ratelimit-remaining-requests': '999' } });
+  assert.equal(pedidas[0].url, 'https://api.groq.com/openai/v1/models/qwen/qwen3.8-27b');
+  assert.equal(pedidas[0].init.method, undefined, 'GET: no hay cuerpo ni generación');
+  assert.ok(!JSON.stringify(r).includes(CLAVE_GROQ));
+  const sinAcceso = await sondearModelo({ proveedor: 'groq', modelo: 'qwen/qwen3.8-27b', clave: 'x' }, { fetch: async () => json(404, {}) });
+  assert.equal(sinAcceso.disponible, false);
+  assert.equal(await sondearModelo({ proveedor: 'gemini', modelo: 'gemini-2.5-flash', clave: 'y' }, { fetch: fetchFalso }), null, 'Gemini no se sondea');
+  const fuente = readFileSync(new URL('../supabase/functions/asesor-ia/index.ts', import.meta.url), 'utf8');
+  assert.match(fuente, /if \(ES_STAGING && cuerpo\?\.sondeo === 'modelo_visual'\)/, 'el sondeo solo existe en staging');
+  assert.match(fuente, /const reintentarS = !ES_STAGING && /, 'en staging el navegador no recibe espera y no reintenta');
 });

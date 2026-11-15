@@ -20,7 +20,7 @@
 // ============================================
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { construirCadena, ejecutarConRespaldo, candidatoUnicoPrueba, CUENTA_PRUEBA_STAGING } from './proveedores.js';
+import { construirCadena, ejecutarConRespaldo, candidatoUnicoPrueba, sondearModelo, CUENTA_PRUEBA_STAGING } from './proveedores.js';
 
 const MAX_BYTES = 6 * 1024 * 1024; // admite una foto en base64 (herramienta 14)
 const MAX_TURNOS = 40;
@@ -103,11 +103,19 @@ Deno.serve(async (req) => {
 
   const texto = await req.text();
   if (texto.length > MAX_BYTES) return responder(413, { error: 'La solicitud es demasiado grande.' }, origen);
-  let cuerpo: { contents?: unknown; systemInstruction?: unknown; tools?: unknown };
+  let cuerpo: { contents?: unknown; systemInstruction?: unknown; tools?: unknown; sondeo?: unknown };
   try {
     cuerpo = JSON.parse(texto);
   } catch {
     return responder(400, { error: 'JSON inválido.' }, origen);
+  }
+  // Staging: acceso al modelo visual sin generar texto (no consume tokens ni cuenta en el tope de llamadas).
+  if (ES_STAGING && cuerpo?.sondeo === 'modelo_visual') {
+    const [visual] = candidatoUnicoPrueba(candidatos, { contents: [{ role: 'user', parts: [{ inlineData: {} }] }] });
+    if (!visual) return responder(422, { error: 'Ningún modelo configurado acepta fotos.', codigo: 'sin_modelo_apto' }, origen);
+    const sondeo = await sondearModelo(visual, { fetch, timeoutMs: 10_000 });
+    console.log(JSON.stringify({ evento: 'asesor_ia.sondeo', proveedor: visual.proveedor, modelo: visual.modelo, ...(sondeo ?? { admitido: false }) }));
+    return responder(200, { proveedor: visual.proveedor, modelo: visual.modelo, sondeo }, origen);
   }
   const turnos = cuerpo.contents;
   if (!Array.isArray(turnos) || turnos.length === 0 || turnos.length > MAX_TURNOS) {
@@ -156,7 +164,8 @@ Deno.serve(async (req) => {
   }
   const [estado, mensaje] = RESULTADO_FALLIDO[resultado.codigo] ?? [502, 'El servicio de IA no respondió. Inténtalo de nuevo en unos momentos.'];
   // Espera sugerida por el proveedor: el navegador la muestra en vez de un «espera un momento» genérico.
-  const reintentarS = resultado.codigo === 'rate_limit' && resultado.reintentarS ? Math.ceil(resultado.reintentarS) : null;
+  // En staging no se sugiere espera: el navegador no reintenta automáticamente durante una prueba controlada.
+  const reintentarS = !ES_STAGING && resultado.codigo === 'rate_limit' && resultado.reintentarS ? Math.ceil(resultado.reintentarS) : null;
   return responder(estado, { error: mensaje, codigo: resultado.codigo, reintentar_s: reintentarS }, origen,
     reintentarS ? { 'Retry-After': String(reintentarS) } : {});
 });

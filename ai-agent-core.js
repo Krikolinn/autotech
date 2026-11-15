@@ -286,7 +286,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
   },
   {
     name: 'reconocimiento_visual_pieza_o_vin',
-    description: 'Úsala después de leer una FOTO adjunta (pieza dañada o tarjeta de circulación): valida el NIV/VIN leído (dígito verificador, fabricante, año) y, con certeza alta o media, busca la pieza en el catálogo con el vehículo indicado. Con certeza baja devuelve qué pedir.',
+    description: 'Tras leer una FOTO (pieza o tarjeta de circulación): valida el NIV/VIN leído (dígito verificador, fabricante, año) y, con certeza alta o media, busca la pieza en el catálogo. Con certeza baja devuelve qué pedir.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -311,10 +311,12 @@ export function evaluarIdentificacionVisual(args = {}) {
   const tipo = typeof args.tipo_pieza === 'string' ? args.tipo_pieza.trim() : '';
   const certeza = ['alta', 'media', 'baja'].includes(args.certeza) ? args.certeza : 'baja';
   const origen = 'inferencia del modelo a partir de la foto; no es una identificación verificada';
-  if (tipo && certeza !== 'baja') return { buscar: true, certeza, origen };
+  // La pieza probable viaja siempre: el paso que redacta la respuesta ya no ve la foto y debe poder decirla como inferencia.
+  const piezaProbable = tipo || null;
+  if (tipo && certeza !== 'baja') return { buscar: true, piezaProbable, certeza, origen };
   return {
-    buscar: false, certeza, origen,
-    motivo: tipo ? 'La identificación de la foto no es segura.' : 'No se identificó una pieza en la foto.',
+    buscar: false, piezaProbable, certeza, origen,
+    motivo: tipo ? 'Certeza baja: no se buscó en el catálogo.' : 'No se identificó una pieza en la foto.',
     pedir: ['otra foto con buena luz, de frente y completa', 'el número de parte grabado o de la caja',
       'marca, modelo y año del vehículo (o el NIV de la tarjeta de circulación)', 'en qué parte del auto estaba la pieza'],
   };
@@ -1118,7 +1120,7 @@ Reglas:
    AutoTech no cobra en línea: no hay pantalla de pago ni datos de tarjeta. Tras "Autorizar", el cliente revisa el carrito y pulsa "Confirmar Pedido" (queda Pendiente, sin cargo). No inventes la forma de pago ni menciones tarjetas.
 4. Si el cliente dice "donde estoy" o "aquí", usa obtener_ubicacion_actual_gps; si falla, pide que active el GPS o elija una dirección. No supongas una ubicación.
 5. Para síntomas sin pieza conocida usa diagnosticar_falla_y_recomendar_kit y aclara que es orientativo.
-6. Con una foto usa reconocimiento_visual_pieza_o_vin; lo identificado es tu inferencia. Con certeza baja no adivines: pide lo que indique.
+6. Con una foto usa reconocimiento_visual_pieza_o_vin; lo identificado es tu inferencia: di piezaProbable y su certeza. Con certeza baja pide lo que indique.
 7. Las altas de vehículos o direcciones requieren que el cliente las confirme con un botón.
 8. Si una herramienta devuelve error, explícalo en palabras simples y ofrece la siguiente acción.`;
 

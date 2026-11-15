@@ -1556,7 +1556,7 @@ test('[IA] instrucciones: origen de cada dato, no recomendar sin vehículo y fot
   assert.match(INSTRUCCIONES_SISTEMA, /Sin vehículo del cliente no recomiendes una pieza como la correcta/);
   assert.deepEqual(compatibilidadSegunCatalogo(filaProducto(), {}).faltaParaConfirmar, ['marca, modelo y año del vehículo']);
   assert.match(INSTRUCCIONES_SISTEMA, /es tu inferencia/);
-  assert.match(INSTRUCCIONES_SISTEMA, /Con certeza baja no adivines/);
+  assert.match(INSTRUCCIONES_SISTEMA, /di piezaProbable y su certeza\. Con certeza baja pide lo que indique/);
   assert.match(FUENTES_RESULTADO.no_disponible, /no los inventes/);
 });
 
@@ -1626,4 +1626,19 @@ test('[IA] lo que el cliente ya dijo viaja en la respuesta y solo se pide lo que
   assert.match(INSTRUCCIONES_SISTEMA, /esDemo: muestra precio y existencias igual/);
   assert.match(INSTRUCCIONES_SISTEMA, /números de parte \(tampoco de ejemplo\)/);
   assert.doesNotMatch(INSTRUCCIONES_SISTEMA, /di una vez que es ficticio/);
+});
+
+// Prueba visual en vivo (2026-11-15): Qwen vio un freno de disco, pero el paso que redactó la respuesta (sin la foto)
+// solo recibió «no es segura» y dijo que no podía identificar la pieza. La pieza probable y su certeza viajan siempre.
+test('[IA] identificación visual: la pieza probable y su certeza llegan al paso que redacta, sin buscar con certeza baja', () => {
+  const baja = evaluarIdentificacionVisual({ tipo_pieza: 'disco de freno', certeza: 'baja' });
+  assert.deepEqual({ buscar: baja.buscar, piezaProbable: baja.piezaProbable, certeza: baja.certeza }, { buscar: false, piezaProbable: 'disco de freno', certeza: 'baja' });
+  assert.doesNotMatch(baja.motivo, /no se identificó/i, 'con pieza inferida no se dice que no se identificó');
+  const omitida = evaluarIdentificacionVisual({ tipo_pieza: 'disco de freno' });
+  assert.equal(omitida.piezaProbable, 'disco de freno');
+  assert.equal(omitida.certeza, 'baja');
+  const media = evaluarIdentificacionVisual({ tipo_pieza: ' disco de freno ', certeza: 'media' });
+  assert.deepEqual(media, { buscar: true, piezaProbable: 'disco de freno', certeza: 'media', origen: media.origen });
+  assert.equal(evaluarIdentificacionVisual({}).piezaProbable, null);
+  assert.equal(JSON.stringify(herramientasParaGemini()).length + INSTRUCCIONES_SISTEMA.length <= 14300, true);
 });

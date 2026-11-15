@@ -1,5 +1,6 @@
 // Validación EN VIVO del asesor IA (SOLO STAGING, autorizada): exactamente dos mensajes reales al modelo.
-// Prueba 1: texto. Prueba 2: foto con licencia libre (Wikimedia Commons, freno de disco, sin personas ni placas).
+// Prueba 1: texto. Prueba 2: foto con licencia libre (Wikimedia Commons, «Disk brake dsc03682», David Monniaux,
+// CC BY-SA 3.0; freno de disco con caliper, sin personas, placas ni documentos).
 // Registra el texto de la respuesta, tarjetas/botones visibles y el carrito; no pulsa «Autorizar» ni agrega nada.
 // Editables: sin credenciales. Uso: QA_RECORRIDOS=ia QA_PUERTO=5501 QA_ASESOR_IA=activo … qa-navegador ejecutar cliente
 const FOTO = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Disk_brake_dsc03682.jpg/960px-Disk_brake_dsc03682.jpg';
@@ -67,6 +68,7 @@ async function pruebaFoto(pag) {
   const r2 = JSON.parse(await estado(pag, previos));
   pag.registrar('prueba 2 · foto de refacción', ok2 ? 'PASA' : 'FALLA', `${await pag.foto('ia_03_prueba2')} · carrito=${r2.carrito} · botones Autorizar=${r2.autorizar}`);
   pag.registrar('prueba 2 · respuesta', 'INFO', r2.texto.replace(/\n+/g, ' ⏎ '));
+  pag.registrar('prueba 2 · fichas del catálogo', 'INFO', r2.fichas.join(' ‖ ') || 'sin fichas');
 }
 
 const recorrido = (...pruebas) => async (pag) => {
@@ -79,3 +81,5 @@ const recorrido = (...pruebas) => async (pag) => {
 export const RECORRIDOS_IA = Object.freeze({ cliente: recorrido(pruebaTexto, pruebaFoto) });
 // Solo la prueba de texto (una consulta, sin foto): QA_RECORRIDOS=ia-texto
 export const RECORRIDOS_IA_TEXTO = Object.freeze({ cliente: recorrido(pruebaTexto) });
+// Solo la prueba con foto (una consulta): QA_RECORRIDOS=ia-foto
+export const RECORRIDOS_IA_FOTO = Object.freeze({ cliente: recorrido(pruebaFoto) });

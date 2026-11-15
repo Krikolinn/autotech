@@ -35,13 +35,15 @@ export class ErrorProveedor extends Error {
    * @param {keyof typeof FALLOS} codigo
    * @param {{ estado?: number|null, detalle?: string, limite?: string|null, reintentarS?: number|null }} [extra]
    */
-  constructor(codigo, { estado = null, detalle = '', limite = null, reintentarS = null } = {}) {
+  constructor(codigo, { estado = null, detalle = '', limite = null, reintentarS = null, tipo = null, encabezados = null } = {}) {
     super(`${codigo}${detalle ? `: ${detalle}` : ''}`);
     this.name = 'ErrorProveedor';
     this.codigo = codigo;
     this.estado = estado;
     this.limite = limite;           // rate limit: cuál cuota se agotó (TPM, RPM, TPD, RPD…)
     this.reintentarS = reintentarS; // rate limit: segundos que pide esperar el proveedor
+    this.tipo = tipo;               // rate limit: error.type del proveedor (p. ej. tokens, requests), si lo envía
+    this.encabezados = encabezados; // rate limit: encabezados de cuota (sin datos de la cuenta)
   }
 }
 
@@ -82,13 +84,29 @@ export function datosRateLimit(cabeceras, cuerpo) {
   return { limite, reintentarS: reintentarS === null ? null : Math.round(reintentarS * 10) / 10 };
 }
 
+const ENCABEZADOS_LIMITE = Object.freeze(['retry-after', 'x-ratelimit-limit-requests', 'x-ratelimit-remaining-requests',
+  'x-ratelimit-reset-requests', 'x-ratelimit-limit-tokens', 'x-ratelimit-remaining-tokens', 'x-ratelimit-reset-tokens']);
+
+/** Encabezados de cuota presentes en una respuesta (Groq: *-requests = por día, *-tokens = por minuto). */
+export function encabezadosLimite(cabeceras) {
+  const salida = {};
+  for (const nombre of ENCABEZADOS_LIMITE) {
+    const valor = cabeceras?.get?.(nombre);
+    if (valor !== null && valor !== undefined && valor !== '') salida[nombre] = String(valor).slice(0, 40);
+  }
+  return salida;
+}
+
 /** Fallo normalizado a partir de una respuesta HTTP de error. */
 function falloHttp(estado, cuerpo, cabeceras) {
   const codigo = String(cuerpo?.error?.code ?? '');
   if (estado === 401 || estado === 403) return new ErrorProveedor('auth', { estado });
   if (estado === 404) return new ErrorProveedor('modelo_no_disponible', { estado });
   if (estado === 413) return new ErrorProveedor('demasiado_grande', { estado });
-  if (estado === 429 || estado === 498) return new ErrorProveedor('rate_limit', { estado, ...datosRateLimit(cabeceras, cuerpo) });
+  if (estado === 429 || estado === 498) {
+    const tipo = typeof cuerpo?.error?.type === 'string' ? cuerpo.error.type.slice(0, 40) : null;
+    return new ErrorProveedor('rate_limit', { estado, ...datosRateLimit(cabeceras, cuerpo), tipo, encabezados: encabezadosLimite(cabeceras) });
+  }
   if (codigo === 'tool_use_failed') return new ErrorProveedor('tool_call_invalido', { estado, detalle: 'tool_use_failed' });
   if (codigo === 'model_not_found' || codigo === 'model_decommissioned') return new ErrorProveedor('modelo_no_disponible', { estado });
   if (estado === 400 || estado === 422) return new ErrorProveedor('solicitud_rechazada', { estado, detalle: codigo });
@@ -281,6 +299,16 @@ function adaptadorOpenAICompatible({ nombre, urlBase }) {
       }, timeoutMs);
       return deRespuestaOpenAI(json, nombresHerramientas(solicitud));
     },
+    /** ¿La cuenta tiene acceso al modelo? GET /models/{id}: no genera texto ni consume tokens. */
+    async sondearModelo({ modelo, clave, fetch: fetchFn, timeoutMs }) {
+      if (!/^[\w.\/-]+$/.test(modelo)) return { estado_http: null, disponible: false, encabezados: {} };
+      try {
+        const respuesta = await fetchFn(`${urlBase}/models/${modelo}`, { headers: { Authorization: `Bearer ${clave}` }, signal: AbortSignal.timeout(timeoutMs) });
+        return { estado_http: respuesta.status, disponible: respuesta.ok, encabezados: encabezadosLimite(respuesta.headers) };
+      } catch {
+        return { estado_http: null, disponible: false, encabezados: {} };
+      }
+    },
   };
 }
 
@@ -407,7 +435,7 @@ async function recorrerCadena(solicitud, {
       const fallo = err instanceof ErrorProveedor ? err : new ErrorProveedor('respuesta_invalida', { detalle: 'excepción' });
       registrar({
         ...base, ok: false, codigo: fallo.codigo, estado_http: fallo.estado, latencia_ms: ahora() - t0,
-        ...(fallo.codigo === 'rate_limit' ? { limite: fallo.limite, reintentar_s: fallo.reintentarS } : {}),
+        ...(fallo.codigo === 'rate_limit' ? { limite: fallo.limite, reintentar_s: fallo.reintentarS, tipo: fallo.tipo, encabezados: fallo.encabezados } : {}),
       });
       ultimoCodigo = fallo.codigo;
       if (fallo.codigo !== 'rate_limit') soloRateLimit = false;
@@ -429,6 +457,13 @@ export function candidatoUnicoPrueba(candidatos, solicitud) {
   const imagenes = tieneImagenes(solicitud);
   const apto = candidatos.find((c) => !imagenes || capacidadesDe(c.proveedor, c.modelo).imagenes);
   return apto ? [apto] : [];
+}
+
+/** Sondeo sin costo de acceso a un modelo; null si el proveedor no lo admite. Nunca devuelve la clave. */
+export async function sondearModelo(candidato, { fetch: fetchFn, timeoutMs = 10000 }) {
+  const adaptador = ADAPTADORES[candidato.proveedor];
+  if (!adaptador?.sondearModelo) return null;
+  return adaptador.sondearModelo({ modelo: candidato.modelo, clave: candidato.clave, fetch: fetchFn, timeoutMs });
 }
 
 /** Cuenta autorizada para la prueba de staging: solo clientes temporales del orquestador (se bloquean al terminar). */

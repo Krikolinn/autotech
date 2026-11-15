@@ -152,7 +152,7 @@ export async function ejecutar({ papeles, frontend = process.env.QA_FRONTEND, sa
   const resultados = []; let violaciones = 0;
   // QA_RECORRIDOS=video|fotos elige otro conjunto de recorridos (video demostrativo o fotos AT-CAT-10); QA_GRABAR=<carpeta> graba cuadros
   // (solo después del inicio de sesión, con el correo temporal enmascarado).
-  const conjuntos = { video: ['./recorridos-video.mjs', 'RECORRIDOS_VIDEO'], fotos: ['./recorridos-fotos.mjs', 'RECORRIDOS_FOTOS'], ia: ['./recorridos-ia.mjs', 'RECORRIDOS_IA'], 'ia-texto': ['./recorridos-ia.mjs', 'RECORRIDOS_IA_TEXTO'] };
+  const conjuntos = { video: ['./recorridos-video.mjs', 'RECORRIDOS_VIDEO'], fotos: ['./recorridos-fotos.mjs', 'RECORRIDOS_FOTOS'], ia: ['./recorridos-ia.mjs', 'RECORRIDOS_IA'], 'ia-texto': ['./recorridos-ia.mjs', 'RECORRIDOS_IA_TEXTO'], 'ia-foto': ['./recorridos-ia.mjs', 'RECORRIDOS_IA_FOTO'] };
   const conjunto = conjuntos[process.env.QA_RECORRIDOS];
   const recorridos = conjunto ? (await import(conjunto[0]))[conjunto[1]] : RECORRIDOS;
   let toma = 0;

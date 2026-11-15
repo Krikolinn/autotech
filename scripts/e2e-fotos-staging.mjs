@@ -76,6 +76,12 @@ if (modoQa === 'sondeo-ia') {
     salida(`sondeo (cuerpo vacío) → HTTP ${prueba.status} · ${String(cuerpo.error ?? '').slice(0, 80)}`);
     salida(prueba.status === 500 ? 'RESULTADO: asesor-ia de staging NO tiene clave de proveedor configurada.'
       : prueba.status === 400 ? 'RESULTADO: hay al menos una clave de proveedor configurada (no se llamó al proveedor).' : 'RESULTADO: inesperado.');
+    // Acceso al modelo visual con GET /models (sin generar texto ni consumir tokens); la clave no sale de la función.
+    const visual = await fetch(`${url.origin}/functions/v1/asesor-ia`, { method: 'POST', signal: AbortSignal.timeout(30000),
+      headers: { apikey: env.E2E_SUPABASE_ANON_KEY, Authorization: `Bearer ${sesiones.cliente.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sondeo: 'modelo_visual' }) });
+    const datos = await visual.json().catch(() => ({}));
+    salida(`modelo visual → HTTP ${visual.status} · ${JSON.stringify({ proveedor: datos.proveedor, modelo: datos.modelo, sondeo: datos.sondeo, codigo: datos.codigo })}`);
     c = 0;
   } catch (e) { salida(`FALLA sondeo-ia: ${String(e.message).slice(0, 160)}`); }
   if (!(await admin.limpiar())) c = 1;
