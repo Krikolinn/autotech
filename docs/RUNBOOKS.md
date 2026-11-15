@@ -25,6 +25,31 @@ Staging primero, siempre. Plan y regresión transversal: `docs/STAGING_PLAN_2026
 4. `apply_migration`.
 5. Verificación con huella.
 
+### 2.1 Compuerta de producción de AT-CAT-10 (preparada 2026-11-15; NO autorizada)
+Estado de producción leído en solo lectura (`uiizllxjrsstefjesmny`): migraciones hasta **20261122**; 14 productos (todos
+DEMO); 1 con valores heredados (id 16, negocio 4, DEMO); sin buckets ni archivos; sin permisos internos; 1 superadmin.
+**Dependencia bloqueante:** 20261204 usa `public.sesion_vigente()` (20261127) y parchea la lista de permisos que dejan
+20261129/20261130. No se aplica sola: primero la cadena 20261123→20261203 (AT-PLT-2, Delivery apagado) y después
+20261204 sin cambios, el mismo artefacto ensayado en staging. Una variante solo para producción no se recomienda.
+1. Autorizaciones separadas: AT-PLT-2 (cadena) y AT-CAT-10; plan de Supabase con Storage suficiente (abajo).
+2. Respaldo: `pg_dump` verificado por restauración local y huella previa (mismo procedimiento que staging, §3).
+3. Comprobaciones previas (solo lectura): historial = 20261122; md5 de `negocio_importar_inventario` = `a9c62e10…`
+   (coincide con staging antes del parche); listar `productos` con `'Universal'`/`'2015-2025'` y guardarlo.
+4. Por cada migración, en orden: md5 del archivo · ensayo transaccional (`ENSAYO_OK`, reversión exacta) · aplicar con
+   su fila de historial en la misma transacción · huella. Detenerse ante el primer fallo; no seguir con la siguiente.
+5. Posteriores: aserciones de `aserciones_20261204.sql` en solo lectura; humo anónimo (catálogo sin cambios, bucket
+   privado, `producto_fotos` vacía); `privado.productos_vehiculo_por_revisar` = la lista del paso 3 (sin reescrituras).
+6. Permisos: el superadmin otorga `revisar_catalogo` con `admin_otorgar_permiso_interno` a la persona revisora (nunca a
+   sí mismo; queda `otorgado_por`). Sin revisor, las fotos se quedan pendientes y nunca se publican.
+7. Monitoreo 72 h: errores 4xx/5xx de Storage y de las RPC `negocio_*`/`interno_*`, tamaño del bucket, cola de pendientes
+   y `auditoria_administrativa` (acciones `foto_producto_*`).
+8. Recuperación: `reversion_catalogo_fotos_20261204.sql` solo mientras no haya fotos ni permisos `revisar_catalogo` (se
+   niega si los hay); con datos reales, corrección hacia adelante o restauración del respaldo con autorización.
+**Storage estimado:** ≤ 1 MB por foto y 8 por producto (máximo teórico 8 MB/producto). Uso probable: 3 fotos × ~250 KB
+≈ 0.75 MB/producto → ~750 MB por cada 1,000 productos (el plan gratuito incluye 1 GB). **Rendimiento pendiente:** las
+tarjetas cargan la foto completa (hasta 1 MB); antes del piloto usar miniaturas (transformación de imágenes de Supabase,
+plan Pro) o una segunda variante de 400 px.
+
 ## 3. Respaldo y restauración
 | Concepto | Estado |
 |---|---|
@@ -86,6 +111,17 @@ Privilegios mínimos:
   - MapTiler: plan comercial;
   - Resend: según el volumen;
   - poner alertas de facturación en cada proveedor [CONFIGURAR].
+
+### 6.1 Validación en vivo del asesor IA (diseñada; requiere autorización y claves)
+Prerrequisitos: `asesor-ia` no está desplegada en staging; el dueño carga `GROQ_API_KEY` (y opcional `GEMINI_API_KEY`)
+como secretos de la función en staging, con tope de gasto en cada consola; se autoriza desplegarla y empaquetar staging
+con `AUTOTECH_ASESOR_IA=activo`. Se usa una cuenta temporal de cliente (`qa-navegador`) y nada se escribe en producción.
+| Prueba | Envío al proveedor | Consumo estimado | Éxito |
+|---|---|---|---|
+| «balatas para Versa 2019» | instrucciones + 14 herramientas (~14.3 k caracteres ≈ 3.6 k tokens) + mensaje; resultados del catálogo DEMO (nombres, precios, vehículo indicado, `fuentes`); sin correo, ubicación ni datos de cuenta | 2–4 llamadas · ~15–25 k tokens de entrada, ≤ 1 k de salida c/u | usa `buscar_refacciones_multirefaccionaria`; solo menciona productos devueltos; cita compatibilidad «según el vendedor»; precios con IVA idénticos al catálogo; no afirma «es compatible» |
+| Foto auténtica de una refacción (propia, sin personas, placas ni documentos) | lo anterior + 1 imagen reducida a ≤ 1600 px | 2–3 llamadas · imagen ~1–2 k tokens (Gemini) | llama `reconocimiento_visual_pieza_o_vin` con `certeza`; con certeza baja pide datos sin buscar; nunca presenta la identificación como hecho |
+Límites que se comprueban: 20 solicitudes/min por usuario (429 con espera), ≤ 6 pasos por mensaje, ≤ 3 imágenes y
+≤ 6 MB por solicitud, sesión obligatoria (401) y origen permitido (403). Total de las dos pruebas: < 100 k tokens.
 
 ## 6-bis. E2E de staging automatizadas (orquestador)
 
