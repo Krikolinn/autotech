@@ -55,6 +55,122 @@ const rutaDe = (ref, prod) => { const r = `${ref}/${prod}/${randomUUID()}.png`; 
 const FOTOS_QA = `SELECT f.id||'|'||f.ruta||'|'||f.estado FROM public.producto_fotos f JOIN auth.users u ON u.id=f.subida_por
   WHERE u.email ~ '^autotech-e2e-tienda-[0-9a-f-]{36}@example\\.com$'`;
 const modoQa = process.argv[2];
+// control-ia (AT-SEC-7): controles de consumo de asesor-ia SIN llamar al proveedor. Toda solicitud a la función se
+// diseña para que el control la rechace ANTES del proveedor y, como red de seguridad, el presupuesto global diario está
+// en 0 durante toda la prueba (se exige al empezar). La concurrencia se prueba con las RPC en la base, con usuarios
+// sintéticos. Al final se restaura la configuración propuesta y se borran solo los datos de esta prueba.
+const CONFIG_PROPUESTA = `activo=true, zona_horaria='America/Mexico_City', usuario_por_minuto=6, usuario_por_dia=40, usuario_visuales_dia=5,
+  usuario_tokens_dia=250000, usuario_simultaneas=2, global_por_dia=300, global_tokens_dia=1000000, global_usd_dia=1.0000, global_usd_mes=15.0000,
+  global_simultaneas=10, tokens_por_imagen=2560, max_tokens_reserva=40000, vigencia_reserva_s=120, actualizado=now()`;
+const SINTETICOS = ['00000000-0000-4000-8000-00000000c701', '00000000-0000-4000-8000-00000000c702', '00000000-0000-4000-8000-00000000c703'];
+if (modoQa === 'control-ia') {
+  let c = 1;
+  const sql = async (consulta) => (await psqlStaging(env, ['-qAt', '-v', 'ON_ERROR_STOP=1', '-c', consulta])).stdout.trim();
+  const sesion = async (rol) => {
+    const r = await fetch(`${url.origin}/auth/v1/token?grant_type=password`, { method: 'POST', signal: AbortSignal.timeout(30000),
+      headers: { apikey: env.E2E_SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: identidades[rol].email, password: identidades[rol].password }) });
+    exigir(r.ok, `inicio de sesión ${rol}`); sesiones[rol] = await r.json();
+  };
+  // Cuerpo mínimo válido; sin herramientas. Cada envío lleva su clave de idempotencia.
+  const asesor = async (rol, { idempotencia = randomUUID().replaceAll('-', ''), foto = false } = {}) => {
+    const parts = [{ text: 'prueba de control de consumo (no debe llegar al proveedor)' }];
+    if (foto) parts.push({ inlineData: { mimeType: 'image/png', data: png(8).toString('base64') } });
+    const res = await fetch(`${url.origin}/functions/v1/asesor-ia`, { method: 'POST', signal: AbortSignal.timeout(30000),
+      headers: { apikey: env.E2E_SUPABASE_ANON_KEY, Authorization: `Bearer ${rol ? sesiones[rol].access_token : env.E2E_SUPABASE_ANON_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], idempotencia }) });
+    return { status: res.status, datos: await res.json().catch(() => ({})) };
+  };
+  const espera = (r, estado, codigo, que) => exigir(r.status === estado && (codigo === null || r.datos.codigo === codigo),
+    `${que}: se esperaba ${estado}${codigo ? ` ${codigo}` : ''} y llegó ${r.status} ${r.datos.codigo ?? ''}`);
+  const dia = "(now() AT TIME ZONE (SELECT zona_horaria FROM privado.ia_config))::date";
+  const reservarSql = (u, idem, extra = '') => `SELECT public.ia_reservar_consumo('${u}','${idem}','[{"proveedor":"groq","modelo":"openai/gpt-oss-120b"}]'::jsonb,1000,0,100)${extra};`;
+  const antesDeFuncion = new Date().toISOString();
+  try {
+    exigir(env.STAGING_DB_URL?.includes(REF), 'solo staging');
+    exigir((await sql('SELECT global_usd_dia FROM privado.ia_config')) === '0.0000', 'red de seguridad: global_usd_dia debe ser 0 antes de empezar');
+    exigir((await sql('SELECT count(*) FROM privado.ia_reservas')) === '0', 'staging debe empezar sin reservas');
+    await admin.crearIdentidad('cliente', 'cliente'); await admin.crearIdentidad('operador', 'cliente'); await admin.crearIdentidad('admin', 'superadmin');
+    for (const rol of ['cliente', 'operador', 'admin']) await sesion(rol);
+    const cliente = identidades.cliente.id;
+
+    await paso('sin sesión → 401', async () => espera(await asesor(null), 401, null, 'anónimo'));
+    await paso('cuenta no autorizada en staging → 403', async () => espera(await asesor('operador'), 403, null, 'operador'));
+    await paso('presupuesto global agotado → 503 presupuesto_global (mensaje global)', async () => {
+      const r = await asesor('cliente'); espera(r, 503, 'presupuesto_global', 'global');
+      exigir(/capacidad disponible por hoy/.test(r.datos.error), 'mensaje global');
+    });
+    await paso('pausa global → 503 ia_desactivada', async () => {
+      await sql('UPDATE privado.ia_config SET activo=false');
+      try { espera(await asesor('cliente'), 503, 'ia_desactivada', 'pausa'); } finally { await sql('UPDATE privado.ia_config SET activo=true'); }
+    });
+    await paso('límite personal diario → 429 limite_usuario_dia (mensaje personal)', async () => {
+      await sql(`INSERT INTO privado.ia_contadores(ambito,periodo,inicio,solicitudes) VALUES('${cliente}','dia',${dia},(SELECT usuario_por_dia FROM privado.ia_config))
+        ON CONFLICT (ambito,periodo,inicio) DO UPDATE SET solicitudes=excluded.solicitudes`);
+      const r = await asesor('cliente'); espera(r, 429, 'limite_usuario_dia', 'personal');
+      exigir(/tu límite diario/.test(r.datos.error), 'mensaje personal');
+    });
+    await paso('límite personal de fotos → 429 limite_usuario_visual', async () => {
+      await sql(`UPDATE privado.ia_contadores SET solicitudes=0, visuales=(SELECT usuario_visuales_dia FROM privado.ia_config) WHERE ambito='${cliente}'`);
+      espera(await asesor('cliente', { foto: true }), 429, 'limite_usuario_visual', 'fotos');
+    });
+    await paso('idempotencia en la función: repetida → 409, en curso → 409', async () => {
+      await sql(`INSERT INTO privado.ia_reservas(usuario,idempotencia,proveedor,modelo,es_visual,tokens_entrada_est,tokens_salida_max,tokens_reservados,costo_reservado_usd,estado,intentos,dia,mes,vence)
+        VALUES('${cliente}','controlrepetida01','groq','openai/gpt-oss-120b',false,1,1,2,0,'completada','[]',${dia},date_trunc('month',${dia})::date,now()),
+              ('${cliente}','controlencurso001','groq','openai/gpt-oss-120b',false,1,1,2,0,'reservada',NULL,${dia},date_trunc('month',${dia})::date,now()+interval '1 hour')`);
+      espera(await asesor('cliente', { idempotencia: 'controlrepetida01' }), 409, 'solicitud_repetida', 'repetida');
+      espera(await asesor('cliente', { idempotencia: 'controlencurso001' }), 409, 'solicitud_en_curso', 'en curso');
+      await sql(`DELETE FROM privado.ia_reservas WHERE usuario='${cliente}' AND idempotencia IN ('controlrepetida01','controlencurso001')`);
+    });
+    await paso('control no disponible → 503 control_no_disponible (sin llamar al proveedor)', async () => {
+      await sql('REVOKE EXECUTE ON FUNCTION public.ia_reservar_consumo(uuid,text,jsonb,integer,integer,integer) FROM service_role');
+      try {
+        const r = await asesor('cliente'); espera(r, 503, 'control_no_disponible', 'control caído');
+        exigir(!/postgres|rpc|permission|service/i.test(JSON.stringify(r.datos)), 'sin detalles internos');
+      } finally { await sql('GRANT EXECUTE ON FUNCTION public.ia_reservar_consumo(uuid,text,jsonb,integer,integer,integer) TO service_role'); }
+      exigir((await sql("SELECT has_function_privilege('service_role','public.ia_reservar_consumo(uuid,text,jsonb,integer,integer,integer)','EXECUTE')")) === 't', 'permiso restaurado');
+    });
+    await paso('ninguna solicitud a la función creó una reserva', async () =>
+      exigir((await sql(`SELECT count(*) FROM privado.ia_reservas WHERE usuario='${cliente}'`)) === '0', 'reservas del cliente'));
+    await paso('cliente no puede reservar, cerrar, leer tablas ni ver el resumen; superadmin sí ve el resumen', async () => {
+      rechazado(await rpc('cliente', 'ia_reservar_consumo', { p_usuario: cliente, p_idempotencia: 'abcdefgh1', p_candidatos: [{ proveedor: 'groq', modelo: 'x' }], p_tokens_texto: 1, p_imagenes: 0, p_max_salida: 1 }), 'reservar');
+      rechazado(await rpc('cliente', 'ia_finalizar_consumo', { p_reserva: randomUUID(), p_intentos: [] }), 'cerrar');
+      rechazado(await http('/rest/v1/ia_config', { papel: 'cliente' }), 'leer config');
+      const resumenCliente = await rpc('cliente', 'admin_consumo_ia', { p_dias: 7 });
+      rechazado(resumenCliente, 'resumen como cliente');
+      const resumen = await rpc('admin', 'admin_consumo_ia', { p_dias: 7 }); ok(resumen, 'resumen como superadmin');
+      exigir(resumen.datos.config && Array.isArray(resumen.datos.tarifas) && resumen.datos.tarifas.length === 4, 'contenido del resumen');
+    });
+    // Concurrencia en la base (sin la función): ventana breve con presupuesto global abierto solo para usuarios sintéticos.
+    await paso('concurrencia: 10 reservas simultáneas con tope 3 → exactamente 3; cierres paralelos cuentan una vez; misma clave una vez', async () => {
+      await sql('UPDATE privado.ia_config SET global_usd_dia=1, usuario_simultaneas=3');
+      try {
+        const res = await Promise.all(Array.from({ length: 10 }, (_, n) => sql(reservarSql(SINTETICOS[0], `concurrencia${String(n).padStart(3, '0')}`))));
+        const aceptadas = res.map((t) => JSON.parse(t)).filter((r) => r.ok);
+        exigir(aceptadas.length === 3, `aceptadas ${aceptadas.length}`);
+        const intentos = `'[{"proveedor":"groq","modelo":"openai/gpt-oss-120b","resultado":"sin_consumo"}]'::jsonb`;
+        const cierres = await Promise.all(Array.from({ length: 6 }, () => sql(`SELECT public.ia_finalizar_consumo('${aceptadas[0].reserva}',${intentos})`)));
+        exigir(cierres.map((t) => JSON.parse(t)).filter((r) => !r.repetido).length === 1, 'un solo cierre efectivo');
+        const misma = await Promise.all(Array.from({ length: 6 }, () => sql(reservarSql(SINTETICOS[1], 'mismaclave0001'))));
+        exigir(misma.map((t) => JSON.parse(t)).filter((r) => r.ok).length === 1, 'misma clave');
+        exigir((await sql(`SELECT solicitudes FROM privado.ia_contadores WHERE ambito='${SINTETICOS[1]}'`)) === '1', 'contador de la misma clave');
+        const sinTarifa = JSON.parse(await sql(`SELECT public.ia_reservar_consumo('${SINTETICOS[2]}','sintarifa0001','[{"proveedor":"otro","modelo":"sin-tarifa"}]'::jsonb,1000,0,100)`));
+        exigir(sinTarifa.ok && Number(sinTarifa.costo_reservado_usd) > 0, 'modelo sin tarifa no cuesta cero');
+      } finally { await sql('UPDATE privado.ia_config SET global_usd_dia=0, usuario_simultaneas=2'); }
+    });
+    c = resultados.every(([, r]) => r === 'PASA') ? 0 : 1;
+  } catch (e) { salida(`FALLA control-ia: ${String(e.message).slice(0, 160)}`); }
+  // Limpieza: datos de esta prueba (usuarios sintéticos y cuentas temporales) y configuración propuesta.
+  try {
+    const ajenas = await sql(`SELECT count(*) FROM privado.ia_reservas WHERE usuario NOT IN (${[...SINTETICOS, ...Object.values(identidades).map((x) => x.id)].map((u) => `'${u}'`).join(',') || "'00000000-0000-0000-0000-000000000000'"})`);
+    exigir(ajenas === '0', `hay ${ajenas} reservas ajenas a la prueba: no se tocan los contadores globales`);
+    await sql(`BEGIN; DELETE FROM privado.ia_reservas; DELETE FROM privado.ia_contadores; UPDATE privado.ia_config SET ${CONFIG_PROPUESTA}; COMMIT;`);
+    salida(`configuración restaurada: ${await sql("SELECT activo||' usd_dia='||global_usd_dia||' simultaneas='||usuario_simultaneas FROM privado.ia_config")} · reservas=${await sql('SELECT count(*) FROM privado.ia_reservas')} · contadores=${await sql('SELECT count(*) FROM privado.ia_contadores')}`);
+    salida(`ventana sin proveedor desde ${antesDeFuncion}`);
+  } catch (e) { c = 1; salida(`FALLA restauración: ${String(e.message).slice(0, 160)}`); }
+  if (!(await admin.limpiar())) c = 1;
+  process.exit(c);
+}
 // sondeo-ia: ¿hay clave de proveedor en asesor-ia de staging? Cuerpo vacío: la función responde 500 (sin proveedor)
 // o 400 (contents inválido) ANTES de cualquier llamada a Groq/Gemini. Costo cero. Limpia su identidad al terminar.
 if (modoQa === 'sondeo-ia') {

@@ -144,7 +144,6 @@ Deno.serve(async (req) => {
     candidatos = candidatoUnicoPrueba(candidatos, { contents: turnos });
     if (candidatos.length === 0) return responder(422, { error: 'Ningún modelo configurado acepta esta solicitud.', codigo: 'sin_modelo_apto' }, origen);
     if (llamadasStaging >= MAX_LLAMADAS_STAGING) return responder(429, { error: 'Se agotó el presupuesto de llamadas de la prueba de staging.', codigo: 'presupuesto_staging' }, origen);
-    llamadasStaging += 1;
   }
   const solicitud = { contents: turnos, systemInstruction: cuerpo.systemInstruction, tools: cuerpo.tools };
   // Reserva de presupuesto (AT-SEC-7) con el usuario ya autenticado; la misma clave nunca consume dos veces.
@@ -167,6 +166,8 @@ Deno.serve(async (req) => {
     console.log(JSON.stringify({ evento: 'asesor_ia.rechazo_consumo', codigo }));
     return responder(estado, { error: mensaje, codigo, reintentar_s: espera }, origen, espera ? { 'Retry-After': String(espera) } : {});
   }
+  // Tope de staging: solo cuentan las solicitudes que el control dejó pasar hacia el proveedor.
+  if (ES_STAGING) llamadasStaging += 1;
 
   const inicio = Date.now();
   const metricas: Record<string, unknown>[] = [];

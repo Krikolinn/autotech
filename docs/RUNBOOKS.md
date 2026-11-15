@@ -149,7 +149,27 @@ indicada»). Sin revalidación en vivo: requiere nueva autorización.
 Límites que se comprueban: 20 solicitudes/min por usuario (429 con espera), ≤ 6 pasos por mensaje, ≤ 3 imágenes y
 ≤ 6 MB por solicitud, sesión obligatoria (401) y origen permitido (403). Total de las dos pruebas: < 100 k tokens.
 
-### 6.2 AT-SEC-7 · Control comercial del consumo de IA (implementado en local; staging y producción NO autorizados)
+### 6.2 AT-SEC-7 · Control comercial del consumo de IA (APLICADO EN STAGING 2026-11-15; producción NO autorizada)
+
+**Estado en staging (2026-11-15), sin llamadas de generación a proveedores:**
+- Respaldo `staging_antes_consumo_ia_20261205` verificado: restauración local, 120 tablas, 0 errores.
+- Ensayo `supabase/staging/ensayos/ensayo_20261205.sql`: todas las aserciones en verdadero y reversión exacta.
+- Migración aplicada y registrada como `20261115065030_consumo_ia_20261205` (md5 del historial = md5 del archivo).
+- `asesor-ia` v6 desplegada.
+- `bash scripts/staging-orquestador.sh e2e-fotos control-ia` (11/11):
+  - 401 sin sesión y 403 cuenta no autorizada;
+  - 503 `presupuesto_global` y 503 `ia_desactivada`;
+  - 429 `limite_usuario_dia` y `limite_usuario_visual`;
+  - 409 repetida y en curso;
+  - 503 `control_no_disponible` con el permiso de la RPC retirado (falla cerrada);
+  - sin acceso de cliente a las RPC, a las tablas ni al resumen, y resumen para superadmin;
+  - concurrencia en la base: 10 reservas con tope 3 → 3; 6 cierres → 1 efectivo; misma clave → 1; modelo sin
+    tarifa con costo > 0.
+- Red de seguridad durante la prueba: `global_usd_dia = 0`. Al terminar se restauró la configuración propuesta y se
+  borraron los datos de prueba.
+- Logs: 0 eventos `asesor_ia.intento` o `asesor_ia.resultado`; el único contacto con Groq fue GET /models (sondeo).
+- Nota: el historial de staging no registra las migraciones base (≤ 20261122) ni 20261124, aunque sus objetos
+  existen (situación previa conocida).
 
 Migración `supabase/migrations/20261205_consumo_ia.sql` (reversión `supabase/operaciones/reversion_consumo_ia_20261205.sql`)
 y módulo `supabase/functions/asesor-ia/consumo.js`. Pruebas: `tests/consumo-ia.test.mjs` (Postgres real, 12) y

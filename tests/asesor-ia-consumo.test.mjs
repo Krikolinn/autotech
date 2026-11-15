@@ -86,6 +86,7 @@ test('[consumo] asesor-ia: reserva tras sesión y validación, antes del proveed
   assert.ok(pos('Demasiadas herramientas declaradas') < pos('control.reservar('), 'se valida el cuerpo antes de reservar');
   assert.ok(pos('candidatoUnicoPrueba(candidatos, { contents: turnos })') < pos('control.reservar('), 'en staging se reserva el candidato real');
   assert.ok(pos('control.reservar(') < pos('await ejecutarConRespaldo('));
+  assert.ok(pos('if (ES_STAGING) llamadasStaging += 1;') > pos('if (!reserva.ok || !reserva.reserva)'), 'el tope de staging no cuenta solicitudes rechazadas por el control');
   assert.ok(pos('} finally {') < pos('control.finalizar(') && pos('await ejecutarConRespaldo(') < pos('} finally {'));
   assert.match(fuente, /if \(excepcion\) intentos\.push\(\{ [^}]*resultado: 'incierto' \}\)/, 'una excepción a mitad del intento no libera presupuesto');
   assert.match(fuente, /reserva = \{ ok: false, codigo: 'control_no_disponible' \}/, 'falla cerrada');
