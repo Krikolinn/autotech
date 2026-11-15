@@ -184,6 +184,11 @@ y módulo `supabase/functions/asesor-ia/consumo.js`. Pruebas: `tests/consumo-ia.
   el hook `autorizarIntento` de `ejecutarConRespaldo`. Tras un intento incierto, el respaldo solo se llama si la
   ampliación cabe; si no, la cadena se detiene con el error del intento previo.
 - Staging no estaba expuesto (un intento por solicitud, sin segunda ronda); producción sí (cadena de 2–3 modelos).
+- Segunda observación (corregida en la misma 20261206 antes de aplicarla): la ampliación respeta `max_tokens_reserva`
+  como tope **acumulado** por solicitud (código `limite_por_solicitud`), también con ampliaciones simultáneas de la
+  misma solicitud. Una ampliación negada no modifica la reserva ni los contadores.
+- Las reservas son estimaciones conservadoras, no una garantía sobre la facturación del proveedor: el cierre registra
+  el consumo real que informe, aunque supere lo estimado.
 - Para staging: respaldo, ensayo y aplicación de 20261206, y luego `asesor-ia` v7 (requiere autorización).
 
 **Flujo por solicitud** (Edge Function, con el usuario ya autenticado y el cuerpo validado):

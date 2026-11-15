@@ -26,8 +26,9 @@ const GPT = { proveedor: 'groq', modelo: 'openai/gpt-oss-120b' }, QWEN = { prove
 const CADENA_RESPALDO = `'${JSON.stringify([GPT, QWEN])}'::jsonb`;
 let n = 0;
 const clave = () => `respaldo${String(++n).padStart(6, '0')}`;
-const reservarSql = (u, idem = clave()) => `SELECT public.ia_reservar_consumo('${u}','${idem}',${CADENA_RESPALDO},3000,0,1024);`;
-const reservar = (u) => JSON.parse(sql(reservarSql(u), servicio));
+const reservarSql = (u, idem = clave(), texto = 3000) => `SELECT public.ia_reservar_consumo('${u}','${idem}',${CADENA_RESPALDO},${texto},0,1024);`;
+const reservar = (u, texto = 3000) => JSON.parse(sql(reservarSql(u, clave(), texto), servicio));
+const reserva = (id) => JSON.parse(sql(`SELECT jsonb_build_object('tokens',tokens_reservados,'usd',costo_reservado_usd,'intentos',intentos_reservados) FROM privado.ia_reservas WHERE id='${id}';`));
 const ampliar = (reserva, { proveedor, modelo } = QWEN) => JSON.parse(sql(`SELECT public.ia_ampliar_reserva('${reserva}','${proveedor}','${modelo}');`, servicio));
 const finalizar = (reserva, intentos) => JSON.parse(sql(`SELECT public.ia_finalizar_consumo('${reserva}','${JSON.stringify(intentos)}'::jsonb);`, servicio));
 const global = () => JSON.parse(sql(`SELECT coalesce((SELECT jsonb_build_object('tokens',tokens,'usd',costo_usd) FROM privado.ia_contadores
@@ -35,7 +36,8 @@ const global = () => JSON.parse(sql(`SELECT coalesce((SELECT jsonb_build_object(
 const limpio = (campos = {}) => {
   sql('TRUNCATE privado.ia_reservas, privado.ia_contadores;');
   const base = { activo: true, usuario_por_minuto: 1000, usuario_por_dia: 1000, usuario_visuales_dia: 1000, usuario_tokens_dia: 100000000,
-    usuario_simultaneas: 1000, global_por_dia: 100000, global_tokens_dia: 1000000000, global_usd_dia: 100000, global_usd_mes: 100000, global_simultaneas: 1000 };
+    usuario_simultaneas: 1000, global_por_dia: 100000, global_tokens_dia: 1000000000, global_usd_dia: 100000, global_usd_mes: 100000, global_simultaneas: 1000,
+    max_tokens_reserva: 40000 };
   sql(`UPDATE privado.ia_config SET ${Object.entries({ ...base, ...campos }).map(([k, v]) => `${k}=${v}`).join(',')};`);
 };
 // Un intento = 3000 tokens de entrada estimados + 1024 de salida. Costo por intento (USD): gpt-oss 0.0010644, Qwen 0.006496.
@@ -140,6 +142,63 @@ prueba('[corrección] ampliaciones concurrentes de muchas solicitudes no atravie
   assert.equal(res.filter((x) => JSON.parse(x.salida).ok).length, 3);
   assert.equal(global().tokens, 13 * TOKENS_INTENTO, 'exactamente en el techo, nunca por encima');
   assert.equal(Number(sql('SELECT sum(tokens_reservados) FROM privado.ia_reservas;')), 13 * TOKENS_INTENTO);
+});
+
+// Segunda observación de la revisión independiente: max_tokens_reserva es el tope ACUMULADO de una solicitud (así lo
+// documenta 20261205: «una solicitud no puede reservar más»), pero la ampliación solo comprobaba los límites diarios.
+const negadaSinCambios = (id, codigo) => {
+  const antes = { reserva: reserva(id), global: global() };
+  assert.equal(ampliar(id).codigo, codigo);
+  assert.deepEqual({ reserva: reserva(id), global: global() }, antes, 'una ampliación negada no modifica la reserva ni los contadores');
+};
+
+prueba('[tope por solicitud] la ampliación respeta max_tokens_reserva: límite exacto sí, un token más no', () => {
+  limpio({ max_tokens_reserva: 2 * TOKENS_INTENTO });
+  const r = reservar(U(60));
+  assert.equal(ampliar(r.reserva).ok, true, 'reserva + respaldo = exactamente el tope');
+  assert.deepEqual(reserva(r.reserva), { tokens: 2 * TOKENS_INTENTO, usd: Number((USD_QWEN + USD_QWEN).toFixed(6)), intentos: 2 });
+  negadaSinCambios(r.reserva, 'limite_por_solicitud');
+  limpio({ max_tokens_reserva: 2 * TOKENS_INTENTO - 1 });
+  negadaSinCambios(reservar(U(61)).reserva, 'limite_por_solicitud');
+});
+
+prueba('[tope por solicitud] el caso de la revisión: 30,000 reservados no pueden ampliarse con otros 30,000 (tope 40,000)', () => {
+  limpio();
+  const grande = reservar(U(62), 28976);   // 28,976 + 1,024 de salida = 30,000
+  assert.equal(grande.tokens_reservados, 30000);
+  negadaSinCambios(grande.reserva, 'limite_por_solicitud');
+  finalizar(grande.reserva, [TIMEOUT_GPT]);
+  assert.equal(global().tokens, 30000, 'el intento incierto se contabiliza completo y nada más');
+});
+
+prueba('[tope por solicitud] varios respaldos: se admiten mientras el acumulado cabe y los inciertos cuentan completos', () => {
+  limpio({ max_tokens_reserva: 3 * TOKENS_INTENTO });
+  const r = reservar(U(63));
+  assert.equal(ampliar(r.reserva).intentos_reservados, 2);
+  assert.equal(ampliar(r.reserva).intentos_reservados, 3);
+  negadaSinCambios(r.reserva, 'limite_por_solicitud');
+  const fin = finalizar(r.reserva, [TIMEOUT_GPT, { ...QWEN, resultado: 'incierto' }, { ...GPT, resultado: 'incierto' }]);
+  assert.equal(fin.estado, 'incierta');
+  assert.equal(global().tokens, 3 * TOKENS_INTENTO, 'tres intentos inciertos: lo reservado completo, sin liberar nada');
+});
+
+prueba('[tope por solicitud] ampliaciones simultáneas de la MISMA solicitud no atraviesan el tope', async () => {
+  limpio({ max_tokens_reserva: 3 * TOKENS_INTENTO });
+  const r = reservar(U(64));
+  const res = await Promise.all(Array.from({ length: 6 }, () => pg.ejecutarAsync(`SELECT public.ia_ampliar_reserva('${r.reserva}','groq','qwen/qwen3.8-27b');`, servicio)));
+  assert.ok(res.every((x) => x.ok), res.find((x) => !x.ok)?.mensaje);
+  const salidas = res.map((x) => JSON.parse(x.salida));
+  assert.equal(salidas.filter((x) => x.ok).length, 2);
+  assert.ok(salidas.filter((x) => !x.ok).every((x) => x.codigo === 'limite_por_solicitud'));
+  assert.deepEqual({ tokens: reserva(r.reserva).tokens, intentos: reserva(r.reserva).intentos, global: global().tokens },
+    { tokens: 3 * TOKENS_INTENTO, intentos: 3, global: 3 * TOKENS_INTENTO });
+});
+
+prueba('[tope por solicitud] los límites diarios y mensuales se siguen comprobando cuando el tope por solicitud cabe', () => {
+  limpio({ global_tokens_dia: TOKENS_INTENTO, max_tokens_reserva: 10 * TOKENS_INTENTO });
+  negadaSinCambios(reservar(U(65)).reserva, 'presupuesto_global');
+  limpio({ global_usd_mes: USD_QWEN, max_tokens_reserva: 10 * TOKENS_INTENTO });
+  negadaSinCambios(reservar(U(66)).reserva, 'presupuesto_global');
 });
 
 prueba('[corrección] permisos: solo service_role amplía reservas', () => {

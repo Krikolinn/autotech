@@ -5,6 +5,10 @@
 -- Corrección: antes de llamar a otro modelo tras un intento que pudo consumir, la Edge Function amplía la reserva con
 -- ia_ampliar_reserva, que bloquea los mismos contadores en el mismo orden y comprueba los mismos límites. Si no cabe, el
 -- respaldo no se llama. El caso común (un solo intento) sigue reservando lo mismo que antes.
+-- max_tokens_reserva conserva su semántica de 20261205 («una solicitud no puede reservar más»): es el tope ACUMULADO de
+-- la solicitud, así que la reserva inicial más sus ampliaciones nunca lo superan (segunda observación de la revisión).
+-- Las reservas son estimaciones conservadoras (caracteres/3, salida máxima, tokens por foto), no una garantía sobre la
+-- facturación del proveedor: el cierre registra el consumo real que informe el proveedor, aunque supere lo estimado.
 BEGIN;
 DO $$ BEGIN
  IF to_regprocedure('public.ia_finalizar_consumo(uuid,jsonb)') IS NULL THEN RAISE EXCEPTION 'Requiere 20261205_consumo_ia'; END IF;
@@ -40,6 +44,8 @@ BEGIN
  tokens := r.tokens_entrada_est + r.tokens_salida_max;
  SELECT * INTO tar FROM privado.ia_tarifa(p_proveedor, p_modelo);
  costo := round((r.tokens_entrada_est * tar.entrada + r.tokens_salida_max * tar.salida) / 1000000, 6);
+ -- Tope acumulado por solicitud; la fila está bloqueada, así que ampliaciones simultáneas de la misma solicitud se serializan.
+ IF r.tokens_reservados + tokens > cfg.max_tokens_reserva THEN RETURN jsonb_build_object('ok', false, 'codigo', 'limite_por_solicitud'); END IF;
  IF ud.tokens + tokens > cfg.usuario_tokens_dia THEN RETURN jsonb_build_object('ok', false, 'codigo', 'limite_usuario_tokens'); END IF;
  IF gd.tokens + tokens > cfg.global_tokens_dia OR gd.costo_usd + costo > cfg.global_usd_dia OR gm.costo_usd + costo > cfg.global_usd_mes THEN
    RETURN jsonb_build_object('ok', false, 'codigo', 'presupuesto_global');
