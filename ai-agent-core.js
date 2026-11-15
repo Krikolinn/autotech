@@ -1159,6 +1159,33 @@ Reglas:
 7. Las altas de vehículos o direcciones requieren que el cliente las confirme con un botón.
 8. Si una herramienta devuelve error, explícalo en palabras simples y ofrece la siguiente acción.`;
 
+/** Códigos con los que asesor-ia distingue límites propios (personales o globales) y del proveedor (AT-SEC-7). */
+const CODIGOS_CONTROL_ASESOR = new Set(['limite_usuario', 'limite_usuario_minuto', 'limite_usuario_simultaneas', 'limite_usuario_dia',
+  'limite_usuario_tokens', 'limite_usuario_visual', 'presupuesto_global', 'capacidad_global', 'ia_desactivada', 'solicitud_en_curso',
+  'solicitud_repetida', 'solicitud_demasiado_grande', 'control_no_disponible', 'modelo_no_disponible']);
+
+/**
+ * Mensaje para la persona ante un error de asesor-ia. Los límites propios usan el texto curado del servidor (nunca
+ * datos internos); la saturación del proveedor y los errores técnicos, el mensaje por estado HTTP.
+ * @param {number} estado
+ * @param {{ codigo?: string, error?: string, reintentar_s?: number } | null} cuerpo
+ * @param {Record<number, string>} mensajesPorEstado
+ */
+export function mensajeErrorAsesor(estado, cuerpo, mensajesPorEstado) {
+  const espera = Math.ceil(Number(cuerpo?.reintentar_s));
+  const segundos = espera > 0 ? ` Intenta de nuevo en ${espera} ${espera === 1 ? 'segundo' : 'segundos'}.` : '';
+  if (CODIGOS_CONTROL_ASESOR.has(cuerpo?.codigo) && typeof cuerpo?.error === 'string' && cuerpo.error.length <= 200) {
+    return `${cuerpo.error}${segundos}`;
+  }
+  if (cuerpo?.codigo === 'rate_limit') return `El servicio de IA está saturado en este momento.${segundos || ' Intenta de nuevo en unos momentos.'}`;
+  return mensajesPorEstado[estado] ?? 'El Agente IA no está disponible en este momento.';
+}
+
+/** Clave de idempotencia de una llamada al modelo (la Edge Function la usa para no cobrar dos veces el mismo envío). */
+export function claveIdempotencia(aleatorio = () => globalThis.crypto.randomUUID()) {
+  return String(aleatorio()).replace(/[^A-Za-z0-9]/g, '').slice(0, 64);
+}
+
 /**
  * Quita el Markdown que el modelo a veces devuelve aunque se le pida texto plano: el chat
  * muestra el texto escapado y `**`, `#` o las tablas aparecerían como símbolos.

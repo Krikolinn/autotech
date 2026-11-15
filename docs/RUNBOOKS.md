@@ -149,6 +149,128 @@ indicada»). Sin revalidación en vivo: requiere nueva autorización.
 Límites que se comprueban: 20 solicitudes/min por usuario (429 con espera), ≤ 6 pasos por mensaje, ≤ 3 imágenes y
 ≤ 6 MB por solicitud, sesión obligatoria (401) y origen permitido (403). Total de las dos pruebas: < 100 k tokens.
 
+### 6.2 AT-SEC-7 · Control comercial del consumo de IA (implementado en local; staging y producción NO autorizados)
+
+Migración `supabase/migrations/20261205_consumo_ia.sql` (reversión `supabase/operaciones/reversion_consumo_ia_20261205.sql`)
+y módulo `supabase/functions/asesor-ia/consumo.js`. Pruebas: `tests/consumo-ia.test.mjs` (Postgres real, 12) y
+`tests/asesor-ia-consumo.test.mjs` (6).
+
+**Flujo por solicitud** (Edge Function, con el usuario ya autenticado y el cuerpo validado):
+1. `ia_reservar_consumo` (solo `service_role`) bloquea los contadores en orden fijo (mes global → día global → día del
+   usuario) y comprueba: pausa, tamaño, idempotencia, por minuto, simultáneas, por día, fotos, tokens del usuario,
+   simultáneas globales y presupuesto global (solicitudes, tokens, USD día y mes). Si pasa, suma lo estimado y crea la reserva.
+2. Se llama al proveedor (cadena actual, sin cambios).
+3. `ia_finalizar_consumo` en `finally`, con cada intento clasificado:
+   - `ok`: tokens reales del proveedor (si faltan, lo reservado).
+   - `sin_consumo`: el proveedor respondió con un rechazo definitivo (429/498, 401/403, 404, 400/422, 413) o no se le
+     llamó. Libera tokens y costo; la solicitud sigue contando contra abuso.
+   - `incierto`: timeout, red, 5xx, respuesta ilegible o herramienta inválida tras un 200, o una excepción a mitad del
+     intento. **Conserva lo reservado**, porque el proveedor pudo facturarlo.
+4. Si el cierre nunca llega, la reserva vence (`vigencia_reserva_s`) y pasa a `incierta` conservando lo reservado. Si el
+   resultado real llega tarde, se corrige con él. Un segundo cierre no cambia nada.
+
+**Garantías:**
+- **Sin control no hay gasto:** si las RPC no responden, la función devuelve 503 y no llama al proveedor.
+- **Nada se cobra dos veces:** la misma clave de idempotencia (por usuario) nunca consume dos veces, ni en paralelo.
+- **Sin datos de más:** el costo usa `privado.ia_tarifas`; un modelo sin tarifa se cobra con la más alta. Los logs
+  llevan el id de la reserva, nunca el del usuario, y la clave del proveedor nunca llega a la base.
+
+**Mensajes:**
+
+| Situación | Estado | `codigo` |
+|---|---|---|
+| Límite personal | 429 | `limite_usuario_*` |
+| Presupuesto global | 503 | `presupuesto_global` |
+| Capacidad momentánea | 503 | `capacidad_global` |
+| Pausa | 503 | `ia_desactivada` |
+| Proveedor saturado | 429 | `rate_limit` (sin reintento en staging) |
+| Modelo no disponible | 503 | `modelo_no_disponible` |
+| Control caído | 503 | `control_no_disponible` |
+| Repetida | 409 | `solicitud_repetida` / `solicitud_en_curso` |
+| Error técnico | 502/504 | — |
+
+**Tarifas sembradas** (USD por millón de tokens, consultadas el 2026-11-15):
+- Fuente console.groq.com/docs/models:
+  - gpt-oss-120b: 0.15 / 0.60;
+  - gpt-oss-20b: 0.075 / 0.30;
+  - qwen3.8-27b: 0.80 / 4.00 (las imágenes cuentan como entrada).
+- Fuente aistudio.google.com/docs/pricing:
+  - gemini-2.5-flash: 0.30 / 2.50. Obsoleto: desde 2026-12-01 se enruta a gemini-3.5-flash-lite, así que hay que
+    actualizar su tarifa antes de usarlo.
+
+**Límites propuestos** (sembrados para staging/piloto; los comerciales de producción requieren aprobación del dueño).
+Mediciones en staging: una llamada de texto ≈ 3.4–3.5 k tokens de entrada + ~100 de salida; una consulta típica son
+2 llamadas (≈ 7 k tokens); con foto ≈ 9.3 k (Qwen cuesta ~5× gpt-oss). La reserva estima ≈ 6 k por llamada
+(caracteres/3 + 1,024 de salida + 2,560 por foto), así que sobreestima.
+
+| Parámetro | Valor | Razón |
+|---|---|---|
+| `usuario_por_minuto` | 6 | Un mensaje usa 2–3 llamadas: permite 2–3 mensajes/min |
+| `usuario_simultaneas` | 2 | El ciclo es secuencial; 2 tolera dos pestañas |
+| `usuario_por_dia` | 40 | ≈ 15–20 consultas al día |
+| `usuario_visuales_dia` | 5 | Las fotos son lo más caro |
+| `usuario_tokens_dia` | 250,000 | 40 reservas × ~6 k |
+| `global_por_dia` | 300 | ≈ 100–150 consultas |
+| `global_tokens_dia` | 1,000,000 | — |
+| `global_usd_dia` | 1.00 | Peor caso: ~1 M tokens de Qwen |
+| `global_usd_mes` | 15.00 | — |
+| `global_simultaneas` | 10 | — |
+| `max_tokens_reserva` | 40,000 | — |
+| `vigencia_reserva_s` | 120 | El presupuesto de la función es 45 s |
+
+La cuota gratuita del proveedor sigue como protección adicional, no como control.
+
+**Operación** (SQL de administrador, por entorno; cada cambio debe quedar anotado en la bitácora):
+- Pausa: `UPDATE privado.ia_config SET activo=false, actualizado=now();`
+- Ajustar un límite: `UPDATE privado.ia_config SET global_usd_dia=…, actualizado=now();`
+- Nueva tarifa: `INSERT … ON CONFLICT (proveedor,modelo) DO UPDATE …`, siempre con `fuente` y `consultada`.
+- Monitoreo: `SELECT public.admin_consumo_ia(7);` (solo superadmin; sin identificar usuarios). Revisar `inciertas`
+  y `abiertas`: muchas inciertas indican timeouts del proveedor que se cuentan de forma conservadora.
+
+**Riesgos y pendientes:**
+- Los bloqueos de las filas globales serializan las reservas. Es adecuado para la escala del piloto; con mucho
+  tráfico, particionar los contadores.
+- Falta retención de `ia_reservas` (propuesta: 90 días) y alertas automáticas al 80 % del presupuesto.
+- La estimación por caracteres no es el tokenizador real. El cierre corrige con el dato real, pero la comprobación
+  del límite usa la estimación.
+- El límite de 20/min en memoria por instancia sigue como primera barrera barata; la autoridad es la base.
+
+**Optimización** (revisada, sin cambios de comportamiento):
+- **Ya aplicada:**
+  - la foto solo viaja en la primera llamada;
+  - fotos de hasta 1600 px;
+  - búsquedas de varias piezas en una sola llamada;
+  - fichas del catálogo fuera del texto libre;
+  - sin reintentos en staging.
+- **Mayor ahorro posible:** las declaraciones de herramientas (11.8 k caracteres ≈ 3 k tokens) viajan en cada
+  llamada. Hay dos opciones: enviar solo las herramientas pertinentes al paso, o confirmar si el caché de prompts de
+  Groq (`tokens_cache`) las cubre.
+- **Otras opciones:**
+  - recortar resultados de herramientas devueltos al modelo;
+  - historial de 30 a 12 turnos;
+  - fotos a 1024 px para identificar (requiere validar la calidad).
+- **Fragilidad de 14,297/14,300:** propuesta de presupuestos separados (instrucciones ≤ 2,600; herramientas ≤ 11,900),
+  o subir el tope a 15,000 (≈ +175 tokens por llamada, < USD 0.00003 en gpt-oss). No se cambió para no alterar el
+  comportamiento validado.
+
+**Validación en staging** (requiere autorización explícita; ninguno de estos pasos se ha ejecutado):
+1. `bash scripts/staging-orquestador.sh respaldo`
+2. `bash scripts/staging-orquestador.sh ensayo supabase/migrations/20261205_consumo_ia.sql` (transacción que no confirma).
+3. `bash scripts/staging-orquestador.sh aplicar supabase/migrations/20261205_consumo_ia.sql`, luego `… verificar`.
+4. Revisión de solo lectura: tablas en `privado`, `EXECUTE` de las RPC solo para `service_role`, `admin_consumo_ia`
+   solo para `authenticated` con chequeo de superadmin.
+5. Desplegar `asesor-ia` v6 (index.ts + proveedores.js + consumo.js) **después** de la migración, porque sin las RPC
+   falla cerrada; luego confirmar el contenido desplegado.
+6. Pruebas sin tokens:
+   - `e2e-fotos sondeo-ia` (sigue sin costo);
+   - con `activo=false`, una solicitud de cuenta temporal debe dar 503 `ia_desactivada` sin llamada al proveedor;
+   - con el contador diario de la cuenta temporal ya al tope (`INSERT INTO privado.ia_contadores … solicitudes =
+     usuario_por_dia`), su siguiente envío debe dar el 429 personal (`limite_usuario_dia`) sin llamada al proveedor;
+   - restaurar la configuración.
+7. Opcional, solo con autorización de tokens: una consulta de texto real (≤ 2 llamadas) para comparar el cierre con
+   `function_logs`.
+8. Reversión si algo falla: redesplegar v5 y ejecutar `reversion_consumo_ia_20261205.sql` (se niega con reservas abiertas).
+
 ## 6-bis. E2E de staging automatizadas (orquestador)
 
 Objetivo: que Claude ejecute las E2E Marketplace y Delivery en **staging** sin ver credenciales.

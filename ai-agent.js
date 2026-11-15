@@ -49,6 +49,8 @@ import {
   htmlTarjetaPreOrden,
   htmlFichasProductos,
   htmlIdentificacionVisual,
+  mensajeErrorAsesor,
+  claveIdempotencia,
   componentesDePieza,
   SIN_COINCIDENCIAS_VISUAL,
   modalidadDeDestino,
@@ -266,7 +268,9 @@ const MENSAJES_ESTADO_ASESOR = Object.freeze({
   422: 'El análisis de fotos no está disponible por ahora. Describe la pieza con texto.',
   429: 'El Agente IA está saturado o hiciste muchas consultas seguidas. Espera un momento.',
   500: 'El Agente IA no está configurado en el servidor.',
+  409: 'Esta consulta ya se envió.',
   502: 'El servicio de IA no respondió. Intenta de nuevo en unos momentos.',
+  503: 'El Agente IA no está disponible en este momento. Intenta más tarde.',
   504: 'El Agente IA tardó demasiado en responder. Intenta de nuevo.',
 });
 
@@ -294,6 +298,7 @@ async function llamarModelo(contents, signal, { reintento = false } = {}) {
       systemInstruction: { parts: [{ text: INSTRUCCIONES_SISTEMA }] },
       contents,
       tools: herramientasParaGemini(),
+      idempotencia: claveIdempotencia(),
     }),
     signal,
   });
@@ -314,10 +319,7 @@ async function llamarModelo(contents, signal, { reintento = false } = {}) {
       await esperarCancelable(espera * 1000 + 250, signal);
       return llamarModelo(contents, signal, { reintento: true });
     }
-    const mensaje = respuesta.status === 429 && espera > 0
-      ? `El Agente IA alcanzó su límite de uso por minuto. Intenta de nuevo en ${espera} ${espera === 1 ? 'segundo' : 'segundos'}.`
-      : MENSAJES_ESTADO_ASESOR[respuesta.status] ?? 'El Agente IA no está disponible en este momento.';
-    throw new ErrorAsesorIA(mensaje, respuesta.status);
+    throw new ErrorAsesorIA(mensajeErrorAsesor(respuesta.status, cuerpo, MENSAJES_ESTADO_ASESOR), respuesta.status);
   }
   const contenido = cuerpo?.content;
   if (!contenido) throw new ErrorAsesorIA('La IA no devolvió una respuesta.', 502);

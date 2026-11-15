@@ -11,16 +11,22 @@
 //   GEMINI_API_KEY                opcional: Gemini como último respaldo (GEMINI_MODEL, por defecto gemini-2.5-flash)
 //   AI_TIMEOUT_MS=20000           tope por intento · AI_REASONING_EFFORT=low (gpt-oss)
 //   ORIGENES_PERMITIDOS=https://tu-dominio,http://127.0.0.1:5501
+//   SUPABASE_SERVICE_ROLE_KEY     (la pone Supabase) solo para las RPC de consumo (AT-SEC-7, migración 20261205)
+//
+// Consumo (AT-SEC-7): cada solicitud reserva presupuesto en PostgreSQL antes de llamar al proveedor y lo cierra con el
+// consumo real. Límites del usuario y presupuesto global viven en privado.ia_config; sin control disponible, 503.
 //
 // Contrato con el navegador (sin cambios, formato generateContent de Gemini):
 //   POST { contents, systemInstruction?, tools? } · Authorization: Bearer <JWT de usuario>
 //   → 200 { content: { role, parts[] }, finishReason }
 //   → 400 cuerpo inválido · 401 sin sesión · 403 origen · 413 grande · 422 fotos no disponibles
-//   → 429 límite · 500 sin proveedor configurado · 502 ningún proveedor respondió · 504 tiempo agotado
+//   → 409 solicitud repetida · 429 límite del usuario o del proveedor (codigo distingue) · 500 sin proveedor configurado
+//   → 502 ningún proveedor respondió · 503 presupuesto global, pausa, modelo o control no disponible · 504 tiempo agotado
 // ============================================
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { construirCadena, ejecutarConRespaldo, candidatoUnicoPrueba, sondearModelo, CUENTA_PRUEBA_STAGING } from './proveedores.js';
+import { crearControlConsumo, estimarTokensTexto, contarImagenes, intentosDesdeMetricas, RESPUESTA_CONTROL, IDEMPOTENCIA_VALIDA } from './consumo.js';
 
 const MAX_BYTES = 6 * 1024 * 1024; // admite una foto en base64 (herramienta 14)
 const MAX_TURNOS = 40;
@@ -77,6 +83,7 @@ const RESULTADO_FALLIDO: Record<string, [number, string]> = {
   demasiado_grande: [413, 'La solicitud es demasiado grande.'],
   rate_limit: [429, 'El asesor IA está saturado. Espera un momento e inténtalo de nuevo.'],
   timeout: [504, 'El asesor IA tardó demasiado en responder. Inténtalo de nuevo.'],
+  modelo_no_disponible: [503, 'El modelo de IA no está disponible por ahora. Inténtalo más tarde.'],
 };
 
 Deno.serve(async (req) => {
@@ -103,7 +110,7 @@ Deno.serve(async (req) => {
 
   const texto = await req.text();
   if (texto.length > MAX_BYTES) return responder(413, { error: 'La solicitud es demasiado grande.' }, origen);
-  let cuerpo: { contents?: unknown; systemInstruction?: unknown; tools?: unknown; sondeo?: unknown };
+  let cuerpo: { contents?: unknown; systemInstruction?: unknown; tools?: unknown; sondeo?: unknown; idempotencia?: unknown };
   try {
     cuerpo = JSON.parse(texto);
   } catch {
@@ -139,22 +146,56 @@ Deno.serve(async (req) => {
     if (llamadasStaging >= MAX_LLAMADAS_STAGING) return responder(429, { error: 'Se agotó el presupuesto de llamadas de la prueba de staging.', codigo: 'presupuesto_staging' }, origen);
     llamadasStaging += 1;
   }
+  const solicitud = { contents: turnos, systemInstruction: cuerpo.systemInstruction, tools: cuerpo.tools };
+  // Reserva de presupuesto (AT-SEC-7) con el usuario ya autenticado; la misma clave nunca consume dos veces.
+  const control = crearControlConsumo({ url: Deno.env.get('SUPABASE_URL') ?? '', claveServicio: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', fetch });
+  const idempotencia = typeof cuerpo.idempotencia === 'string' && IDEMPOTENCIA_VALIDA.test(cuerpo.idempotencia)
+    ? cuerpo.idempotencia : crypto.randomUUID().replaceAll('-', '');
+  let reserva: { ok: boolean; reserva?: string; codigo?: string; reintentar_s?: number };
+  try {
+    reserva = await control.reservar({ usuario: user.id, idempotencia, candidatos, tokensTexto: estimarTokensTexto(solicitud),
+      imagenes: contarImagenes(solicitud), maxSalida: MAX_TOKENS_SALIDA });
+  } catch {
+    // Falla cerrada: sin control de consumo no se llama al proveedor.
+    console.log(JSON.stringify({ evento: 'asesor_ia.control_no_disponible' }));
+    reserva = { ok: false, codigo: 'control_no_disponible' };
+  }
+  if (!reserva.ok || !reserva.reserva) {
+    const codigo = reserva.codigo ?? 'control_no_disponible';
+    const [estado, mensaje] = RESPUESTA_CONTROL[codigo as keyof typeof RESPUESTA_CONTROL] ?? RESPUESTA_CONTROL.control_no_disponible;
+    const espera = Number.isFinite(reserva.reintentar_s) ? Math.ceil(Number(reserva.reintentar_s)) : null;
+    console.log(JSON.stringify({ evento: 'asesor_ia.rechazo_consumo', codigo }));
+    return responder(estado, { error: mensaje, codigo, reintentar_s: espera }, origen, espera ? { 'Retry-After': String(espera) } : {});
+  }
+
   const inicio = Date.now();
-  const resultado = await ejecutarConRespaldo(
-    { contents: turnos, systemInstruction: cuerpo.systemInstruction, tools: cuerpo.tools },
-    {
+  const metricas: Record<string, unknown>[] = [];
+  let excepcion = false;
+  let resultado;
+  try {
+    resultado = await ejecutarConRespaldo(solicitud, {
       candidatos,
       fetch,
       // Métricas sin contenido, sin claves y sin datos de la persona.
-      registrar: (metrica: Record<string, unknown>) => console.log(JSON.stringify(metrica)),
+      registrar: (metrica: Record<string, unknown>) => { metricas.push(metrica); console.log(JSON.stringify(metrica)); },
       timeoutMs: Number(Deno.env.get('AI_TIMEOUT_MS')) || 20_000,
       maxTokens: MAX_TOKENS_SALIDA,
       esfuerzoRazonamiento: Deno.env.get('AI_REASONING_EFFORT') || 'low',
       ...(ES_STAGING ? { esperaMaxS: 0 } : {}),   // sin segunda ronda tras un rate limit
-    },
-  );
+    });
+  } catch (err) {
+    excepcion = true;
+    throw err;
+  } finally {
+    // Cierre con el consumo real. Un intento interrumpido por una excepción cuenta como incierto (pudo facturarse);
+    // si el cierre falla, la reserva vence como incierta y conserva lo reservado.
+    const intentos = intentosDesdeMetricas(metricas);
+    if (excepcion) intentos.push({ proveedor: candidatos[0].proveedor, modelo: candidatos[0].modelo, resultado: 'incierto' });
+    await control.finalizar(reserva.reserva, intentos)
+      .catch(() => console.log(JSON.stringify({ evento: 'asesor_ia.cierre_fallido', reserva: reserva.reserva })));
+  }
   console.log(JSON.stringify({
-    evento: 'asesor_ia.resultado', ok: resultado.ok, codigo: resultado.ok ? null : resultado.codigo,
+    evento: 'asesor_ia.resultado', reserva: reserva.reserva, ok: resultado.ok, codigo: resultado.ok ? null : resultado.codigo,
     proveedor: resultado.ok ? resultado.candidato.proveedor : null, modelo: resultado.ok ? resultado.candidato.modelo : null,
     reintentar_s: resultado.ok ? null : resultado.reintentarS ?? null, latencia_ms: Date.now() - inicio,
   }));
