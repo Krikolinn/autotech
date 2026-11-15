@@ -320,7 +320,7 @@ test('[asesor-ia] staging: un solo intento por solicitud, con modelo apto para f
     assert.equal(CUENTA_PRUEBA_STAGING.test(correo), false, correo);
   const fuente = readFileSync(new URL('../supabase/functions/asesor-ia/index.ts', import.meta.url), 'utf8');
   assert.match(fuente, /const ES_STAGING = \(Deno\.env\.get\('SUPABASE_URL'\) \?\? ''\)\.includes\('xoucakowjzuqaybawgoy'\);/);
-  assert.match(fuente, /const MAX_LLAMADAS_STAGING = 7;/);
+  assert.match(fuente, /const MAX_LLAMADAS_STAGING = 2;/);
   assert.match(fuente, /if \(ES_STAGING\) return new Set\(\[\.\.\.configurados, \.\.\.ORIGENES_POR_DEFECTO\]\);/, 'solo staging suma los orígenes locales');
   assert.match(fuente, /\.\.\.\(ES_STAGING \? \{ esperaMaxS: 0 \} : \{\}\)/);
 });

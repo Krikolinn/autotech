@@ -46,7 +46,7 @@ function excedeLimite(usuarioId: string, ahora: number): boolean {
 // Staging: prueba controlada. Solo cuentas temporales de prueba, un intento por solicitud (sin respaldo ni reintento)
 // y un tope de llamadas por instancia. Producción no cambia.
 const ES_STAGING = (Deno.env.get('SUPABASE_URL') ?? '').includes('xoucakowjzuqaybawgoy');
-const MAX_LLAMADAS_STAGING = 7;
+const MAX_LLAMADAS_STAGING = 2; // revalidación de texto autorizada: máximo 2 llamadas reales
 let llamadasStaging = 0;
 
 function origenesPermitidos(): Set<string> {
