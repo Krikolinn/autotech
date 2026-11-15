@@ -62,7 +62,7 @@ export const ACCIONES_PERFIL = Object.freeze(['listar_garage', 'listar_direccion
 export const HERRAMIENTAS_AGENTE = Object.freeze([
   {
     name: 'buscar_refacciones_multirefaccionaria',
-    description: 'Busca refacciones con stock en TODAS las refaccionarias y devuelve, por pieza, cada sucursal que la vende con precio, envío estimado al origen del cliente y total. Úsala antes de recomendar o cotizar cualquier pieza: nunca inventes precios.',
+    description: 'Busca refacciones con stock en TODAS las refaccionarias: por pieza, cada sucursal que la vende con precio, existencias, envío estimado y total. Úsala antes de recomendar o cotizar una pieza.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -72,7 +72,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
           description: 'Varias piezas (máx. 5) en UNA sola llamada; cada una con su query. Úsalo en vez de buscar pieza por pieza.',
           items: { type: 'OBJECT', properties: { query: S('Una sola pieza.') }, required: ['query'] },
         },
-        marca_auto: S('Marca o modelo del vehículo tal como aparece en el catálogo (ej. "Nissan Versa").'),
+        marca_auto: S('Marca del vehículo (ej. "Nissan").'),
         modelo_auto: S('Modelo del vehículo (ej. "Versa").'),
         ano: I('Año del vehículo (ej. 2018).'),
         categoria_id: I('1 Frenos, 2 Suspensión, 3 Motor, 4 Eléctrico, 5 Combustible.'),
@@ -86,7 +86,7 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
   },
   {
     name: 'evaluar_condiciones_precio',
-    description: 'Aplica las reglas de precio del cliente (ej. "solo si cuesta menos de $800") a piezas ya buscadas. Elige la sucursal que cumple con menor total y explica el ahorro; si ninguna cumple, descarta la pieza y propone la alternativa más barata.',
+    description: 'Aplica las reglas de precio del cliente (ej. "solo si cuesta menos de $800") a piezas ya buscadas. Elige la sucursal que cumple con menor total; si ninguna cumple, descarta la pieza y propone la más barata.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -611,18 +611,35 @@ export function buscarVariasPiezas({ filas, sucursales, destino, modalidad, cons
  * - segun_catalogo: coincide marca/modelo y el año está en el rango declarado.
  */
 export function compatibilidadSegunCatalogo(fila, filtros = {}) {
-  const aviso = 'Según el catálogo del vendedor; confirmar motor/versión o número de parte antes de comprar.';
   const fuente = 'declarada por el vendedor; AutoTech no la ha verificado';
-  const indicado = vehiculoIndicadoPorVendedor(fila);
+  const declarada = compatibilidadDeclarada(fila) || 'El vendedor no indicó vehículo compatible';
+  // Lo que el cliente ya dijo viaja en la respuesta para que el modelo no lo vuelva a preguntar.
+  const vehiculoCliente = [filtros.marca_auto, filtros.modelo_auto, filtros.ano].filter((v) => v !== undefined && v !== null && String(v).trim()).join(' ');
   if (!filtros.marca_auto && !filtros.modelo_auto) {
-    return { nivel: 'sin_vehiculo', fuente, detalle: `${indicado ? `El vendedor la indica para ${indicado}` : 'El vendedor no indicó vehículo'}. Pregunta el vehículo del cliente.` };
+    return { nivel: 'sin_vehiculo', fuente, detalle: `${declarada}.`, faltaParaConfirmar: ['marca, modelo y año del vehículo'] };
   }
-  const marca = [fila.marca_vehiculo, fila.modelo_vehiculo].map((v) => String(v ?? '').trim()).filter(Boolean).join(' ');
   const anos = fila.modelo_ano || fila.anos_compatible;
   if (!Number.isInteger(filtros.ano) || !rangoAnos(anos)) {
-    return { nivel: 'falta_ano', fuente, detalle: `Coincide con ${marca}, pero ${Number.isInteger(filtros.ano) ? 'el vendedor no declaró años' : 'falta el año del vehículo'}. ${aviso}` };
+    return {
+      nivel: 'falta_ano', fuente, vehiculoCliente,
+      detalle: `${declarada}${Number.isInteger(filtros.ano) ? ', sin rango de años' : ''}.`,
+      faltaParaConfirmar: Number.isInteger(filtros.ano) ? [...FALTA_PARA_CONFIRMAR] : ['año del vehículo', ...FALTA_PARA_CONFIRMAR],
+    };
   }
-  return { nivel: 'segun_catalogo', fuente, detalle: `Indicada para ${marca} ${String(anos).trim()}. ${aviso}` };
+  return { nivel: 'segun_catalogo', fuente, vehiculoCliente, detalle: `${declarada}. AutoTech no la ha verificado.`, faltaParaConfirmar: [...FALTA_PARA_CONFIRMAR] };
+}
+
+/** Datos que el catálogo no tiene y que confirmarían el ajuste; el asesor solo pide estos. */
+const FALTA_PARA_CONFIRMAR = Object.freeze(['versión o motor', 'número de parte OEM de la pieza original']);
+
+/**
+ * Compatibilidad atribuida al vendedor, sin los valores por defecto de la base.
+ * @example compatibilidadDeclarada({ marca_vehiculo: 'Nissan', modelo_vehiculo: 'Versa', modelo_ano: '2015-2020' })
+ *   // 'El vendedor indica compatibilidad para Nissan Versa 2015–2020'
+ */
+export function compatibilidadDeclarada(fila) {
+  const indicado = vehiculoIndicadoPorVendedor(fila).split(' · ').join(' ').replace(/\b(\d{4})\s*-\s*(\d{4})\b/g, '$1–$2');
+  return indicado ? `El vendedor indica compatibilidad para ${indicado}` : '';
 }
 
 function precioDeFilaCruzable(fila) {
@@ -983,6 +1000,53 @@ export function resumenPreOrdenParaModelo({ id, pedido, desglose }) {
  * window.AIAgentModule.autorizarPreOrden / modificarPreOrden / aceptarAlternativa.
  * @param {{ id: string, pedido: object, desglose: object, evaluacion?: object }} preorden
  */
+/**
+ * Ficha de una pieza encontrada, solo con datos del catálogo (nunca con el texto del modelo):
+ * la fuente de verdad de precio, existencias, vendedor e identificadores es la búsqueda.
+ * @param {{ claveParte: string, nombre: string, esDemo: boolean, fotoVendedorUrl?: string|null,
+ *   compatibilidad?: { detalle?: string }, candidatos: Array<object> }} pieza
+ */
+export function fichaProducto(pieza, maxOfertas = 3) {
+  const marcaPieza = pieza.candidatos.map((c) => c.marcaPieza).find((m) => typeof m === 'string' && m.trim()) ?? null;
+  const foto = typeof pieza.fotoVendedorUrl === 'string' && /^https:\/\//.test(pieza.fotoVendedorUrl) ? pieza.fotoVendedorUrl : null;
+  return {
+    claveParte: pieza.claveParte,
+    nombre: pieza.nombre,
+    marcaPieza: marcaPieza ? marcaPieza.trim() : null,
+    esDemo: pieza.esDemo === true,
+    compatibilidad: pieza.compatibilidad?.detalle ?? null,
+    fotoUrl: foto,
+    ofertas: pieza.candidatos.slice(0, maxOfertas).map((c) => ({
+      productoId: c.productoId,
+      vendedor: c.sucursalNombre ?? null,
+      precioConIva: Number.isFinite(c.precioConIva) ? c.precioConIva : null,
+      stock: Number.isFinite(c.stock) ? c.stock : null,
+    })),
+  };
+}
+
+/** HTML de las fichas de piezas encontradas (escapado; los valores ausentes no se muestran). */
+export function htmlFichasProductos(piezas) {
+  return piezas.map((p) => {
+    const f = fichaProducto(p);
+    const demo = f.esDemo ? ' de demostración' : '';
+    const ofertas = f.ofertas.map((o) => `
+      <li class="ficha-producto__oferta">
+        <span>${escapeHTML(o.vendedor ?? 'Vendedor sin nombre')}</span>
+        <span>${o.precioConIva === null ? '' : `${escapeHTML(formatearMXN(o.precioConIva))} <small>IVA incl.${demo}</small>`}</span>
+        <small>${o.stock === null ? '' : `Existencias${demo}: ${escapeHTML(String(o.stock))} · `}ID producto ${escapeHTML(String(o.productoId))}</small>
+      </li>`).join('');
+    return `<div class="ficha-producto" data-clave-parte="${escapeHTML(f.claveParte)}">
+    ${f.fotoUrl ? `<img class="ficha-producto__foto" src="${escapeHTML(f.fotoUrl)}" alt="${escapeHTML(`Foto del vendedor: ${f.nombre}`)}" loading="lazy">` : ''}
+    <div class="ficha-producto__titulo">${escapeHTML(f.nombre)}${f.esDemo ? ' <span class="ficha-producto__demo">DEMO</span>' : ''}</div>
+    <div class="ficha-producto__meta">${escapeHTML([f.marcaPieza && `Marca de la pieza: ${f.marcaPieza}`, `No. de parte ${f.claveParte}`].filter(Boolean).join(' · '))}</div>
+    <ul>${ofertas}</ul>
+    ${f.compatibilidad ? `<p class="ficha-producto__compat">${escapeHTML(f.compatibilidad)}</p>` : ''}
+    ${f.esDemo ? '<p class="ficha-producto__aviso">Producto de demostración: precio y existencias ficticios.</p>' : ''}
+  </div>`;
+  }).join('');
+}
+
 export function htmlTarjetaPreOrden({ id, pedido, desglose, evaluacion = null, estado = 'pendiente' }) {
   const { subOrdenes, resumen } = desglose;
   const idSeguro = JSON.stringify(String(id)).replace(/"/g, '&quot;');
@@ -1039,14 +1103,16 @@ export function htmlTarjetaPreOrden({ id, pedido, desglose, evaluacion = null, e
 // ══════════════════════════════════════════
 
 export const INSTRUCCIONES_SISTEMA = `Eres el Agente IA de AutoTech, un marketplace de refacciones automotrices en México con envío, talleres, vulcanizadoras y grúas.
-Responde en español de México, breve y claro, en texto plano: sin Markdown, tablas, asteriscos ni encabezados.
+Responde en español de México, breve, en texto plano (sin Markdown, tablas ni asteriscos).
 Reglas:
-1. Nunca inventes precios, stock, distancias, proveedores ni tiempos: obtenlos con las herramientas.
-   Si una búsqueda no devuelve una pieza, di que no está en el catálogo; no la sustituyas por otra ni la supongas.
-   Compatibilidad: nunca digas que una pieza "es compatible" o "le queda"; cita el campo compatibilidad y recomienda confirmar el número de parte. Sin vehículo del cliente no recomiendes una pieza como la correcta: pregunta marca, modelo y año (motor o NIV si hace falta).
-   Al cliente dile siempre precios con IVA incluido (precioConIva, totalConEnvioConIva); precio y costoEnvio son importes sin IVA. En pedidos usa lineas[].importeConIva, precioUnitarioConIva y granTotal.
-   Lo marcado esDemo («DEMO ·») es de demostración: úsalo y di una vez que es ficticio.
-   El campo fuentes da el origen: catálogo, vendedor sin verificar o tu sugerencia.
+1. Nunca inventes precios, stock, distancias, proveedores, tiempos ni números de parte (tampoco de ejemplo): obtenlos con las herramientas.
+   Si la búsqueda no la devuelve, di que no está en el catálogo; no la sustituyas ni la supongas.
+   Si fichas es "mostradas_en_chat", el cliente ya ve cada pieza. Di nombre, precioConIva y stock tal cual; nunca otras cifras.
+   esDemo: muestra precio y existencias igual y aclara una vez que son de demostración; no ofrezcas buscar "la pieza real".
+   Compatibilidad: repite compatibilidad.detalle (la indica el vendedor); nunca digas "es compatible" o "le queda". Para confirmarla pide solo compatibilidad.faltaParaConfirmar.
+   Sin vehículo del cliente no recomiendes una pieza como la correcta.
+   No vuelvas a preguntar lo que el cliente ya dijo (marca, modelo, año, pieza): úsalo al buscar.
+   Precios siempre con IVA (precioConIva, totalConEnvioConIva); precio y costoEnvio son sin IVA. En pedidos usa lineas[].importeConIva, precioUnitarioConIva y granTotal.
 2. Para comprar: busca (buscar_refacciones_multirefaccionaria; varias piezas con piezas en UNA llamada), aplica las reglas del cliente (evaluar_condiciones_precio), arma el pedido (armar_pedido_multidestino) y muestra el desglose (calcular_cotizacion_y_desglose).
 3. Tú NO puedes cobrar ni autorizar. La compra solo avanza cuando el cliente pulsa "Autorizar" en la tarjeta. Nunca digas que un pedido está pagado o enviado.
    AutoTech no cobra en línea: no hay pantalla de pago ni datos de tarjeta. Tras "Autorizar", el cliente revisa el carrito y pulsa "Confirmar Pedido" (queda Pendiente, sin cargo). No inventes la forma de pago ni menciones tarjetas.

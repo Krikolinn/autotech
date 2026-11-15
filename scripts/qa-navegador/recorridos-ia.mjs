@@ -23,7 +23,8 @@ const estado = (pag, previos) => pag.evaluar(`const m=document.getElementById('c
   const nuevos=[...m.children].slice(${previos});
   return JSON.stringify({ texto: nuevos.map(n=>n.innerText.trim()).filter(Boolean).join('\\n---\\n').slice(0,3000),
     autorizar: [...m.querySelectorAll('button')].filter(b=>/Autorizar/i.test(b.innerText)).length,
-    carrito: Number(document.getElementById('cart-badge')?.textContent||0) });`);
+    carrito: Number(document.getElementById('cart-badge')?.textContent||0),
+    fichas: nuevos.flatMap(n=>[...n.querySelectorAll('.ficha-producto')]).map(f=>f.innerText.replace(/\\s+/g,' ').trim()) });`);
 
 async function enviar(pag, texto) {
   await pag.evaluar(`const i=document.getElementById('chat-input'); i.focus(); i.value=''; return true;`);
@@ -50,6 +51,7 @@ async function pruebaTexto(pag) {
   const r1 = JSON.parse(await estado(pag, previos));
   pag.registrar('prueba 1 · balatas Versa 2019', ok1 ? 'PASA' : 'FALLA', `${await pag.foto('ia_02_prueba1')} · carrito=${r1.carrito} · botones Autorizar=${r1.autorizar}`);
   pag.registrar('prueba 1 · respuesta', 'INFO', r1.texto.replace(/\n+/g, ' ⏎ '));
+  pag.registrar('prueba 1 · fichas del catálogo', r1.fichas.length ? 'PASA' : 'FALLA', r1.fichas.join(' ‖ ') || 'sin fichas');
 }
 
 // Prueba 2 — foto (archivo real descargado en el navegador; pasa por la validación y reducción de la app)

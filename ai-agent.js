@@ -47,6 +47,7 @@ import {
   calcularDesglosePedido,
   resumenPreOrdenParaModelo,
   htmlTarjetaPreOrden,
+  htmlFichasProductos,
   modalidadDeDestino,
   FUENTES_RESULTADO,
   evaluarIdentificacionVisual,
@@ -62,6 +63,10 @@ let historialContents = [];
 
 /** Última tarjeta generada en el ciclo; su HTML no se envía al modelo. */
 let tarjetaDelCiclo = '';
+
+/** Piezas encontradas en el ciclo (por Clave_Parte): se muestran en fichas con los datos del catálogo. */
+const MAX_FICHAS_CICLO = 6;
+let fichasDelCiclo = new Map();
 
 /** Productos indexados por productoId (string) de la última búsqueda del agente. */
 const productosConocidos = new Map();
@@ -356,8 +361,12 @@ async function ejecutarHerramienta(nombre, args) {
         categoria_id: args.categoria_id,
         precio_maximo: args.precio_maximo,
       };
+      const fotoPorProducto = new Map(filas.filter((f) => f.foto_vendedor_url).map((f) => [String(f.id), f.foto_vendedor_url]));
       // Compactar e indexar todos los candidatos para armar_pedido_multidestino.
       const compactarPieza = (pieza) => {
+        // La URL firmada de la foto aprobada solo va a la ficha, nunca al modelo.
+        const fotoVendedorUrl = pieza.candidatos.map((c) => fotoPorProducto.get(String(c.productoId))).find(Boolean) ?? null;
+        if (fichasDelCiclo.size < MAX_FICHAS_CICLO || fichasDelCiclo.has(pieza.claveParte)) fichasDelCiclo.set(pieza.claveParte, { ...pieza, fotoVendedorUrl });
         for (const c of pieza.candidatos) {
           productosConocidos.set(String(c.productoId), {
             productoId: c.productoId,
@@ -388,14 +397,14 @@ async function ejecutarHerramienta(nombre, args) {
           limitePorPieza: args.limite ?? 3,
         });
         if (!resultados.length) return { error: 'Indica al menos una pieza en piezas[].query.' };
-        return { fuentes: FUENTES_RESULTADO, resultados: resultados.map((r) => ({ ...r, piezas: r.piezas.map(compactarPieza) })), avisos };
+        return { fuentes: FUENTES_RESULTADO, fichas: 'mostradas_en_chat', resultados: resultados.map((r) => ({ ...r, piezas: r.piezas.map(compactarPieza) })), avisos };
       }
       const resultado = listarCandidatosPorPieza({
         ...entrada,
         filtros: { ...filtrosComunes, query: args.query },
         limite: args.limite ?? 8,
       });
-      return { fuentes: FUENTES_RESULTADO, piezas: resultado.map(compactarPieza) };
+      return { fuentes: FUENTES_RESULTADO, ...(resultado.length ? { fichas: 'mostradas_en_chat' } : {}), piezas: resultado.map(compactarPieza) };
     }
 
     // ── 2. evaluar_condiciones_precio ─────────────────────────────────────
@@ -915,6 +924,7 @@ export async function enviarMensajeAgente() {
   const texto = (input?.value ?? '').trim();
   if (!texto || procesando) return;
   tarjetaDelCiclo = '';
+  fichasDelCiclo = new Map();
 
   const usuario = typeof currentUser !== 'undefined' ? currentUser : window.AuthModule?.currentUser;
   if (!usuario) {
@@ -980,6 +990,7 @@ export async function enviarMensajeAgente() {
       indicador.innerHTML = `
         <span class="block text-[9px] font-black uppercase tracking-wider mb-1 text-orange-500">${escapeHTML(ROL_AGENTE)}</span>
         <span class="text-zinc-200 leading-relaxed text-[11px] whitespace-pre-wrap">${escapeHTML(textoPlanoParaChat(respuesta))}</span>
+        ${htmlFichasProductos([...fichasDelCiclo.values()])}
         ${tarjetaDelCiclo}`;
       scrollAlFinal();
     }

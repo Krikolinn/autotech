@@ -44,6 +44,9 @@ import {
   textoPlanoParaChat,
   quitarImagenesDelHistorial,
   compatibilidadSegunCatalogo,
+  compatibilidadDeclarada,
+  fichaProducto,
+  htmlFichasProductos,
   textoDestinoAgente,
   INSTRUCCIONES_SISTEMA,
   ORDENES_BUSQUEDA,
@@ -247,10 +250,11 @@ test('Agente IA: compatibilidad — solo «según catálogo» con vehículo y a�
   assert.equal(compatibilidadSegunCatalogo(filaProducto({ modelo_ano: '' }), { modelo_auto: 'Versa', ano: 2019 }).nivel, 'falta_ano');
   const segun = compatibilidadSegunCatalogo(fila, { modelo_auto: 'Versa', ano: 2019 });
   assert.equal(segun.nivel, 'segun_catalogo');
-  assert.match(segun.detalle, /confirmar/);
+  assert.match(segun.detalle, /^El vendedor indica compatibilidad para Nissan Versa 2015–2023\. AutoTech no la ha verificado\.$/);
+  assert.deepEqual(segun.faltaParaConfirmar, ['versión o motor', 'número de parte OEM de la pieza original']);
   const [pieza] = listarCandidatosPorPieza({ filas: [fila], sucursales: [{ id: 1, nombre_comercial: 'S1' }], destino: null, modalidad: 'directo', filtros: { modelo_auto: 'Versa', ano: 2019 } });
   assert.equal(pieza.compatibilidad.nivel, 'segun_catalogo');
-  assert.match(INSTRUCCIONES_SISTEMA, /nunca digas que una pieza "es compatible"/);
+  assert.match(INSTRUCCIONES_SISTEMA, /nunca digas "es compatible" o "le queda"/);
 });
 
 test('Agente IA: diagnosticarFalla — «no arranca» a secas devuelve ambas causas de arranque y la pregunta que las separa', () => {
@@ -1548,8 +1552,9 @@ test('[IA] fotos: tipo permitido, firma real coherente y tamaño; reducción pro
 });
 
 test('[IA] instrucciones: origen de cada dato, no recomendar sin vehículo y fotos como inferencia', () => {
-  assert.match(INSTRUCCIONES_SISTEMA, /campo fuentes/);
-  assert.match(INSTRUCCIONES_SISTEMA, /no recomiendes una pieza como la correcta: pregunta marca, modelo y año/);
+  assert.match(INSTRUCCIONES_SISTEMA, /fichas es "mostradas_en_chat"/);
+  assert.match(INSTRUCCIONES_SISTEMA, /Sin vehículo del cliente no recomiendes una pieza como la correcta/);
+  assert.deepEqual(compatibilidadSegunCatalogo(filaProducto(), {}).faltaParaConfirmar, ['marca, modelo y año del vehículo']);
   assert.match(INSTRUCCIONES_SISTEMA, /es tu inferencia/);
   assert.match(INSTRUCCIONES_SISTEMA, /Con certeza baja no adivines/);
   assert.match(FUENTES_RESULTADO.no_disponible, /no los inventes/);
@@ -1566,8 +1571,59 @@ test('[IA] regresión de la prueba en vivo: marca y modelo en columnas separadas
   assert.equal(filtrarFilasAgente([{ ...fila, modelo_ano: '' }], filtros).length, 1, 'usa anos_compatible si falta modelo_ano');
   const c = compatibilidadSegunCatalogo(fila, filtros);
   assert.equal(c.nivel, 'segun_catalogo');
-  assert.match(c.detalle, /^Indicada para Nissan Versa 2015-2020\./);
+  assert.equal(c.detalle, 'El vendedor indica compatibilidad para Nissan Versa 2015–2020. AutoTech no la ha verificado.');
   const [pieza] = listarCandidatosPorPieza({ filas: [fila], sucursales: [sucursalBasica()], destino: null, modalidad: 'recoger_tienda', filtros });
   assert.equal(pieza.candidatos[0].precioConIva, 754);
   assert.equal(pieza.vehiculoIndicadoPorVendedor, 'Nissan · Versa · 2015-2020');
+});
+
+// Segunda prueba en vivo (2026-11-15): la IA encontró STG-FRE-001 pero omitió precio y existencias, volvió a pedir
+// el año y no atribuyó la compatibilidad al vendedor. Precio, stock e identificadores salen ahora de la búsqueda.
+const FILA_STAGING_BALATAS = Object.freeze({ id: 1, nombre: 'DEMO · Balatas delanteras cerámicas', numero_parte: 'STG-FRE-001', sku: 'STG-FRE-001',
+  precio: 650, precio_venta_publico: 650, stock: 3, stock_actual: 3, refaccionaria_id: 1, marca_vehiculo: 'Nissan', modelo_vehiculo: 'Versa',
+  anos_compatible: '2015-2020', modelo_ano: '2015-2020', categoria_id: 1, activo: true });
+const FILTROS_VERSA_2019 = Object.freeze({ query: 'balatas', marca_auto: 'Nissan', modelo_auto: 'Versa', ano: 2019 });
+const piezaStaging = (fila = FILA_STAGING_BALATAS) => listarCandidatosPorPieza({ filas: [fila], sucursales: [sucursalBasica()], destino: null, modalidad: 'recoger_tienda', filtros: FILTROS_VERSA_2019 })[0];
+
+test('[IA] ficha de producto: precio con IVA, existencias, vendedor, identificadores y DEMO salen del catálogo', () => {
+  const ficha = fichaProducto(piezaStaging());
+  assert.deepEqual(ficha, {
+    claveParte: 'STG-FRE-001', nombre: 'DEMO · Balatas delanteras cerámicas', marcaPieza: null, esDemo: true,
+    compatibilidad: 'El vendedor indica compatibilidad para Nissan Versa 2015–2020. AutoTech no la ha verificado.',
+    fotoUrl: null, ofertas: [{ productoId: 1, vendedor: 'Sucursal 1', precioConIva: 754, stock: 3 }],
+  });
+  // Sin valores fijos: otro precio y otras existencias del catálogo cambian la ficha.
+  const otra = fichaProducto(piezaStaging({ ...FILA_STAGING_BALATAS, precio: 700, precio_venta_publico: 700, stock: 5, stock_actual: 5 }));
+  assert.deepEqual(otra.ofertas[0], { productoId: 1, vendedor: 'Sucursal 1', precioConIva: precioConIva(700), stock: 5 });
+});
+
+test('[IA] ficha de producto (HTML): muestra los valores DEMO como de demostración y no inventa los ausentes', () => {
+  const html = htmlFichasProductos([piezaStaging()]);
+  assert.match(html, /DEMO · Balatas delanteras cerámicas/);
+  assert.ok(html.includes(formatearMXN(754)), 'precio con IVA del catálogo');
+  assert.match(html, /IVA incl\. de demostración/);
+  assert.match(html, /Existencias de demostración: 3/);
+  assert.match(html, /No\. de parte STG-FRE-001/);
+  assert.match(html, /ID producto 1/);
+  assert.match(html, /El vendedor indica compatibilidad para Nissan Versa 2015–2020/);
+  assert.doesNotMatch(html, /<img/, 'sin foto aprobada no hay imagen');
+  assert.doesNotMatch(html, /Marca /, 'sin marca de la pieza no se muestra');
+  const real = htmlFichasProductos([{ ...piezaStaging(), esDemo: false, nombre: 'Balatas <b>', fotoVendedorUrl: 'https://x.supabase.co/firmada.webp' }]);
+  assert.doesNotMatch(real, /demostración|DEMO/);
+  assert.match(htmlFichasProductos([{ ...piezaStaging(), candidatos: piezaStaging().candidatos.map((c) => ({ ...c, marcaPieza: 'Marca Ficticia' })) }]),
+    /Marca de la pieza: Marca Ficticia · No\. de parte STG-FRE-001/);
+  assert.match(real, /Balatas &lt;b&gt;/);
+  assert.match(real, /<img class="ficha-producto__foto" src="https:\/\/x\.supabase\.co\/firmada\.webp"/);
+  assert.doesNotMatch(htmlFichasProductos([{ ...piezaStaging(), fotoVendedorUrl: 'javascript:alert(1)' }]), /<img/);
+});
+
+test('[IA] lo que el cliente ya dijo viaja en la respuesta y solo se pide lo que falta para confirmar', () => {
+  const { compatibilidad } = piezaStaging();
+  assert.equal(compatibilidad.vehiculoCliente, 'Nissan Versa 2019');
+  assert.ok(!compatibilidad.faltaParaConfirmar.some((f) => /año/.test(f)), 'el año ya se dio');
+  assert.equal(compatibilidadDeclarada({ marca_vehiculo: 'Universal', anos_compatible: '2015-2025' }), '', 'sin defaults de la base');
+  assert.match(INSTRUCCIONES_SISTEMA, /No vuelvas a preguntar lo que el cliente ya dijo/);
+  assert.match(INSTRUCCIONES_SISTEMA, /esDemo: muestra precio y existencias igual/);
+  assert.match(INSTRUCCIONES_SISTEMA, /números de parte \(tampoco de ejemplo\)/);
+  assert.doesNotMatch(INSTRUCCIONES_SISTEMA, /di una vez que es ficticio/);
 });
