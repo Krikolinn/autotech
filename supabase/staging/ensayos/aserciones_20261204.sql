@@ -1,0 +1,16 @@
+-- Aserciones del ensayo de 20261204 (AT-CAT-10 + fotos del vendedor).
+sin_defaults_vehiculo|SELECT count(*)=3 FROM information_schema.columns WHERE table_schema='public' AND table_name='productos' AND column_name IN ('marca_vehiculo','anos_compatible','modelo_ano') AND column_default IS NULL
+marca_admite_vacio|SELECT is_nullable='YES' FROM information_schema.columns WHERE table_schema='public' AND table_name='productos' AND column_name='marca_vehiculo'
+importacion_sin_defaults|SELECT position('Universal' IN pg_get_functiondef('public.negocio_importar_inventario(bigint,jsonb,text)'::regprocedure))=0 AND position('''2015-2025'')' IN pg_get_functiondef('public.negocio_importar_inventario(bigint,jsonb,text)'::regprocedure))=0
+productos_sin_reescribir|SELECT (SELECT count(*) FROM public.productos)=(SELECT (conteos->>'public.productos')::bigint FROM _ensayo_antes)
+historicos_por_revisar|SELECT count(*) FROM privado.productos_vehiculo_por_revisar
+bucket_privado|SELECT public=false AND file_size_limit=1048576 AND allowed_mime_types @> ARRAY['image/webp','image/jpeg','image/png'] AND cardinality(allowed_mime_types)=3 FROM storage.buckets WHERE id='catalogo-fotos'
+politicas_storage|SELECT count(*)=7 FROM pg_policy WHERE polrelid='storage.objects'::regclass AND polname LIKE 'catalogo_fotos_%'
+rls_fotos|SELECT relrowsecurity FROM pg_class WHERE oid='public.producto_fotos'::regclass
+sin_escritura_directa|SELECT NOT EXISTS(SELECT 1 FROM information_schema.role_table_grants WHERE table_schema='public' AND table_name='producto_fotos' AND grantee IN ('anon','authenticated','service_role','PUBLIC') AND privilege_type<>'SELECT')
+lectura_publica_solo_aprobadas|SELECT count(*)=1 FROM pg_policies WHERE schemaname='public' AND tablename='producto_fotos' AND cmd='SELECT' AND qual LIKE '%aprobada%'
+permiso_revisar_catalogo|SELECT position('revisar_catalogo' IN pg_get_constraintdef(oid))>0 FROM pg_constraint WHERE conname='operadores_internos_permiso_check'
+otorgar_revisar_catalogo|SELECT position('''revisar_catalogo''' IN pg_get_functiondef('public.admin_otorgar_permiso_interno(uuid,text)'::regprocedure))>0
+definer_search_path|SELECT count(*)=10 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.proname IN ('administra_fotos_producto','catalogo_foto_puede_leer','catalogo_foto_puede_subir','catalogo_foto_puede_borrar','negocio_registrar_foto_producto','negocio_fotos_producto','negocio_ordenar_fotos_producto','negocio_retirar_foto_producto','interno_fotos_pendientes','interno_revisar_foto_producto') AND p.prosecdef AND p.proconfig @> ARRAY['search_path=""']
+ejecucion|SELECT has_function_privilege('authenticated','public.negocio_registrar_foto_producto(bigint,text,text,text,boolean)','EXECUTE') AND NOT has_function_privilege('anon','public.negocio_registrar_foto_producto(bigint,text,text,text,boolean)','EXECUTE') AND NOT has_function_privilege('anon','public.interno_revisar_foto_producto(uuid,boolean,text)','EXECUTE') AND NOT has_function_privilege('authenticated','privado.administra_fotos_producto(bigint)','EXECUTE') AND has_function_privilege('anon','public.catalogo_foto_puede_leer(text)','EXECUTE')
+tabla_vacia|SELECT count(*) FROM public.producto_fotos

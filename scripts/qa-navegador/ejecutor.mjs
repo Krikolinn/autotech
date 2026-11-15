@@ -69,7 +69,9 @@ function crearPagina({ cmd }, { carpeta, papel, registrar }) {
       if(!e) return false; e.scrollIntoView({block:'center'}); e.click(); return true;`),
     foto: async (nombre) => {
       // El encabezado muestra el prefijo del correo temporal: se sustituye antes de capturar.
-      await evaluar(`document.querySelectorAll('.cuenta-nombre').forEach(e=>{e.textContent='cuenta QA'; e.title='';}); return true;`);
+      await evaluar(`document.querySelectorAll('.cuenta-nombre').forEach(e=>{e.textContent='cuenta QA'; e.title='';});
+        const re=/autotech-e2e-[a-z0-9]+-[0-9a-f-]{36}(@example\\.com)?/gi, w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT); let n;
+        while((n=w.nextNode())) if(re.test(n.nodeValue)) { re.lastIndex=0; n.nodeValue=n.nodeValue.replace(re,'cuenta QA'); } return true;`);
       const r = await cmd('Page.captureScreenshot', { format: 'png' });
       const archivo = path.join(carpeta, `${papel}_${nombre}.png`);
       writeFileSync(archivo, Buffer.from(r.result.data, 'base64')); chmodSync(archivo, 0o600);
@@ -148,9 +150,11 @@ export async function ejecutar({ papeles, frontend = process.env.QA_FRONTEND, sa
   const sello = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const carpeta = path.join(RAIZ, 'reportes', 'qa-navegador', sello); mkdirSync(carpeta, { recursive: true, mode: 0o700 });
   const resultados = []; let violaciones = 0;
-  // QA_RECORRIDOS=video usa los recorridos pausados para el video demostrativo; QA_GRABAR=<carpeta> graba cuadros
+  // QA_RECORRIDOS=video|fotos elige otro conjunto de recorridos (video demostrativo o fotos AT-CAT-10); QA_GRABAR=<carpeta> graba cuadros
   // (solo después del inicio de sesión, con el correo temporal enmascarado).
-  const recorridos = process.env.QA_RECORRIDOS === 'video' ? (await import('./recorridos-video.mjs')).RECORRIDOS_VIDEO : RECORRIDOS;
+  const conjuntos = { video: ['./recorridos-video.mjs', 'RECORRIDOS_VIDEO'], fotos: ['./recorridos-fotos.mjs', 'RECORRIDOS_FOTOS'] };
+  const conjunto = conjuntos[process.env.QA_RECORRIDOS];
+  const recorridos = conjunto ? (await import(conjunto[0]))[conjunto[1]] : RECORRIDOS;
   let toma = 0;
   for (const papel of papeles) {
     const cuenta = cuentas.find((c) => c.papel === papel);

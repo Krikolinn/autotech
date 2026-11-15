@@ -6,6 +6,7 @@
 #   bash scripts/staging-orquestador.sh aplicar <migración>   # UNA migración versionada + su registro en el historial
 #   bash scripts/staging-orquestador.sh cuentas-navegador crear|estado|mostrar|limpiar   # AT-QA-2 (mostrar: solo terminal)
 #   bash scripts/staging-orquestador.sh qa-navegador crear|ejecutar [papel…]|estado|limpiar  # AT-QA-2 automática
+#   bash scripts/staging-orquestador.sh e2e-fotos             # AT-CAT-10: seguridad de fotos de catálogo (HTTP real)
 #   bash scripts/staging-orquestador.sh verificar             # sin E2E: humo anónimo + verificación final + Auth legible
 # - Credenciales: se descifran en memoria desde systemd-creds (configuración única: credenciales-staging.sh guardar).
 #   Llegan a los procesos por entorno, nunca por argumentos, y nunca se escriben sin cifrar.
@@ -95,6 +96,12 @@ if [[ "${1:-}" == aplicar ]]; then
   [[ "$REG" == "$VERSION $(md5sum "$MIG" | cut -d' ' -f1)" ]] || { echo "FALLA: el registro del historial no coincide con el archivo." >&2; exit 1; }
   echo "OK: ${VERSION}_${NOMBRE} aplicada y registrada (md5 del historial = md5 del archivo)."
   exit 0
+fi
+# AT-CAT-10: E2E HTTP de fotos de catálogo con identidades y productos temporales (se limpian siempre).
+if [[ "${1:-}" == e2e-fotos ]]; then
+  E2E_SUPABASE_ANON_KEY="$(grep -oP 'E2E_SUPABASE_ANON_KEY:-\K[^"}]+' scripts/e2e-comun.sh)" \
+    node scripts/e2e-fotos-staging.mjs "${2:-}" < /dev/null 2>&1 | node scripts/sanear-salida.mjs
+  exit "${PIPESTATUS[0]}"
 fi
 # qa-navegador crear|estado|limpiar reutiliza cuentas-navegador (mismas cuentas, misma limpieza).
 if [[ "${1:-}" == qa-navegador ]]; then

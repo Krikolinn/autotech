@@ -49,6 +49,7 @@ const ARCHIVOS = [
   'supabase/migrations/20261201_reembolsos_privacidad.sql',
   'supabase/migrations/20261202_salud_operativa.sql',
   'supabase/migrations/20261203_bloqueo_compatible_auth.sql',
+  'supabase/migrations/20261204_catalogo_fotos.sql',
 ].map(p => path.join(RAIZ, p));
 
 

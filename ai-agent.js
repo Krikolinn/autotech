@@ -374,6 +374,7 @@ async function ejecutarHerramienta(nombre, args) {
           nombre: pieza.nombre,
           vehiculoIndicadoPorVendedor: pieza.vehiculoIndicadoPorVendedor,
           esDemo: pieza.esDemo,
+          fotoVendedorAprobada: pieza.fotoVendedorAprobada,
           compatibilidad: pieza.compatibilidad,
           categoriaId: pieza.categoriaId,
           candidatos: pieza.candidatos,

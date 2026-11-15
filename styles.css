@@ -2128,3 +2128,20 @@ section[id] { scroll-margin-top:120px; }
 .at-delivery-panel button, .at-delivery-panel a, [data-delivery-solicitar], [data-delivery-cancelar], #repartidor-abrir, #delivery-negocio-vinculos { min-height: 44px; min-width: 44px; padding: 10px 14px; border-radius: 10px; border: 1px solid #71717a; margin: 4px; display: inline-flex; align-items: center; }
 .at-delivery-mapa { height: 340px; width: 100%; }
 .at-delivery-panel :focus-visible { outline: 3px solid #fb923c; outline-offset: 3px; }
+
+/* ── Fotos del vendedor (AT-CAT-10) ── */
+.foto-vendedor-sello { position:absolute; left:10px; bottom:10px; z-index:2; font-size:10px; font-weight:700; letter-spacing:.04em;
+  padding:3px 8px; border-radius:999px; color:#cffafe; background:rgba(8,47,73,.78); border:1px solid rgba(34,211,238,.45); }
+.foto-gestor__lista { list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; padding:0; margin:12px 0; }
+.foto-gestor__item { border:1px solid var(--at-border, rgba(148,163,184,.25)); border-radius:14px; padding:8px; background:rgba(15,23,42,.6); display:flex; flex-direction:column; gap:6px; }
+.foto-gestor__img { position:relative; aspect-ratio:1/1; border-radius:10px; overflow:hidden; background:var(--at-surface-2, #111827); display:grid; place-items:center; font-size:11px; color:#94a3b8; }
+.foto-gestor__img img { width:100%; height:100%; object-fit:cover; }
+.foto-gestor__principal { position:absolute; top:6px; left:6px; font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:#f97316; color:#fff; }
+.foto-gestor__acciones { display:flex; gap:6px; flex-wrap:wrap; } .foto-gestor__acciones button { padding:4px 10px; border-radius:10px; font-size:12px; }
+.foto-gestor__retirar { color:#fca5a5; }
+.foto-gestor__ayuda, .foto-gestor__origen, .foto-gestor__motivo { font-size:12px; color:#94a3b8; } .foto-gestor__motivo { color:#fca5a5; }
+.foto-gestor__vacio { grid-column:1/-1; color:#94a3b8; font-size:13px; }
+.foto-gestor__form { display:grid; gap:8px; padding:12px; margin-top:8px; }
+.foto-gestor__previa { max-height:160px; width:auto; border-radius:10px; justify-self:start; }
+.foto-estado { font-size:11px; font-weight:700; } .foto-estado--pendiente { color:#fcd34d; } .foto-estado--aprobada { color:#86efac; } .foto-estado--rechazada { color:#fca5a5; }
+@media (max-width: 480px) { .foto-gestor__lista { grid-template-columns:repeat(2,1fr); } }

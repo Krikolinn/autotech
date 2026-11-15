@@ -506,7 +506,8 @@ export function filtrarFilasAgente(filas, filtros = {}, precioDe = (f) => Number
 export const FUENTES_RESULTADO = Object.freeze({
   precio_existencias_sucursal: 'catálogo consultado ahora; el servidor recalcula al confirmar',
   nombre_marca_compatibilidad: 'publicados por el vendedor; no verificados por AutoTech',
-  no_disponible: 'foto exacta, número de parte OEM, motor y versión no existen en el catálogo: no los inventes',
+  foto: 'fotoVendedorAprobada: foto del vendedor revisada por AutoTech; sin ella no describas cómo luce la pieza',
+  no_disponible: 'número de parte OEM, motor y versión no existen en el catálogo: no los inventes',
 });
 
 /**
@@ -558,6 +559,8 @@ export function listarCandidatosPorPieza({ filas, sucursales, destino, modalidad
         vehiculoIndicadoPorVendedor: vehiculoIndicadoPorVendedor(c.fila),
         categoriaId: Number(c.fila.categoria_id) || null,
         esDemo: /^DEMO\s*·/.test(String(c.fila.nombre ?? '')) || c.fila.es_demo === true,
+        // Solo una foto subida por el vendedor y aprobada en revisión; las imágenes sin revisar no cuentan.
+        fotoVendedorAprobada: Boolean(c.fila.foto_vendedor_url),
         compatibilidad: compatibilidadSegunCatalogo(c.fila, filtros),
         candidatos: [],
       });

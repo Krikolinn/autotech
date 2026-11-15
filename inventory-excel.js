@@ -67,6 +67,7 @@ let usuarioPermisosERP = null;
 let consultaPermisosERP = 0;
 let consultaOperadoresERP = 0;
 let escrituraOperadoresERP = false;
+const puedeRevisarFotosERP = () => Boolean(currentUser?.id && (currentRole === 'superadmin' || (usuarioPermisosERP === currentUser.id && permisosInternosERP.includes('revisar_catalogo'))));
 const puedeVerAltasERP = () => Boolean(currentUser?.id && usuarioPermisosERP === currentUser.id && permisosInternosERP.some(p => ['revisar_negocios', 'revisar_prestadores', 'supervisor_operaciones'].includes(p)));
 export async function cargarPermisosInternosERP() {
   const usuarioId = currentUser?.id, consulta = ++consultaPermisosERP;
@@ -83,6 +84,7 @@ export async function cargarPermisosInternosERP() {
   const acceso = puedeVerAltasERP();
   document.getElementById('operaciones-acceso')?.classList.toggle('hidden', !acceso);
   document.getElementById('erp-tab-btn-altas')?.classList.toggle('hidden', !acceso);
+  document.getElementById('erp-tab-btn-fotos')?.classList.toggle('hidden', !puedeRevisarFotosERP());
   document.getElementById('erp-tab-btn-operadores')?.classList.toggle('hidden', currentRole !== 'superadmin');
   if (!acceso) {
     altasERP = [];
@@ -271,6 +273,12 @@ function restaurarBotonGuardarEdicion() {
 
 // ── PUBLIC API ─────────────────────────────
 // Tab Management
+/** Gestor de fotos del producto (módulo cargado bajo demanda). */
+export async function abrirFotosProductoERP(productoId, refaccionariaId, nombre) {
+  const { abrirFotosProducto } = await import('./catalogo-fotos.js');
+  await abrirFotosProducto(productoId, refaccionariaId, nombre);
+}
+
 export async function switchERPTab(tabName, cargar = true) {
   if (tabName === 'horario' || tabName === 'equipo') {
     await cargarNegociosERP();
@@ -279,13 +287,14 @@ export async function switchERPTab(tabName, cargar = true) {
   if (tabName === 'personal' && currentRole !== 'superadmin') return;
   if (tabName === 'altas' && !await cargarPermisosInternosERP()) return;
   if (tabName === 'operadores' && currentRole !== 'superadmin') return;
+  if (tabName === 'fotos' && (await cargarPermisosInternosERP(), !puedeRevisarFotosERP())) return;
   pestañaActivaERP = tabName;
   const pendientes = document.getElementById('erp-pendientes');
   if (pendientes) pendientes.hidden = !mostrarPendientesERP();
   console.log(`[ERP] 🔄 Switching to tab: ${tabName}`);
   
   // Hide all tab content containers
-  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'operadores', 'horario', 'equipo'];
+  const tabContents = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'operadores', 'horario', 'equipo', 'fotos'];
   tabContents.forEach(tab => {
     const content = document.getElementById(`erp-tab-${tab}`);
     if (content) {
@@ -294,7 +303,7 @@ export async function switchERPTab(tabName, cargar = true) {
   });
   
   // Remove active class from all tab buttons
-  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'operadores', 'horario', 'equipo'];
+  const tabButtons = ['dashboard', 'import', 'inventory', 'pedidos', 'ventas', 'personal', 'altas', 'operadores', 'horario', 'equipo', 'fotos'];
   tabButtons.forEach(tab => {
     const btn = document.getElementById(`erp-tab-btn-${tab}`);
     if (btn) {
@@ -337,6 +346,8 @@ export async function switchERPTab(tabName, cargar = true) {
   } else if (tabName === 'altas') {
     await cargarNegociosERP();
     await cargarAltasERP();
+  } else if (tabName === 'fotos') {
+    await (await import('./catalogo-fotos.js')).cargarRevisionFotos();
   } else if (tabName === 'operadores') {
     await cargarOperadoresERP();
   } else if (tabName === 'personal') {
@@ -2088,6 +2099,13 @@ function renderInventoryTable() {
               <i class="fa-solid fa-pen-to-square"></i>
             </button>
             
+            <!-- Fotos del vendedor (AT-CAT-10) -->
+            <button onclick="window.ERPModule.abrirFotosProductoERP(${Number(p.id)}, ${Number(p.refaccionaria_id)}, ${argumentoInline(p.nombre || '')})"
+              class="btn-secondary px-3 py-2 rounded-lg text-xs hover:bg-cyan-500/10 transition-all"
+              title="Fotos del producto" aria-label="Fotos de ${escapeHTML(p.nombre || 'producto')}">
+              <i class="fa-solid fa-camera"></i>
+            </button>
+
             <!-- Delete Button -->
             <button onclick="window.ERPModule.eliminarProducto(${Number(p.id)}, ${argumentoInline(p.nombre || '')})" 
               class="btn-secondary px-3 py-2 rounded-lg text-xs hover:bg-red-500/10 text-red-400 transition-all"

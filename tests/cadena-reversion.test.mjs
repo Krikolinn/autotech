@@ -21,6 +21,7 @@ const REVERSION = {
   20261201: 'reversion_reembolsos_privacidad_20261201.sql',
   20261202: 'reversion_salud_operativa_20261202.sql',
   20261203: 'reversion_bloqueo_compatible_auth_20261203.sql',
+  20261204: 'reversion_catalogo_fotos_20261204.sql',
 };
 const leer = f => readFileSync(path.join(RAIZ, f), 'utf8');
 

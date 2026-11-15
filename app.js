@@ -136,9 +136,11 @@ class Refaccion {
     // Texto del vendedor sin los valores por defecto de la base («Universal», «2015-2025»).
     this.vehiculoIndicado = vehiculoIndicadoPorVendedor(data);
     // Sin foto real del producto se muestra «Sin foto»: nunca una imagen de stock que parezca la pieza.
-    const imagen         = imagenDeProducto(data.imagen_url);
+    const imagen         = imagenDeProducto(data.foto_vendedor_url || data.imagen_url);
     this.imagenUrl       = imagen.src;
     this.tieneFoto       = imagen.tieneFoto;
+    // Foto subida por el vendedor y aprobada en revisión (AT-CAT-10); no es una verificación de compatibilidad.
+    this.fotoVendedor    = imagen.tieneFoto && Boolean(data.foto_vendedor_url);
     this.esDemo          = data.es_demo === true || data.refaccionarias?.es_demo === true;
     this.marcaPieza      = marcaPiezaDe(data);    // Brand of the part (marca_pieza), NOT the vehicle brand
     this.oferta          = null;                  // Offer of the logistics engine (branch, distance and shipping)
@@ -296,6 +298,7 @@ class Refaccion {
           ${this.tieneFoto ? `<img src="${escapeHTML(this.imagenUrl)}" alt="${nombre}" loading="lazy" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden class="producto-sin-foto"><i class="fa-solid fa-image" aria-hidden="true"></i> Sin foto</span>` : '<span class="producto-sin-foto"><i class="fa-solid fa-image" aria-hidden="true"></i> Sin foto</span>'}
           <div class="product-card__velo" aria-hidden="true"></div>
           <span class="badge-flotante">${escapeHTML(this.getCategoriaLabel())}</span>
+          ${this.fotoVendedor ? '<span class="foto-vendedor-sello">Foto del vendedor</span>' : ''}
           ${badgeParte}
         </div>
 
@@ -483,6 +486,8 @@ async function cargarProductos(retryCount = 0) {
 
     const filas = (data || []).filter(f => (!Object.hasOwn(f, 'refaccionarias') || f.refaccionarias?.publicado_en != null)
       && (!(f.es_demo === true || f.refaccionarias?.es_demo === true) || window.AUTOTECH_MODO_DEMO === true));
+    // Fotos aprobadas del vendedor (URL firmadas del bucket privado); sin ellas se conserva «Sin foto».
+    await (await import('./catalogo-fotos.js')).adjuntarFotosAprobadas(filas);
     filasProductos = filas;
     window._filasProductos = filas;  // Fase 6: catálogo en vivo para el Agente IA (ai-agent.js).
     console.log(`[AutoTech] ✅ ${filas.length} productos cargados desde Supabase`);

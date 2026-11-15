@@ -1464,6 +1464,7 @@
         <button id="erp-tab-btn-personal" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('personal')">Personal</button>
         <button id="erp-tab-btn-altas" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('altas')">Altas comerciales</button>
         <button id="erp-tab-btn-operadores" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('operadores')">Operadores</button>
+        <button id="erp-tab-btn-fotos" aria-pressed="false" class="erp-tab hidden" onclick="window.ERPModule?.switchERPTab('fotos')">Fotos por revisar</button>
       </div>
 
       <button type="button" id="privacidad-operador" class="btn-secondary p-3 rounded-xl" hidden>Atención ARCO</button>
@@ -1473,7 +1474,7 @@
         <section class="at-section at-form-grid"><div class="at-field"><label for="erp-operador-correo">Correo de la cuenta</label><input id="erp-operador-correo" type="email" class="search-input" autocomplete="off"></div>
         <div class="at-field"><label for="erp-operador-permiso">Permiso</label><select id="erp-operador-permiso" class="select-control">
           <option value="revisar_negocios">Revisar negocios</option><option value="revisar_prestadores">Revisar prestadores</option><option value="soporte_pedidos">Soporte de pedidos</option><option value="disputas">Atender disputas</option><option value="supervisor_operaciones">Supervisar operaciones</option><option value="atender_arco">Atender derechos ARCO</option>
-        </select></div>
+        <option value="revisar_catalogo">Revisar fotos del catálogo</option></select></div>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP()">Otorgar permiso</button>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.guardarPermisoInternoERP(true)">Revocar permiso</button>
         <button type="button" class="btn-secondary px-3 py-2" onclick="window.ERPModule?.cargarOperadoresERP()">Actualizar</button>
@@ -1495,6 +1496,11 @@
           <p>La autoaprobación está desactivada. Crear una regla no habilita la aprobación automática.</p>
           <button class="btn-primary px-3 py-2" type="submit">Crear versión nueva</button>
         </form>
+      </div>
+      <div id="erp-tab-fotos" class="erp-tab-content at-section hidden">
+        <h3 class="font-bold mb-1">Fotos por revisar</h3>
+        <p class="text-sm text-zinc-400 mb-3">Aprueba solo fotos que muestren la pieza exacta publicada. Nadie puede aprobar una foto que subió.</p>
+        <div id="erp-fotos-revision" aria-live="polite"></div>
       </div>
       <div id="erp-tab-altas" class="erp-tab-content at-section hidden">
         <h3 class="font-bold mb-3">Altas comerciales</h3>
