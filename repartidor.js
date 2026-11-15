@@ -3,7 +3,7 @@ import { supabaseClient, SUPABASE_URL, SUPABASE_ANON_KEY } from './app.js';
 import { currentUser } from './auth.js';
 import { conDisparador, solicitarTexto } from './dialogos.js';
 import { AVISO_DELIVERY, mensajeDelivery, segundosOferta, posicionAceptable, urlNavegacion, estadoPanel, rutaDocumento, csvLiquidaciones } from './repartidor-core.js';
-import { construirConfigTeselas } from './logistics-core.js';
+import { elegirConfigTeselas } from './logistics-core.js';
 import { CONFIG_MAPAS } from './config-publica.js';
 
 const el = (tipo, texto, clase = '') => {
@@ -260,7 +260,7 @@ export async function mostrarSeguimientoCliente(suborden) {
       if (dato?.estado !== 'recogida' || !posicionAceptable({ latitude: dato.ultima_lat, longitude: dato.ultima_lng, accuracy: 0 })) {
         mapa?.remove(); mapa = null; marcador = null; aviso.textContent = 'La ubicación está disponible solo durante el trayecto y después del primer envío.'; return;
       }
-      const L = globalThis.L, config = construirConfigTeselas(CONFIG_MAPAS);
+      const L = globalThis.L, config = elegirConfigTeselas(CONFIG_MAPAS);
       if (!L || !config.url) { aviso.textContent = 'El mapa no está disponible en este momento.'; return; }
       aviso.textContent = `Última ubicación: ${new Date(dato.ultima_en).toLocaleTimeString('es-MX')}`;
       const punto = [dato.ultima_lat, dato.ultima_lng];

@@ -85,6 +85,7 @@ export function empaquetar({ raiz = RAIZ, salida, entorno, variables = process.e
     if (nombre === 'config-publica.js' && entorno === 'staging') {
       let texto = datos.toString().replace(/export const CONFIG_SUPABASE = Object.freeze\([\s\S]*?\);/, () => `export const CONFIG_SUPABASE = Object.freeze(${JSON.stringify({url:variables.AUTOTECH_SUPABASE_URL, claveAnonima:variables.AUTOTECH_SUPABASE_ANON_KEY})});`).replace("export const entorno = 'produccion';", "export const entorno = 'staging';");
       texto = texto.replace(/claveApi: '[^']*'/, () => `claveApi: ${JSON.stringify(variables.AUTOTECH_MAPTILER_KEY || '')}`);
+      texto = texto.replace('respaldoDesarrollo: false', 'respaldoDesarrollo: true');
       texto = texto.replace('asesorIA: true', `asesorIA: ${variables.AUTOTECH_ASESOR_IA === 'activo'}`);
       datos = Buffer.from(texto);
     }

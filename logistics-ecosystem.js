@@ -42,6 +42,8 @@ import {
   calcularPromedioOptimista,
   formatearMXN,
   construirConfigTeselas,
+  construirConfigTeselasRespaldo,
+  elegirConfigTeselas,
   textoReputacion,
   precioConIva,
   clasificarRespuestaTeselas,
@@ -1297,6 +1299,8 @@ let seleccionPendiente = null;
 /** Marcadores por clave de ubicación ('refaccionaria:1'), para abrir su popup desde la tarjeta o el catálogo. */
 const marcadoresPorClave = new Map();
 /** Estado del mapa base para mostrar un solo aviso (no uno por tesela). */
+// Capa base y logotipo vigentes: si MapTiler rechaza la clave fuera de producción se cambian por el respaldo.
+let capaBase = null, controlLogoMapa = null;
 const estadoMapaBase = { sondeado: false, huboErrorTesela: false, avisoMostrado: false, tipo: 'ok', ultimoDiagnostico: null, ultimoEstado: null, ultimoSondeoEn: 0 };
 /** Un diagnóstico reciente se reutiliza en vez de sondear otra vez por cada ráfaga de errores de tesela. */
 const VIGENCIA_SONDEO_MAPA_MS = 30 * 1000;
@@ -1574,6 +1578,7 @@ async function sondearMapaBase(config) {
 
 /** Muestra (una sola vez) el aviso que corresponde a un diagnóstico del mapa base. */
 function aplicarDiagnosticoMapaBase(diagnostico, estado) {
+  if (diagnostico.tipo === 'clave_o_origen_rechazados' && cambiarAMapaRespaldo()) return;
   if (diagnostico.tipo === 'ok') {
     mostrarEstadoMapaBase('');
     vistaEsquematica(false);
@@ -1587,6 +1592,16 @@ function aplicarDiagnosticoMapaBase(diagnostico, estado) {
     console.warn(`[Mapa] ⚠ Mapa base no disponible (${diagnostico.tipo}, HTTP ${estado ?? 'sin respuesta'}).`);
   }
   mostrarEstadoMapaBase(`${diagnostico.mensaje} El directorio sigue disponible.`);
+}
+
+/** Sustituye la capa de MapTiler por el respaldo del entorno (nunca en producción). */
+function cambiarAMapaRespaldo() {
+  const respaldo = construirConfigTeselasRespaldo(CONFIG_MAPAS);
+  if (!respaldo.disponible || !mapa || !globalThis.L || capaBase?.options?.className === 'teselas-respaldo') return false;
+  capaBase?.remove(); controlLogoMapa?.remove(); controlLogoMapa = null;
+  console.warn('[Mapa] MapTiler rechazó la clave u origen; se usa el mapa de respaldo de desarrollo.');
+  agregarMapaBase(globalThis.L, { ...respaldo, motivoPrincipal: 'clave_rechazada' });
+  return true;
 }
 
 /** Control de Leaflet con el logotipo de MapTiler que exige el proveedor. */
@@ -1610,9 +1625,8 @@ function crearControlLogoMapTiler(L) {
   return new Control();
 }
 
-/** Agrega la capa de teselas de MapTiler (o explica por qué no hay mapa base). */
-function agregarMapaBase(L) {
-  const config = construirConfigTeselas(CONFIG_MAPAS);
+/** Agrega la capa de teselas de MapTiler, o el respaldo de desarrollo, o explica por qué no hay mapa base. */
+function agregarMapaBase(L, config = elegirConfigTeselas(CONFIG_MAPAS)) {
   if (!config.disponible) {
     // Sin mapa base: vista esquemática compacta (posiciones relativas sobre una retícula) y el directorio completo.
     vistaEsquematica(true);
@@ -1626,6 +1640,10 @@ function agregarMapaBase(L) {
   // Un fallo de red genera un 'tileerror' por cada tesela: se avisa una sola vez y se diagnostica el motivo.
   capa.on('tileerror', () => {
     estadoMapaBase.huboErrorTesela = true;
+    if (config.respaldo) {
+      if (!estadoMapaBase.avisoMostrado) { estadoMapaBase.avisoMostrado = true; mostrarEstadoMapaBase('No se pudieron cargar las teselas del mapa de respaldo. El directorio sigue disponible.'); }
+      return;
+    }
     if (estadoMapaBase.avisoMostrado) return;
     const reciente = estadoMapaBase.ultimoDiagnostico && Date.now() - estadoMapaBase.ultimoSondeoEn < VIGENCIA_SONDEO_MAPA_MS;
     if (reciente) {
@@ -1642,7 +1660,15 @@ function agregarMapaBase(L) {
     }
   });
   capa.addTo(mapa);
-  crearControlLogoMapTiler(L).addTo(mapa);
+  capaBase = capa;
+  if (config.respaldo) {
+    vistaEsquematica(false);
+    mostrarEstadoMapaBase(config.motivoPrincipal === 'clave_rechazada'
+      ? 'Mapa de respaldo para desarrollo (OpenStreetMap): MapTiler rechazó la clave o el origen en este entorno.'
+      : 'Mapa de respaldo para desarrollo (OpenStreetMap): este entorno no tiene clave de MapTiler.');
+    return;
+  }
+  controlLogoMapa = crearControlLogoMapTiler(L).addTo(mapa);
   // Las teselas con clave rechazada llegan como imagen 403 válida: se comprueba el estado una vez.
   if (!estadoMapaBase.sondeado) sondearMapaBaseCompartido(config);
 }

@@ -30,6 +30,9 @@ export const CONFIG_MAPAS = Object.freeze({
   tamanoTesela: 512,
   zoomMinimo: 1,
   zoomMaximo: 20,
+  // Respaldo OpenStreetMap si MapTiler falta o rechaza la clave. Solo desarrollo/staging (lo activa el
+  // empaquetado de staging); en producción debe quedar en false por la política de uso de OpenStreetMap.
+  respaldoDesarrollo: false,
 });
 
 /**

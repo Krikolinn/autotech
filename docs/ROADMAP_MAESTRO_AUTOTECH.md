@@ -108,6 +108,7 @@ actual · Versión · Riesgo/decisión**. Los estados provienen de la auditoría
 | AT-PLT-9 | Quitar `console.log` con fragmentos de la clave anon (`app.js:400-401`) y el fallback de esquema `42703/PGRST204` (`app.js:463`) | P2 | AUSENTE | AT-PLT-2 | Agente-UI | Sin registro de claves; errores de esquema visibles | §8.4 | 1.0 | Fallback oculta errores reales |
 | AT-PLT-10 | TypeScript gradual (`checkJs` en `*-core.js`, tipos generados de Supabase) | P2 | AUSENTE | `package.json` mínimo | Agente-QA | `tsc --noEmit` en CI sin errores en núcleos | §8.5 | 1.1 | Sin reescritura |
 | AT-PLT-11 | `ARQUITECTURA_AUTOTECH.md` actualizado o sustituido por §8 | P3 | INCOMPLETO | — | Agente-Docs | Refleja Delivery, ledger, notificaciones | §8 | 1.1 | — |
+| AT-PLT-12 | Mapa base comercial: clave pública de MapTiler con orígenes autorizados por dominio y respaldo OpenStreetMap solo en desarrollo/staging | P0 | INCOMPLETO | Dueño: dominios definitivos y plan MapTiler | Coord + Agente-UI | Producción carga MapTiler en su dominio; staging nunca queda en cuadrícula; producción nunca usa teselas de OSM | 2026-11-14: la clave pública acepta `localhost`/`127.0.0.1` y rechaza otros dominios; `respaldoDesarrollo` (false en producción, true en el paquete de staging) usa OSM con atribución si falta la clave o MapTiler responde 403; verificado en Chromium (escritorio y 390 px) en los tres casos; pruebas `core-correcciones` | 1.0 | Falta agregar los dominios de staging/producción a la clave y contratar el plan comercial |
 
 ### 3.2 Seguridad
 | ID | Funcionalidad | P | Estado | Dep. | Resp. | Criterio de aceptación | Evidencia | Ver. | Riesgo / decisión |
@@ -346,7 +347,7 @@ panel de Auth, Edge Functions distintas de `documento-repartidor`, mapeo ASVS po
 | Producción en plan gratuito: pausa por inactividad, sin PITR | Alta | Plan Pro antes del piloto (AT-SEC-12) |
 | Egress por catálogo completo | Media | AT-PLT-4 |
 | Costo de IA sin tope global | Media | AT-SEC-7 |
-| MapTiler gratuito no comercial; Nominatim sin volumen | Media | Plan de pago antes del piloto |
+| MapTiler gratuito no comercial; Nominatim sin volumen | Media | Plan de pago antes del piloto (AT-PLT-12); respaldo OSM solo fuera de producción |
 | Fotografías sin derechos | Alta | Política de §9.5 |
 | Documentos legales no revisados | Alta | AT-LEG-1 |
 | Dependencia de proveedores externos para bloqueos (abogado, contador, pagos) | Alta | Iniciar contactos en paralelo al lote técnico |

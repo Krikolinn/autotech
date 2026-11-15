@@ -2491,6 +2491,31 @@ export function construirConfigTeselas(config) {
 }
 
 /**
+ * Mapa base de respaldo para desarrollo y staging: teselas estándar de OpenStreetMap, con atribución.
+ * Solo con CONFIG_MAPAS.respaldoDesarrollo === true (lo activa el empaquetado de staging). La política de uso de
+ * tile.openstreetmap.org no admite tráfico comercial de producción: en producción el valor es false y, sin clave
+ * válida de MapTiler, se conserva la vista esquemática con su aviso.
+ */
+export function construirConfigTeselasRespaldo(config) {
+  if (config?.respaldoDesarrollo !== true) return { disponible: false, motivo: 'sin_respaldo' };
+  return {
+    disponible: true,
+    respaldo: true,
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    opciones: { tileSize: 256, zoomOffset: 0, minZoom: 1, maxZoom: 19, crossOrigin: true, className: 'teselas-respaldo' },
+    atribucion: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; colaboradores de OpenStreetMap</a>',
+  };
+}
+
+/** MapTiler cuando su configuración es válida; si no, el respaldo de desarrollo cuando está habilitado. */
+export function elegirConfigTeselas(config) {
+  const principal = construirConfigTeselas(config);
+  if (principal.disponible) return principal;
+  const respaldo = construirConfigTeselasRespaldo(config);
+  return respaldo.disponible ? { ...respaldo, motivoPrincipal: principal.motivo } : principal;
+}
+
+/**
  * Diagnóstico del mapa base según el estado HTTP de una tesela de prueba (o según el fallo de red).
  * MapTiler responde 403 con una imagen válida cuando la clave falta o se rechaza, por lo que Leaflet
  * NO dispara tileerror en ese caso: hay que sondear el estado explícitamente.

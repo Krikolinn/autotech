@@ -1519,6 +1519,8 @@ html { scroll-padding-top: 5.5rem; scroll-behavior: smooth; }
   margin-bottom: 8px; padding: 8px 12px; border-radius: 0.8rem; font-size: 11px; font-weight: 600; color: #fde68a;
   background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35);
 }
+/* Respaldo de desarrollo (OpenStreetMap): un solo filtro en el contenedor de la capa para el estilo oscuro AutoTech. */
+.teselas-respaldo { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.95) saturate(.85); }
 .maptiler-logo { display: block; margin: 0 0 10px 10px; }
 .maptiler-logo img { display: block; width: 80px; height: auto; }
 .leaflet-control-attribution { background: rgba(8,10,15,0.75) !important; color: #a1a1aa !important; }

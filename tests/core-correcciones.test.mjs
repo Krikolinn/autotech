@@ -23,6 +23,8 @@ import {
   extraerMarcasPieza,
   filtrarPorMarcaPieza,
   construirConfigTeselas,
+  construirConfigTeselasRespaldo,
+  elegirConfigTeselas,
   clasificarRespuestaTeselas,
   resolverOrigen,
   agruparEnSubOrdenes,
@@ -294,6 +296,33 @@ test('filtrarPorMarcaPieza: filtra por marca_pieza y conserva todas con clave va
 });
 
 // ── Mapa base (MapTiler) ───────────────────
+
+test('mapa de respaldo: OpenStreetMap con atribución solo si la configuración lo habilita', () => {
+  const r = construirConfigTeselasRespaldo({ respaldoDesarrollo: true });
+  assert.equal(r.disponible, true);
+  assert.equal(r.url, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+  assert.match(r.atribucion, /openstreetmap\.org\/copyright/);
+  assert.equal(r.opciones.className, 'teselas-respaldo');
+  assert.equal(r.opciones.maxZoom, 19);
+  for (const config of [{ respaldoDesarrollo: false }, { respaldoDesarrollo: 'true' }, {}, null, undefined])
+    assert.deepEqual(construirConfigTeselasRespaldo(config), { disponible: false, motivo: 'sin_respaldo' }, JSON.stringify(config));
+});
+
+test('elegirConfigTeselas: MapTiler válido gana; sin clave usa el respaldo solo si está habilitado', () => {
+  const valida = { proveedor: 'maptiler', claveApi: 'CLAVE_DE_PRUEBA', estilo: 'dataviz-dark', tamanoTesela: 512 };
+  for (const respaldoDesarrollo of [true, false]) assert.match(elegirConfigTeselas({ ...valida, respaldoDesarrollo }).url, /api\.maptiler\.com/);
+  const r = elegirConfigTeselas({ ...valida, claveApi: '', respaldoDesarrollo: true });
+  assert.equal(r.respaldo, true); assert.equal(r.motivoPrincipal, 'sin_clave');
+  assert.deepEqual(elegirConfigTeselas({ ...valida, claveApi: '' }), { disponible: false, motivo: 'sin_clave' });
+  assert.equal(elegirConfigTeselas({ ...valida, estilo: '../x', respaldoDesarrollo: true }).motivoPrincipal, 'estilo_invalido');
+});
+
+test('configuración pública: producción sin respaldo OpenStreetMap; el paquete de staging lo habilita', async () => {
+  const { CONFIG_MAPAS } = await import('../config-publica.js');
+  assert.equal(CONFIG_MAPAS.respaldoDesarrollo, false);
+  const fuente = (await import('node:fs')).readFileSync(new URL('../scripts/empaquetar.mjs', import.meta.url), 'utf8');
+  assert.match(fuente, /if \(nombre === 'config-publica\.js' && entorno === 'staging'\) \{[\s\S]*?respaldoDesarrollo: true/);
+});
 
 const CONFIG = { proveedor: 'maptiler', claveApi: 'CLAVE_DE_PRUEBA', estilo: 'dataviz-dark', tamanoTesela: 512, zoomMinimo: 1, zoomMaximo: 20 };
 
