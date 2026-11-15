@@ -123,6 +123,9 @@ con `AUTOTECH_ASESOR_IA=activo`. Se usa una cuenta temporal de cliente (`qa-nave
 Estado (2026-11-15): función desplegada en staging con guarda de prueba; sin claves de proveedor (sondeo de costo cero:
 `staging-orquestador.sh e2e-fotos sondeo-ia`). Para ejecutar: `QA_PUERTO=<puerto en ORIGENES_PERMITIDOS> QA_ASESOR_IA=activo`
 con `qa-navegador ejecutar`.
+Resultado (2026-11-15): Groq respondió en texto (gpt-oss-120b, 2 llamadas, 6,465 tokens); la foto recibió 429 de Groq
+en `qwen/qwen3.8-27b` (cuota de la cuenta gratuita o acceso al modelo; sin tipo de límite en la respuesta). Recorrido:
+`QA_RECORRIDOS=ia QA_PUERTO=5501 QA_ASESOR_IA=activo … qa-navegador ejecutar cliente`; métricas en `function_logs`.
 Límites que se comprueban: 20 solicitudes/min por usuario (429 con espera), ≤ 6 pasos por mensaje, ≤ 3 imágenes y
 ≤ 6 MB por solicitud, sesión obligatoria (401) y origen permitido (403). Total de las dos pruebas: < 100 k tokens.
 

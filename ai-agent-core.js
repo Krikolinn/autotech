@@ -487,13 +487,14 @@ export function filtrarFilasAgente(filas, filtros = {}, precioDe = (f) => Number
     if (filtros.query && !coincideConsulta(texto, filtros.query)) return false;
     // Cada palabra del vehículo pedido debe estar en el de la fila: con some(), «Nissan Versa»
     // devolvía piezas de Nissan Sentra. Los años sueltos («Versa 2019») se validan con `ano`.
-    const vehiculo = normalizarTexto(fila.marca_vehiculo);
+    // Marca y modelo viven en columnas separadas (marca_vehiculo «Nissan», modelo_vehiculo «Versa»): se comparan juntas.
+    const vehiculo = normalizarTexto([fila.marca_vehiculo, fila.modelo_vehiculo].filter(Boolean).join(' '));
     for (const parte of [filtros.marca_auto, filtros.modelo_auto]) {
       const palabras = normalizarTexto(parte).split(/\s+/).filter((p) => p && !/^\d{4}$/.test(p));
       if (!palabras.every((p) => vehiculo.includes(p))) return false;
     }
     if (Number.isInteger(filtros.ano)) {
-      const rango = rangoAnos(fila.modelo_ano);
+      const rango = rangoAnos(fila.modelo_ano || fila.anos_compatible);
       if (rango && (filtros.ano < rango.desde || filtros.ano > rango.hasta)) return false;
     }
     if (Number.isInteger(filtros.categoria_id) && Number(fila.categoria_id) !== filtros.categoria_id) return false;
@@ -616,11 +617,12 @@ export function compatibilidadSegunCatalogo(fila, filtros = {}) {
   if (!filtros.marca_auto && !filtros.modelo_auto) {
     return { nivel: 'sin_vehiculo', fuente, detalle: `${indicado ? `El vendedor la indica para ${indicado}` : 'El vendedor no indicó vehículo'}. Pregunta el vehículo del cliente.` };
   }
-  const marca = String(fila.marca_vehiculo ?? '').trim();
-  if (!Number.isInteger(filtros.ano) || !rangoAnos(fila.modelo_ano)) {
+  const marca = [fila.marca_vehiculo, fila.modelo_vehiculo].map((v) => String(v ?? '').trim()).filter(Boolean).join(' ');
+  const anos = fila.modelo_ano || fila.anos_compatible;
+  if (!Number.isInteger(filtros.ano) || !rangoAnos(anos)) {
     return { nivel: 'falta_ano', fuente, detalle: `Coincide con ${marca}, pero ${Number.isInteger(filtros.ano) ? 'el vendedor no declaró años' : 'falta el año del vehículo'}. ${aviso}` };
   }
-  return { nivel: 'segun_catalogo', fuente, detalle: `Indicada para ${marca} ${String(fila.modelo_ano).trim()}. ${aviso}` };
+  return { nivel: 'segun_catalogo', fuente, detalle: `Indicada para ${marca} ${String(anos).trim()}. ${aviso}` };
 }
 
 function precioDeFilaCruzable(fila) {

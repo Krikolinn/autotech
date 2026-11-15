@@ -1,0 +1,64 @@
+// Validación EN VIVO del asesor IA (SOLO STAGING, autorizada): exactamente dos mensajes reales al modelo.
+// Prueba 1: texto. Prueba 2: foto con licencia libre (Wikimedia Commons, freno de disco, sin personas ni placas).
+// Registra el texto de la respuesta, tarjetas/botones visibles y el carrito; no pulsa «Autorizar» ni agrega nada.
+// Editables: sin credenciales. Uso: QA_RECORRIDOS=ia QA_PUERTO=5501 QA_ASESOR_IA=activo … qa-navegador ejecutar cliente
+const FOTO = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Disk_brake_dsc03682.jpg/960px-Disk_brake_dsc03682.jpg';
+
+// Espera la respuesta FINAL: el último mensaje es del asistente, el botón está habilitado y el texto no cambia en 4.5 s
+// (la burbuja de «pensando» y los pasos intermedios de herramientas no cuentan como respuesta).
+const esperarRespuesta = async (pag, previos, ms = 150000) => {
+  let anterior = null, estables = 0;
+  for (let t = 0; t < ms; t += 1500) {
+    await pag.esperar(1500);
+    const actual = await pag.evaluar(`const m=document.getElementById('chat-mensajes'); const b=document.getElementById('chat-send-btn');
+      const u=m?.lastElementChild; if (!m || m.children.length <= ${previos} + 1 || b.disabled || !/AUTOTECH AI/i.test(u?.innerText||'')) return null;
+      return u.innerText;`);
+    estables = actual && actual === anterior ? estables + 1 : 0;
+    anterior = actual;
+    if (estables >= 3) return true;
+  }
+  return false;
+};
+const estado = (pag, previos) => pag.evaluar(`const m=document.getElementById('chat-mensajes');
+  const nuevos=[...m.children].slice(${previos});
+  return JSON.stringify({ texto: nuevos.map(n=>n.innerText.trim()).filter(Boolean).join('\\n---\\n').slice(0,3000),
+    autorizar: [...m.querySelectorAll('button')].filter(b=>/Autorizar/i.test(b.innerText)).length,
+    carrito: Number(document.getElementById('cart-badge')?.textContent||0) });`);
+
+async function enviar(pag, texto) {
+  await pag.evaluar(`const i=document.getElementById('chat-input'); i.focus(); i.value=''; return true;`);
+  await pag.escribir(texto);
+  await pag.evaluar(`document.getElementById('chat-input').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('chat-send-btn').click(); return true;`);
+}
+
+async function cliente(pag) {
+  try {
+    await pag.evaluar(`window.toggleChat(); return true;`);
+    await pag.esperar(1500);
+    if (!await pag.evaluar(`return !document.getElementById('chat-modal').classList.contains('hidden') && !document.getElementById('chat-input').disabled;`)) {
+      pag.registrar('asistente abierto y habilitado', 'FALLA', await pag.evaluar(`return document.getElementById('chat-disabled-msg')?.innerText||'chat no disponible';`)); return;
+    }
+    pag.registrar('asistente abierto y habilitado', 'PASA', await pag.foto('ia_01_abierto'));
+    // Prueba 1 — texto
+    let previos = await pag.evaluar(`return document.getElementById('chat-mensajes').children.length;`);
+    await enviar(pag, 'Busco balatas para un Nissan Versa 2019');
+    const ok1 = await esperarRespuesta(pag, previos);
+    const r1 = JSON.parse(await estado(pag, previos));
+    pag.registrar('prueba 1 · balatas Versa 2019', ok1 ? 'PASA' : 'FALLA', `${await pag.foto('ia_02_prueba1')} · carrito=${r1.carrito} · botones Autorizar=${r1.autorizar}`);
+    pag.registrar('prueba 1 · respuesta', 'INFO', r1.texto.replace(/\n+/g, ' ⏎ '));
+    // Prueba 2 — foto (archivo real descargado en el navegador; pasa por la validación y reducción de la app)
+    const preparada = await pag.evaluar(`const r=await fetch(${JSON.stringify(FOTO)}); const b=await r.blob();
+      const f=new File([b],'freno-disco.jpg',{type:'image/jpeg'}); const dt=new DataTransfer(); dt.items.add(f);
+      const i=document.getElementById('chat-foto-input'); i.files=dt.files; i.dispatchEvent(new Event('change',{bubbles:true}));
+      await new Promise(ok=>setTimeout(ok,1500)); return (document.getElementById('chat-foto-btn')?.getAttribute('aria-label')||'') + ' · ' + b.size + ' bytes';`);
+    pag.registrar('prueba 2 · foto adjunta', /Foto lista/.test(preparada) ? 'PASA' : 'FALLA', preparada);
+    previos = await pag.evaluar(`return document.getElementById('chat-mensajes').children.length;`);
+    await enviar(pag, '¿Qué pieza es esta? Necesito saber si la venden en AutoTech.');
+    const ok2 = await esperarRespuesta(pag, previos);
+    const r2 = JSON.parse(await estado(pag, previos));
+    pag.registrar('prueba 2 · foto de refacción', ok2 ? 'PASA' : 'FALLA', `${await pag.foto('ia_03_prueba2')} · carrito=${r2.carrito} · botones Autorizar=${r2.autorizar}`);
+    pag.registrar('prueba 2 · respuesta', 'INFO', r2.texto.replace(/\n+/g, ' ⏎ '));
+  } catch (e) { pag.registrar('asesor IA', 'FALLA', String(e.message).slice(0, 200)); }
+}
+
+export const RECORRIDOS_IA = Object.freeze({ cliente });

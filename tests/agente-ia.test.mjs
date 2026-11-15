@@ -1554,3 +1554,20 @@ test('[IA] instrucciones: origen de cada dato, no recomendar sin vehículo y fot
   assert.match(INSTRUCCIONES_SISTEMA, /Con certeza baja no adivines/);
   assert.match(FUENTES_RESULTADO.no_disponible, /no los inventes/);
 });
+
+test('[IA] regresión de la prueba en vivo: marca y modelo en columnas separadas («Nissan» + «Versa») se encuentran', () => {
+  // Fila real de staging que el asesor no encontró el 2026-11-15 (falso negativo del filtro por vehículo).
+  const fila = { id: 1, nombre: 'DEMO · Balatas delanteras cerámicas', numero_parte: 'STG-FRE-001', sku: 'STG-FRE-001', precio: 650, precio_venta_publico: 650,
+    stock: 3, stock_actual: 3, refaccionaria_id: 1, marca_vehiculo: 'Nissan', modelo_vehiculo: 'Versa', anos_compatible: '2015-2020', modelo_ano: '2015-2020', categoria_id: 1, activo: true };
+  const filtros = { query: 'balatas', marca_auto: 'Nissan', modelo_auto: 'Versa', ano: 2019 };
+  assert.equal(filtrarFilasAgente([fila], filtros).length, 1);
+  assert.equal(filtrarFilasAgente([fila], { ...filtros, ano: 2021 }).length, 0, 'fuera del rango declarado');
+  assert.equal(filtrarFilasAgente([fila], { ...filtros, modelo_auto: 'Sentra' }).length, 0, 'otro modelo no coincide');
+  assert.equal(filtrarFilasAgente([{ ...fila, modelo_ano: '' }], filtros).length, 1, 'usa anos_compatible si falta modelo_ano');
+  const c = compatibilidadSegunCatalogo(fila, filtros);
+  assert.equal(c.nivel, 'segun_catalogo');
+  assert.match(c.detalle, /^Indicada para Nissan Versa 2015-2020\./);
+  const [pieza] = listarCandidatosPorPieza({ filas: [fila], sucursales: [sucursalBasica()], destino: null, modalidad: 'recoger_tienda', filtros });
+  assert.equal(pieza.candidatos[0].precioConIva, 754);
+  assert.equal(pieza.vehiculoIndicadoPorVendedor, 'Nissan · Versa · 2015-2020');
+});
