@@ -20,6 +20,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   HERRAMIENTAS_AGENTE,
@@ -47,6 +48,9 @@ import {
   compatibilidadDeclarada,
   fichaProducto,
   htmlFichasProductos,
+  htmlIdentificacionVisual,
+  componentesDePieza,
+  SIN_COINCIDENCIAS_VISUAL,
   textoDestinoAgente,
   INSTRUCCIONES_SISTEMA,
   ORDENES_BUSQUEDA,
@@ -1556,7 +1560,7 @@ test('[IA] instrucciones: origen de cada dato, no recomendar sin vehículo y fot
   assert.match(INSTRUCCIONES_SISTEMA, /Sin vehículo del cliente no recomiendes una pieza como la correcta/);
   assert.deepEqual(compatibilidadSegunCatalogo(filaProducto(), {}).faltaParaConfirmar, ['marca, modelo y año del vehículo']);
   assert.match(INSTRUCCIONES_SISTEMA, /es tu inferencia/);
-  assert.match(INSTRUCCIONES_SISTEMA, /di piezaProbable y su certeza\. Con certeza baja pide lo que indique/);
+  assert.match(INSTRUCCIONES_SISTEMA, /repite identificacion\.paraElCliente\. Sin coincidencias no digas que no se vende/);
   assert.match(FUENTES_RESULTADO.no_disponible, /no los inventes/);
 });
 
@@ -1638,7 +1642,46 @@ test('[IA] identificación visual: la pieza probable y su certeza llegan al paso
   assert.equal(omitida.piezaProbable, 'disco de freno');
   assert.equal(omitida.certeza, 'baja');
   const media = evaluarIdentificacionVisual({ tipo_pieza: ' disco de freno ', certeza: 'media' });
-  assert.deepEqual(media, { buscar: true, piezaProbable: 'disco de freno', certeza: 'media', origen: media.origen });
+  assert.deepEqual(media, { buscar: true, piezaProbable: 'disco de freno', certeza: 'media', certezaDeclarada: true,
+    paraElCliente: 'Por la foto parece disco de freno (inferencia visual, certeza media; no es una identificación verificada).', origen: media.origen });
   assert.equal(evaluarIdentificacionVisual({}).piezaProbable, null);
   assert.equal(JSON.stringify(herramientasParaGemini()).length + INSTRUCCIONES_SISTEMA.length <= 14300, true);
+});
+
+// Prueba visual final (2026-11-15): Qwen dio «pinza de freno con disco de freno», certeza media; la búsqueda con la
+// frase completa no encontró «DEMO · Disco de freno ventilado» (STG-FRE-002) y la respuesta dijo que no se vendía
+// y presentó la inferencia como hecho.
+const FILA_STAGING_DISCO = Object.freeze({ id: 2, nombre: 'DEMO · Disco de freno ventilado', numero_parte: 'STG-FRE-002', sku: 'STG-FRE-002',
+  precio: 900, precio_venta_publico: 900, stock: 8, stock_actual: 8, refaccionaria_id: 1, categoria_id: 1, activo: true });
+
+test('[IA] foto con varios componentes: una búsqueda por componente encuentra el disco del catálogo', () => {
+  assert.deepEqual(componentesDePieza('pinza de freno con disco de freno'), ['pinza de freno', 'disco de freno']);
+  assert.deepEqual(componentesDePieza('bomba de agua'), ['bomba de agua']);
+  assert.deepEqual(componentesDePieza('balatas y disco, balatas'), ['balatas', 'disco']);
+  assert.deepEqual(componentesDePieza(''), []);
+  assert.equal(componentesDePieza('a, b, c, d, e, f, g, h, uno, dos, tres, cuatro, cinco, seis').length <= MAX_PIEZAS_BUSQUEDA, true);
+  assert.equal(filtrarFilasAgente([FILA_STAGING_DISCO], { query: 'pinza de freno con disco de freno' }).length, 0, 'la frase completa no coincide (causa del falso negativo)');
+  const { resultados } = buscarVariasPiezas({ filas: [FILA_STAGING_DISCO], sucursales: [sucursalBasica()], destino: null, modalidad: 'recoger_tienda',
+    consultas: componentesDePieza('pinza de freno con disco de freno') });
+  assert.deepEqual(resultados.map((r) => [r.query, r.piezas.map((p) => p.claveParte)]), [['pinza de freno', []], ['disco de freno', ['STG-FRE-002']]]);
+});
+
+test('[IA] identificación por foto: ficha de inferencia con certeza (o «no indicada») y sin afirmar ausencia', () => {
+  const media = evaluarIdentificacionVisual({ tipo_pieza: 'pinza de freno con disco de freno', certeza: 'media' });
+  const html = htmlIdentificacionVisual(media);
+  assert.match(html, /Identificación por foto/);
+  assert.match(html, /INFERENCIA/);
+  assert.match(html, /Pieza probable: pinza de freno con disco de freno · Certeza: media/);
+  assert.match(html, /Inferencia visual, no verificada/);
+  const sinCerteza = evaluarIdentificacionVisual({ tipo_pieza: 'disco <b>' });
+  assert.equal(sinCerteza.certezaDeclarada, false);
+  assert.match(sinCerteza.paraElCliente, /certeza no indicada/);
+  assert.match(htmlIdentificacionVisual(sinCerteza), /Certeza: no indicada por el modelo \(se trata como baja\)/);
+  assert.match(htmlIdentificacionVisual(sinCerteza), /disco &lt;b&gt;/);
+  assert.equal(htmlIdentificacionVisual(evaluarIdentificacionVisual({})), '', 'sin pieza no hay ficha');
+  assert.match(SIN_COINCIDENCIAS_VISUAL, /no afirmes que AutoTech no la vende/);
+  const fuente = readFileSync(new URL('../ai-agent.js', import.meta.url), 'utf8');
+  assert.match(fuente, /componentesDePieza\(args\.tipo_pieza\)/);
+  assert.match(fuente, /resultado\.catalogo\.aviso = SIN_COINCIDENCIAS_VISUAL/);
+  assert.match(fuente, /htmlIdentificacionVisual\(identificacionDelCiclo\)/);
 });

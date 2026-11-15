@@ -48,6 +48,9 @@ import {
   resumenPreOrdenParaModelo,
   htmlTarjetaPreOrden,
   htmlFichasProductos,
+  htmlIdentificacionVisual,
+  componentesDePieza,
+  SIN_COINCIDENCIAS_VISUAL,
   modalidadDeDestino,
   FUENTES_RESULTADO,
   evaluarIdentificacionVisual,
@@ -67,6 +70,9 @@ let tarjetaDelCiclo = '';
 /** Piezas encontradas en el ciclo (por Clave_Parte): se muestran en fichas con los datos del catálogo. */
 const MAX_FICHAS_CICLO = 6;
 let fichasDelCiclo = new Map();
+
+/** Identificación por foto del ciclo: se muestra como inferencia con los datos de la herramienta. */
+let identificacionDelCiclo = null;
 
 /** Productos indexados por productoId (string) de la última búsqueda del agente. */
 const productosConocidos = new Map();
@@ -801,17 +807,21 @@ async function ejecutarHerramienta(nombre, args) {
       // Lo leído en la foto es una inferencia del modelo: con certeza baja no se busca y se indica qué pedir.
       const identificacion = evaluarIdentificacionVisual(args);
       resultado.identificacion = identificacion;
+      identificacionDelCiclo = identificacion;
       // Lo leído en la foto se contrasta con el catálogo real: el modelo no puede afirmar que existe.
       if (identificacion.buscar) {
         // El año del NIV es probable, no seguro (ciclo de 30 años): no se usa para filtrar.
-        const { piezas } = await ejecutarHerramienta('buscar_refacciones_multirefaccionaria', {
-          query: args.tipo_pieza, marca_auto: args.marca, modelo_auto: args.modelo, ano: args.ano, limite: 5,
-        });
-        resultado.catalogo = { piezas, encontrada: piezas.length > 0 };
+        const vehiculo = { marca_auto: args.marca, modelo_auto: args.modelo, ano: args.ano };
+        // Una foto con varios componentes («pinza con disco») se busca componente por componente.
+        const componentes = componentesDePieza(args.tipo_pieza);
+        const piezas = componentes.length > 1
+          ? ((await ejecutarHerramienta('buscar_refacciones_multirefaccionaria', { piezas: componentes.map((query) => ({ query })), ...vehiculo, limite: 3 })).resultados ?? []).flatMap((r) => r.piezas)
+          : (await ejecutarHerramienta('buscar_refacciones_multirefaccionaria', { query: args.tipo_pieza, ...vehiculo, limite: 5 })).piezas;
+        resultado.catalogo = { busquedas: componentes, piezas, encontrada: piezas.length > 0 };
         // Lo leído en una caja suele traer marca y número de parte que el catálogo no repite: si no hay
         // coincidencia exacta, se busca solo el tipo de pieza y se marca como similar, no como la misma.
         const generico = String(args.tipo_pieza).trim().split(/\s+/)[0];
-        if (piezas.length === 0 && generico && generico.length >= 4 && generico !== args.tipo_pieza.trim()) {
+        if (piezas.length === 0 && componentes.length <= 1 && generico && generico.length >= 4 && generico !== args.tipo_pieza.trim()) {
           const similares = await ejecutarHerramienta('buscar_refacciones_multirefaccionaria', {
             query: generico, marca_auto: args.marca, modelo_auto: args.modelo, ano: args.ano, limite: 5,
           });
@@ -820,6 +830,7 @@ async function ejecutarHerramienta(nombre, args) {
             resultado.catalogo.aviso = `No hay coincidencia exacta con "${args.tipo_pieza}". Las similares son del mismo tipo de pieza, no necesariamente el mismo número de parte: dilo y pide confirmar la equivalencia.`;
           }
         }
+        if (!resultado.catalogo.encontrada && !resultado.catalogo.similares) resultado.catalogo.aviso = SIN_COINCIDENCIAS_VISUAL;
       }
       return resultado;
     }
@@ -925,6 +936,7 @@ export async function enviarMensajeAgente() {
   if (!texto || procesando) return;
   tarjetaDelCiclo = '';
   fichasDelCiclo = new Map();
+  identificacionDelCiclo = null;
 
   const usuario = typeof currentUser !== 'undefined' ? currentUser : window.AuthModule?.currentUser;
   if (!usuario) {
@@ -990,6 +1002,7 @@ export async function enviarMensajeAgente() {
       indicador.innerHTML = `
         <span class="block text-[9px] font-black uppercase tracking-wider mb-1 text-orange-500">${escapeHTML(ROL_AGENTE)}</span>
         <span class="text-zinc-200 leading-relaxed text-[11px] whitespace-pre-wrap">${escapeHTML(textoPlanoParaChat(respuesta))}</span>
+        ${htmlIdentificacionVisual(identificacionDelCiclo)}
         ${htmlFichasProductos([...fichasDelCiclo.values()])}
         ${tarjetaDelCiclo}`;
       scrollAlFinal();

@@ -139,6 +139,13 @@ cuota). Sin 429: Qwen leyó la foto (5,704+143 tokens) y gpt-oss redactó sin el
 pasaba la pieza inferida y la respuesta dijo «no permite identificar»; corregido (`piezaProbable` + certeza), **pendiente
 de revalidar** con autorización. El 429 anterior de Qwen llegó sin tipo de límite ni `retry-after`: causa no determinable;
 desde v5 se registran `tipo` y los encabezados `x-ratelimit-*` de cada 429, y en staging el navegador no reintenta.
+
+Prueba visual final (2026-11-15, 2 llamadas, 9,307 tokens; traza saneada en el informe de `ia-foto`): Qwen identificó
+«pinza de freno con disco de freno», certeza media, y la herramienta transmitió `piezaProbable` y certeza. **No pasó:**
+gpt-oss lo dijo como hecho y afirmó que AutoTech no lo vende, porque la frase completa no coincidía con «DEMO · Disco de
+freno ventilado» (STG-FRE-002). Corregido sin nuevas llamadas: búsqueda por componente (`componentesDePieza`), aviso
+`SIN_COINCIDENCIAS_VISUAL`, `paraElCliente` y ficha «Identificación por foto · INFERENCIA» con la certeza (o «no
+indicada»). Sin revalidación en vivo: requiere nueva autorización.
 Límites que se comprueban: 20 solicitudes/min por usuario (429 con espera), ≤ 6 pasos por mensaje, ≤ 3 imágenes y
 ≤ 6 MB por solicitud, sesión obligatoria (401) y origen permitido (403). Total de las dos pruebas: < 100 k tokens.
 

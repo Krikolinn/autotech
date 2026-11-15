@@ -309,17 +309,52 @@ export const HERRAMIENTAS_AGENTE = Object.freeze([
  */
 export function evaluarIdentificacionVisual(args = {}) {
   const tipo = typeof args.tipo_pieza === 'string' ? args.tipo_pieza.trim() : '';
-  const certeza = ['alta', 'media', 'baja'].includes(args.certeza) ? args.certeza : 'baja';
+  // Sin certeza indicada se trata como baja, y se deja constancia de que el modelo no la dio.
+  const certezaDeclarada = ['alta', 'media', 'baja'].includes(args.certeza);
+  const certeza = certezaDeclarada ? args.certeza : 'baja';
   const origen = 'inferencia del modelo a partir de la foto; no es una identificación verificada';
   // La pieza probable viaja siempre: el paso que redacta la respuesta ya no ve la foto y debe poder decirla como inferencia.
   const piezaProbable = tipo || null;
-  if (tipo && certeza !== 'baja') return { buscar: true, piezaProbable, certeza, origen };
+  const paraElCliente = tipo
+    ? `Por la foto parece ${tipo} (inferencia visual, certeza ${certezaDeclarada ? certeza : 'no indicada'}; no es una identificación verificada).`
+    : 'No pude identificar una pieza en la foto.';
+  if (tipo && certeza !== 'baja') return { buscar: true, piezaProbable, certeza, certezaDeclarada, paraElCliente, origen };
   return {
-    buscar: false, piezaProbable, certeza, origen,
+    buscar: false, piezaProbable, certeza, certezaDeclarada, paraElCliente, origen,
     motivo: tipo ? 'Certeza baja: no se buscó en el catálogo.' : 'No se identificó una pieza en la foto.',
     pedir: ['otra foto con buena luz, de frente y completa', 'el número de parte grabado o de la caja',
       'marca, modelo y año del vehículo (o el NIV de la tarjeta de circulación)', 'en qué parte del auto estaba la pieza'],
   };
+}
+
+/**
+ * Componentes de una identificación compuesta, una búsqueda por cada uno: el catálogo exige todas las palabras
+ * de una consulta, así que «pinza de freno con disco de freno» no coincidiría con «Disco de freno ventilado».
+ * @example componentesDePieza('pinza de freno con disco de freno') // ['pinza de freno', 'disco de freno']
+ */
+export function componentesDePieza(tipo) {
+  const vistos = new Set();
+  const salida = [];
+  for (const parte of String(tipo ?? '').split(/\s+(?:con|y|e|más)\s+|[,;/+]/i)) {
+    const limpio = parte.trim();
+    const clave = normalizarTexto(limpio);
+    if (limpio.length >= 3 && !vistos.has(clave)) { vistos.add(clave); salida.push(limpio); }
+  }
+  return salida.slice(0, MAX_PIEZAS_BUSQUEDA);
+}
+
+/** Sin coincidencias tras una foto: no es prueba de que AutoTech no venda la pieza. */
+export const SIN_COINCIDENCIAS_VISUAL = 'Sin coincidencias en esta búsqueda: no afirmes que AutoTech no la vende. Pide marca, modelo y año del vehículo para buscar de nuevo.';
+
+/** Ficha de la identificación por foto, con los datos de la herramienta (no con el texto del modelo). */
+export function htmlIdentificacionVisual(identificacion) {
+  if (!identificacion?.piezaProbable) return '';
+  const certeza = identificacion.certezaDeclarada ? identificacion.certeza : 'no indicada por el modelo (se trata como baja)';
+  return `<div class="ficha-producto ficha-producto--visual">
+    <div class="ficha-producto__titulo">Identificación por foto <span class="ficha-producto__demo">INFERENCIA</span></div>
+    <div class="ficha-producto__meta">${escapeHTML(`Pieza probable: ${identificacion.piezaProbable} · Certeza: ${certeza}`)}</div>
+    <p class="ficha-producto__aviso">Inferencia visual, no verificada. Confirma el número de parte o el vehículo antes de comprar.</p>
+  </div>`;
 }
 
 /** Tipos de imagen que acepta el asesor y su firma binaria (los primeros bytes del archivo). */
@@ -1120,7 +1155,7 @@ Reglas:
    AutoTech no cobra en línea: no hay pantalla de pago ni datos de tarjeta. Tras "Autorizar", el cliente revisa el carrito y pulsa "Confirmar Pedido" (queda Pendiente, sin cargo). No inventes la forma de pago ni menciones tarjetas.
 4. Si el cliente dice "donde estoy" o "aquí", usa obtener_ubicacion_actual_gps; si falla, pide que active el GPS o elija una dirección. No supongas una ubicación.
 5. Para síntomas sin pieza conocida usa diagnosticar_falla_y_recomendar_kit y aclara que es orientativo.
-6. Con una foto usa reconocimiento_visual_pieza_o_vin; lo identificado es tu inferencia: di piezaProbable y su certeza. Con certeza baja pide lo que indique.
+6. Con una foto usa reconocimiento_visual_pieza_o_vin; lo identificado es tu inferencia: repite identificacion.paraElCliente. Sin coincidencias no digas que no se vende. Con certeza baja pide lo que indique.
 7. Las altas de vehículos o direcciones requieren que el cliente las confirme con un botón.
 8. Si una herramienta devuelve error, explícalo en palabras simples y ofrece la siguiente acción.`;
 

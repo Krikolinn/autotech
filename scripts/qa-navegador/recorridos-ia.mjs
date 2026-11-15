@@ -56,7 +56,30 @@ async function pruebaTexto(pag) {
 }
 
 // Prueba 2 — foto (archivo real descargado en el navegador; pasa por la validación y reducción de la app)
+// Traza saneada del ciclo del agente: por cada llamada a asesor-ia, lo enviado en el último turno (resultados de
+// herramientas, texto; la imagen solo como tipo) y lo recibido (llamadas a herramientas con argumentos, texto).
+// Sin encabezados, tokens de sesión ni la imagen. Solo envuelve fetch de esta página de prueba.
+const INSTALAR_TRAZA = `if (!window.__trazaIA) {
+  window.__trazaIA = []; const original = window.fetch;
+  const corto = (v, n) => { const t = JSON.stringify(v ?? null); return t.length > n ? t.slice(0, n) + '…' : JSON.parse(t); };
+  window.fetch = async (url, init) => {
+    const r = await original(url, init);
+    if (!String(url).includes('/functions/v1/asesor-ia')) return r;
+    try {
+      const ultimo = (JSON.parse(init?.body || '{}').contents || []).at(-1);
+      const enviado = (ultimo?.parts || []).map((p) => p.functionResponse ? { resultado_de: p.functionResponse.name, resultado: corto(p.functionResponse.response, 1500) }
+        : p.inlineData ? { imagen: p.inlineData.mimeType + ' (omitida)' } : p.text ? { texto: p.text.slice(0, 200) } : null).filter(Boolean);
+      const recibido = await r.clone().json();
+      const partes = (recibido.content?.parts || []).map((p) => p.functionCall ? { llamada: p.functionCall.name, args: corto(p.functionCall.args, 800) }
+        : p.text ? { texto: p.text.slice(0, 600) } : null).filter(Boolean);
+      window.__trazaIA.push({ http: r.status, enviado, recibido: partes, codigo: recibido.codigo ?? null });
+    } catch (e) { window.__trazaIA.push({ http: r.status, error_traza: String(e.message).slice(0, 80) }); }
+    return r;
+  };
+} return true;`;
+
 async function pruebaFoto(pag) {
+  await pag.evaluar(INSTALAR_TRAZA);
   const preparada = await pag.evaluar(`const r=await fetch(${JSON.stringify(FOTO)}); const b=await r.blob();
     const f=new File([b],'freno-disco.jpg',{type:'image/jpeg'}); const dt=new DataTransfer(); dt.items.add(f);
     const i=document.getElementById('chat-foto-input'); i.files=dt.files; i.dispatchEvent(new Event('change',{bubbles:true}));
@@ -69,6 +92,8 @@ async function pruebaFoto(pag) {
   pag.registrar('prueba 2 · foto de refacción', ok2 ? 'PASA' : 'FALLA', `${await pag.foto('ia_03_prueba2')} · carrito=${r2.carrito} · botones Autorizar=${r2.autorizar}`);
   pag.registrar('prueba 2 · respuesta', 'INFO', r2.texto.replace(/\n+/g, ' ⏎ '));
   pag.registrar('prueba 2 · fichas del catálogo', 'INFO', r2.fichas.join(' ‖ ') || 'sin fichas');
+  const traza = JSON.parse(await pag.evaluar(`return JSON.stringify(window.__trazaIA || []);`));
+  traza.forEach((paso, n) => pag.registrar(`prueba 2 · traza llamada ${n + 1}`, 'INFO', JSON.stringify(paso)));
 }
 
 const recorrido = (...pruebas) => async (pag) => {
