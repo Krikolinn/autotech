@@ -51,6 +51,8 @@ let llamadasStaging = 0;
 
 function origenesPermitidos(): Set<string> {
   const configurados = (Deno.env.get('ORIGENES_PERMITIDOS') ?? '').split(',').map((o) => o.trim()).filter(Boolean);
+  // Staging también acepta el navegador local de pruebas (solo cuentas temporales; ver la guarda de abajo).
+  if (ES_STAGING) return new Set([...configurados, ...ORIGENES_POR_DEFECTO]);
   return new Set(configurados.length > 0 ? configurados : ORIGENES_POR_DEFECTO);
 }
 
