@@ -20,7 +20,7 @@
 // ============================================
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { construirCadena, ejecutarConRespaldo } from './proveedores.js';
+import { construirCadena, ejecutarConRespaldo, candidatoUnicoPrueba, CUENTA_PRUEBA_STAGING } from './proveedores.js';
 
 const MAX_BYTES = 6 * 1024 * 1024; // admite una foto en base64 (herramienta 14)
 const MAX_TURNOS = 40;
@@ -42,6 +42,12 @@ function excedeLimite(usuarioId: string, ahora: number): boolean {
   if (ventanas.size > 5000) ventanas.clear();
   return recientes.length > SOLICITUDES_POR_MINUTO;
 }
+
+// Staging: prueba controlada. Solo cuentas temporales de prueba, un intento por solicitud (sin respaldo ni reintento)
+// y un tope de llamadas por instancia. Producción no cambia.
+const ES_STAGING = (Deno.env.get('SUPABASE_URL') ?? '').includes('xoucakowjzuqaybawgoy');
+const MAX_LLAMADAS_STAGING = 7;
+let llamadasStaging = 0;
 
 function origenesPermitidos(): Set<string> {
   const configurados = (Deno.env.get('ORIGENES_PERMITIDOS') ?? '').split(',').map((o) => o.trim()).filter(Boolean);
@@ -86,8 +92,11 @@ Deno.serve(async (req) => {
   if (errorAuth || !user) return responder(401, { error: 'Inicia sesión para usar el asesor IA.' }, origen);
   if (excedeLimite(user.id, Date.now())) return responder(429, { error: 'Hiciste muchas consultas seguidas. Espera un minuto.', codigo: 'limite_usuario', reintentar_s: 60 }, origen, { 'Retry-After': '60' });
 
+  if (ES_STAGING && !CUENTA_PRUEBA_STAGING.test(user.email ?? '')) {
+    return responder(403, { error: 'En staging el asesor IA solo acepta cuentas temporales de prueba.' }, origen);
+  }
   // Después de la sesión: quien no está autenticado no debe conocer la configuración del servidor.
-  const candidatos = construirCadena((nombre: string) => Deno.env.get(nombre));
+  let candidatos = construirCadena((nombre: string) => Deno.env.get(nombre));
   if (candidatos.length === 0) return responder(500, { error: RESULTADO_FALLIDO.sin_proveedor[1] }, origen);
 
   const texto = await req.text();
@@ -114,6 +123,12 @@ Deno.serve(async (req) => {
     .reduce((n, t) => n + (Array.isArray(t.functionDeclarations) ? t.functionDeclarations.length : 0), 0);
   if (totalHerramientas > MAX_HERRAMIENTAS) return responder(400, { error: 'Demasiadas herramientas declaradas.' }, origen);
 
+  if (ES_STAGING) {
+    candidatos = candidatoUnicoPrueba(candidatos, { contents: turnos });
+    if (candidatos.length === 0) return responder(422, { error: 'Ningún modelo configurado acepta esta solicitud.', codigo: 'sin_modelo_apto' }, origen);
+    if (llamadasStaging >= MAX_LLAMADAS_STAGING) return responder(429, { error: 'Se agotó el presupuesto de llamadas de la prueba de staging.', codigo: 'presupuesto_staging' }, origen);
+    llamadasStaging += 1;
+  }
   const inicio = Date.now();
   const resultado = await ejecutarConRespaldo(
     { contents: turnos, systemInstruction: cuerpo.systemInstruction, tools: cuerpo.tools },
@@ -125,6 +140,7 @@ Deno.serve(async (req) => {
       timeoutMs: Number(Deno.env.get('AI_TIMEOUT_MS')) || 20_000,
       maxTokens: MAX_TOKENS_SALIDA,
       esfuerzoRazonamiento: Deno.env.get('AI_REASONING_EFFORT') || 'low',
+      ...(ES_STAGING ? { esperaMaxS: 0 } : {}),   // sin segunda ronda tras un rate limit
     },
   );
   console.log(JSON.stringify({

@@ -34,11 +34,14 @@ escribir() { printf '%s\n' "$*" >> "$REPORTE"; }
 # lo sirve solo en 127.0.0.1 y lanza el ejecutor, que descifra las cuentas temporales en su propio proceso.
 if [[ "${1:-}" == qa-navegador && "${2:-}" == ejecutar ]]; then
   [[ -f "$DIR/navegador_cuentas.cred" ]] || { echo 'No hay cuentas temporales vigentes; ejecuta «qa-navegador crear».' >&2; exit 2; }
+  # QA_ASESOR_IA=activo habilita el asesor IA SOLO en este paquete de prueba (validación en vivo autorizada).
   AUTOTECH_SUPABASE_URL=https://xoucakowjzuqaybawgoy.supabase.co \
   AUTOTECH_SUPABASE_ANON_KEY="$(grep -oP 'E2E_SUPABASE_ANON_KEY:-\K[^"}]+' scripts/e2e-comun.sh)" \
+  AUTOTECH_ASESOR_IA="$([[ "${QA_ASESOR_IA:-}" == activo ]] && echo activo)" \
     node scripts/empaquetar.mjs --entorno staging > /dev/null || { echo 'ALTO: no se pudo empaquetar el frontend de staging.' >&2; exit 2; }
   if grep -rqF uiizllxjrsstefjesmny dist-staging; then echo 'ALTO: el paquete de staging menciona producción.' >&2; exit 2; fi
-  PUERTO=$((5600 + RANDOM % 300))
+  # QA_PUERTO fija el puerto local (p. ej. 5501, origen permitido por defecto de asesor-ia); si no, uno aleatorio.
+  if [[ "${QA_PUERTO:-}" =~ ^[0-9]{4,5}$ ]] && (( QA_PUERTO >= 1024 && QA_PUERTO <= 65535 )); then PUERTO="$QA_PUERTO"; else PUERTO=$((5600 + RANDOM % 300)); fi
   python3 -m http.server "$PUERTO" --bind 127.0.0.1 --directory dist-staging > /dev/null 2>&1 &
   SERVIDOR=$!
   trap 'kill "$SERVIDOR" 2>/dev/null; pg_entorno_limpiar' EXIT

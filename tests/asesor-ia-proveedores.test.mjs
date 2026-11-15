@@ -6,10 +6,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
-  construirCadena, ejecutarConRespaldo, aMensajesOpenAI, deRespuestaOpenAI, esquemaJson, capacidadesDe, ErrorProveedor, datosRateLimit,
-} from '../supabase/functions/asesor-ia/proveedores.js';
+  construirCadena, ejecutarConRespaldo, aMensajesOpenAI, deRespuestaOpenAI, esquemaJson, capacidadesDe, ErrorProveedor, datosRateLimit, candidatoUnicoPrueba, CUENTA_PRUEBA_STAGING } from '../supabase/functions/asesor-ia/proveedores.js';
 import { herramientasParaGemini, ejecutarCicloAgente, HERRAMIENTAS_AGENTE } from '../ai-agent-core.js';
 
 const CLAVE_GROQ = 'clave-groq-de-prueba';
@@ -304,4 +304,22 @@ test('[asesor-ia] ninguna clave de IA en el navegador ni proveedores fijos en la
     const fuente = readFileSync(new URL(archivo, import.meta.url), 'utf8');
     assert.doesNotMatch(fuente, /GROQ_API_KEY|gsk_[A-Za-z0-9]{10,}|api\.groq\.com/, archivo);
   }
+});
+
+test('[asesor-ia] staging: un solo intento por solicitud, con modelo apto para fotos', () => {
+  const cadena = [{ proveedor: 'groq', modelo: 'openai/gpt-oss-120b', clave: 'x' }, { proveedor: 'groq', modelo: 'qwen/qwen3.8-27b', clave: 'x' },
+    { proveedor: 'gemini', modelo: 'gemini-2.5-flash', clave: 'y' }];
+  const texto = { contents: [{ role: 'user', parts: [{ text: 'balatas' }] }] };
+  const foto = { contents: [{ role: 'user', parts: [{ text: 'qué es' }, { inlineData: { mimeType: 'image/jpeg', data: 'AA' } }] }] };
+  assert.deepEqual(candidatoUnicoPrueba(cadena, texto).map((c) => c.modelo), ['openai/gpt-oss-120b']);
+  assert.deepEqual(candidatoUnicoPrueba(cadena, foto).map((c) => c.modelo), ['qwen/qwen3.8-27b']);
+  assert.deepEqual(candidatoUnicoPrueba([cadena[0]], foto), [], 'sin modelo con visión no hay llamada');
+  assert.deepEqual(candidatoUnicoPrueba([], texto), []);
+  assert.equal(CUENTA_PRUEBA_STAGING.test('autotech-e2e-cliente-0b6b9f0e-1c2d-4e5f-8a9b-0c1d2e3f4a5b@example.com'), true);
+  for (const correo of ['dueno@gmail.com', 'autotech-e2e-admin-0b6b9f0e-1c2d-4e5f-8a9b-0c1d2e3f4a5b@example.com', 'autotech-e2e-cliente-x@example.com.mx', ''])
+    assert.equal(CUENTA_PRUEBA_STAGING.test(correo), false, correo);
+  const fuente = readFileSync(new URL('../supabase/functions/asesor-ia/index.ts', import.meta.url), 'utf8');
+  assert.match(fuente, /const ES_STAGING = \(Deno\.env\.get\('SUPABASE_URL'\) \?\? ''\)\.includes\('xoucakowjzuqaybawgoy'\);/);
+  assert.match(fuente, /const MAX_LLAMADAS_STAGING = 7;/);
+  assert.match(fuente, /\.\.\.\(ES_STAGING \? \{ esperaMaxS: 0 \} : \{\}\)/);
 });

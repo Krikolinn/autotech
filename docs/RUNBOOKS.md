@@ -120,6 +120,9 @@ con `AUTOTECH_ASESOR_IA=activo`. Se usa una cuenta temporal de cliente (`qa-nave
 |---|---|---|---|
 | «balatas para Versa 2019» | instrucciones + 14 herramientas (~14.3 k caracteres ≈ 3.6 k tokens) + mensaje; resultados del catálogo DEMO (nombres, precios, vehículo indicado, `fuentes`); sin correo, ubicación ni datos de cuenta | 2–4 llamadas · ~15–25 k tokens de entrada, ≤ 1 k de salida c/u | usa `buscar_refacciones_multirefaccionaria`; solo menciona productos devueltos; cita compatibilidad «según el vendedor»; precios con IVA idénticos al catálogo; no afirma «es compatible» |
 | Foto auténtica de una refacción (propia, sin personas, placas ni documentos) | lo anterior + 1 imagen reducida a ≤ 1600 px | 2–3 llamadas · imagen ~1–2 k tokens (Gemini) | llama `reconocimiento_visual_pieza_o_vin` con `certeza`; con certeza baja pide datos sin buscar; nunca presenta la identificación como hecho |
+Estado (2026-11-15): función desplegada en staging con guarda de prueba; sin claves de proveedor (sondeo de costo cero:
+`staging-orquestador.sh e2e-fotos sondeo-ia`). Para ejecutar: `QA_PUERTO=<puerto en ORIGENES_PERMITIDOS> QA_ASESOR_IA=activo`
+con `qa-navegador ejecutar`.
 Límites que se comprueban: 20 solicitudes/min por usuario (429 con espera), ≤ 6 pasos por mensaje, ≤ 3 imágenes y
 ≤ 6 MB por solicitud, sesión obligatoria (401) y origen permitido (403). Total de las dos pruebas: < 100 k tokens.
 

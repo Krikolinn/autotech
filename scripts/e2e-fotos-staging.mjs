@@ -55,6 +55,32 @@ const rutaDe = (ref, prod) => { const r = `${ref}/${prod}/${randomUUID()}.png`; 
 const FOTOS_QA = `SELECT f.id||'|'||f.ruta||'|'||f.estado FROM public.producto_fotos f JOIN auth.users u ON u.id=f.subida_por
   WHERE u.email ~ '^autotech-e2e-tienda-[0-9a-f-]{36}@example\\.com$'`;
 const modoQa = process.argv[2];
+// sondeo-ia: ¿hay clave de proveedor en asesor-ia de staging? Cuerpo vacío: la función responde 500 (sin proveedor)
+// o 400 (contents inválido) ANTES de cualquier llamada a Groq/Gemini. Costo cero. Limpia su identidad al terminar.
+if (modoQa === 'sondeo-ia') {
+  let c = 1;
+  try {
+    exigir(env.STAGING_DB_URL?.includes(REF), 'solo staging');
+    await admin.crearIdentidad('cliente', 'cliente');
+    const r = await fetch(`${url.origin}/auth/v1/token?grant_type=password`, { method: 'POST', signal: AbortSignal.timeout(30000),
+      headers: { apikey: env.E2E_SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: identidades.cliente.email, password: identidades.cliente.password }) });
+    exigir(r.ok, 'inicio de sesión'); sesiones.cliente = await r.json();
+    const llamar = (origen) => fetch(`${url.origin}/functions/v1/asesor-ia`, { method: 'POST', signal: AbortSignal.timeout(30000),
+      headers: { apikey: env.E2E_SUPABASE_ANON_KEY, Authorization: `Bearer ${sesiones.cliente.access_token}`, 'Content-Type': 'application/json', ...(origen ? { Origin: origen } : {}) }, body: '{}' });
+    const ajeno = await llamar('https://sitio-ajeno.example');
+    salida(`origen no permitido → HTTP ${ajeno.status}`);
+    for (const o of ['http://127.0.0.1:5501', 'http://localhost:5501', 'http://127.0.0.1:5510', 'http://localhost:5510']) salida(`origen ${o} → HTTP ${(await llamar(o)).status}`);
+    const prueba = await llamar(null);
+    const cuerpo = await prueba.json().catch(() => ({}));
+    salida(`sondeo (cuerpo vacío) → HTTP ${prueba.status} · ${String(cuerpo.error ?? '').slice(0, 80)}`);
+    salida(prueba.status === 500 ? 'RESULTADO: asesor-ia de staging NO tiene clave de proveedor configurada.'
+      : prueba.status === 400 ? 'RESULTADO: hay al menos una clave de proveedor configurada (no se llamó al proveedor).' : 'RESULTADO: inesperado.');
+    c = 0;
+  } catch (e) { salida(`FALLA sondeo-ia: ${String(e.message).slice(0, 160)}`); }
+  if (!(await admin.limpiar())) c = 1;
+  process.exit(c);
+}
 if (modoQa === 'aprobar-qa' || modoQa === 'limpiar-qa') {
   let salidaCodigo = 1;
   try {

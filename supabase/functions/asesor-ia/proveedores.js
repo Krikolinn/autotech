@@ -419,3 +419,17 @@ async function recorrerCadena(solicitud, {
   if (ultimoCodigo === 'rate_limit') return { ok: false, codigo: 'rate_limit', reintentarS: soloRateLimit ? menorEsperaS : null };
   return { ok: false, codigo: ultimoCodigo };
 }
+
+/**
+ * Modo de prueba controlada (solo staging): un único intento por solicitud, con el primer candidato capaz de atender
+ * la solicitud (si trae imágenes, el primero que las acepta). Sin cadena de respaldo, cada solicitud cuesta como
+ * máximo UNA llamada al proveedor.
+ */
+export function candidatoUnicoPrueba(candidatos, solicitud) {
+  const imagenes = tieneImagenes(solicitud);
+  const apto = candidatos.find((c) => !imagenes || capacidadesDe(c.proveedor, c.modelo).imagenes);
+  return apto ? [apto] : [];
+}
+
+/** Cuenta autorizada para la prueba de staging: solo clientes temporales del orquestador (se bloquean al terminar). */
+export const CUENTA_PRUEBA_STAGING = /^autotech-e2e-cliente-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.com$/;
