@@ -18,7 +18,7 @@ const CURSOR = `if(!window.__cur){const c=document.createElement('div');c.style.
 // Capa local de demostración (solo en la grabación): fotos ilustrativas con licencia libre (Wikimedia Commons) en las
 // tarjetas que muestran «Sin foto»/«Sin imagen», rotuladas «Imagen ilustrativa». No modifica el inventario de staging.
 const FOTOS = [
-  { re: 'balata', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Brake_pad.jpg/960px-Brake_pad.jpg', pos: '50% 50%', org: '83% 30%', esc: 2.2 },
+  { re: 'balata', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Disk_brake_dsc03682.jpg/960px-Disk_brake_dsc03682.jpg', pos: '35% 45%', esc: 1.35 },
   { re: 'disco', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Disk_brake_dsc03682.jpg/960px-Disk_brake_dsc03682.jpg', pos: '50% 50%', esc: 1 },
   { re: 'amortiguador', url: 'https://upload.wikimedia.org/wikipedia/commons/3/31/Shock_absorber.png', pos: '50% 50%', esc: 1 },
   { re: 'bater', url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/07/Starterbatterie_Blei-Calcium.jpg/960px-Starterbatterie_Blei-Calcium.jpg', pos: '50% 50%', esc: 1 },
